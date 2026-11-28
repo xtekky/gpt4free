@@ -26,7 +26,7 @@ filesDir/
     │   ├── setup.py
     │   └── README.md
     ├── bin/                # repo bin commands + Linux g4f-go, bound at /g4f-bin
-    ├── downloads/          # verified .deb and rootfs archives
+    ├── downloads/          # verified .deb, rootfs and v3 overlay archives
     ├── resolv.conf         # bind-mounted at /etc/resolv.conf in every session
     ├── rootfs/             # Debian 12 bookworm filesystem
     ├── runtime/            # libtalloc.so.2 and libandroid-shmem.so for PRoot
@@ -41,36 +41,46 @@ filesDir/
 
 `assets/container/catalog.json` pins every remote artifact by SHA-256. A
 checksum mismatch aborts installation; no unsigned or floating binary is used.
-No Python runtime or venv is shipped in the APK or the catalog. The optional
-`g4f.prebuilt` entry can still pin a gzip overlay with pre-provisioned
-launchers, but it is `null` so a fresh install uses `provision-base.sh`; the
-old overlay contained `/opt/g4f-venv` and is intentionally not used.
-`g4f.desktop_prebuilt` can pin an optional XFCE overlay, downloaded only when
-**Desktop** is checked. A single APK asset tree can hold only one architecture;
-the build defaults to `arm64-v8a` and accepts `-PcontainerPythonAbi=x86_64` for
-x86 builds. The same build task copies all repository `bin/` commands plus the
+`g4f.prebuilt_build` describes a v3 overlay that is generated at build time by
+`projects/android/prepare_prebuilt.py`: it contains the CA store, the small apt
+packages (`ca-certificates`, `sudo`, `git`, `procps`, `nano`) and a ready
+g4f-go CPython runtime with the API extras. It deliberately has no
+`/opt/g4f-venv` and no Debian Python packages. The script writes the generated
+archive into `container/prebuilt`, pins its SHA-256/size into `catalog.json`,
+and Gradle copies it into the APK, so installation reads it through an
+`asset:` URL instead of downloading it; the pin records its ABI and a
+mismatched device falls back to setup provisioning. A fresh checkout therefore needs
+Docker/BuildKit (with QEMU for arm64) when building the APK, but the phone does
+not need a second multi-hundred-megabyte transfer. `g4f.desktop_prebuilt` can
+still pin an optional XFCE overlay, downloaded only when **Desktop** is
+checked. A single APK asset tree can hold only one architecture; the build
+defaults to `arm64-v8a` and accepts `-PcontainerPythonAbi=x86_64` for x86
+builds. The same build task copies all repository `bin/` commands plus the
 Linux arm64 `g4f-go` binary into `container/bin`, which is bound at `/g4f-bin`
 and placed first on `PATH`.
 
-Python is supplied by `g4f-go`, not by the app. On first use inside the
-container, `g4f-go` downloads its pinned CPython archive into
-`/root/.g4f/python-embed`, verifies the SHA-256, and installs the bundled
-`/g4f-src` checkout with an editable pip install. `provision-base.sh` only
-installs `ca-certificates`, `sudo` and `git` via apt (the download needs a CA
-bundle; git and sudo are part of the interactive container); it never
-runs `python3 -m venv` or pip directly. The editable install marks the runtime
-as builtin, so later `g4f-go api` runs do not replace the APK's source with
-PyPI's latest release. `writeLaunchers()` refreshes `g4f-go` from the APK on
-reconnect, so an app update repairs an existing container without reinstalling
-it. Every launcher and the shell profile clear `PYTHONHOME`; a stale value makes
-CPython fail at startup with `No module named encodings` / `Failed to get codec
-of filesystem encoding`. `runtime.curl` pins a static musl curl with an embedded
-CA bundle; `prepare_curl.py` verifies its archive and binary hashes and places it
-in `container/bin` so `sandbox-cli` can download installers without apt or system
-certificates. The Android `g4f-go` build stays separate for Termux; it uses the
-Termux `python` package and cannot run inside the Debian rootfs. The release
-workflow publishes it as `g4f-go-<version>-android-arm64.zip` alongside the
-desktop launchers.
+Python is supplied by `g4f-go`, not by Debian. The prebuilt overlay already
+contains the pinned CPython runtime and the editable install of `/g4f-src`, so
+the API starts without a download. If the overlay is absent (for example when
+installing from an older APK), `provision-base.sh` installs the same small apt
+packages and runs `g4f-go install -e /g4f-src[api]`, which downloads CPython
+and installs the bundled source. Neither path runs `python3 -m venv`. The
+editable install marks the runtime as builtin, so later `g4f-go api` runs do
+not replace the APK's source with PyPI's latest release. `writeLaunchers()`
+refreshes `g4f-go` from the APK on reconnect, so an app update repairs an
+existing container without reinstalling it. The rootfs has no system trust
+store, so `prepare_ca_bundle.py` ships certifi's Mozilla bundle in the APK and
+`ContainerManager` installs it into `etc/ssl/certs` before any session starts.
+Launchers and the shell profile export `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`,
+`CURL_CA_BUNDLE`, `GIT_SSL_CAINFO` and `NODE_EXTRA_CA_CERTS`; they also clear
+`PYTHONHOME`, a stale value that makes CPython fail with `No module named
+encodings` / `Failed to get codec of filesystem encoding`. `runtime.curl` pins a
+static musl curl with an embedded CA bundle; `prepare_curl.py` verifies its
+archive and binary hashes and places it in `container/bin` so `sandbox-cli`
+can download installers without apt or system certificates. The Android
+`g4f-go` build stays separate for Termux; it uses the Termux `python` package
+and cannot run inside the Debian rootfs. The release workflow publishes it as
+`g4f-go-<version>-android-arm64.zip` alongside the desktop launchers.
 
 Android denies `execve()` of binaries in app-writable storage. The build-time
 helper `prepare_proot.py` therefore extracts `libproot.so` and
@@ -92,21 +102,21 @@ create its `/var/lib/dpkg/status-old` backup.
    writes the bind-mounted resolver, copies the provisioning scripts and the
    `bin/` commands. PRoot itself and its loader were already packaged as native
    libraries during the build.
-3. If `g4f.prebuilt` is pinned, the verified overlay is extracted directly into
-   the rootfs and `.provisioned-base` is written. The current catalog leaves it
-   `null`, so a **setup** terminal session runs `provision-base.sh` inside
-   PRoot: it clears stale dpkg/apt locks, repairs dpkg state, rewrites
-   `/etc/resolv.conf`, retries `apt-get update` up to three times, installs
-   `ca-certificates`, `sudo` and `git`, and then runs
-   `g4f-go install -e /g4f-src[api]` plus the
-   small Flask GUI dependencies. `g4f-go` downloads its own CPython (~60 MB)
-   and owns the pip install; the rootfs gets no Python, pip or venv.
+3. The generated v3 prebundle is read from the APK assets, verified against
+   the SHA-256 pinned in `catalog.json`, and extracted directly into the
+   rootfs; `.provisioned-base` is written and no apt/pip pass runs on the
+   phone. If an older APK has no generated prebundle, a **setup** terminal
+   session runs `provision-base.sh` inside PRoot: it clears stale dpkg/apt
+   locks, repairs dpkg state, rewrites `/etc/resolv.conf`, retries
+   `apt-get update` up to three times, installs the same small apt packages,
+   and runs `g4f-go install -e /g4f-src[api]` plus the Flask GUI dependencies.
+   `g4f-go` owns CPython and pip; the rootfs gets no Debian Python or venv.
 
-   The first run therefore needs a few minutes and a working connection. A
-   dropped mobile transfer no longer hangs forever: `g4f-go` aborts a stalled
-   read after 90 s, retries three times, and resumes from the bytes already on
-   disk with an HTTP Range request. The provisioning script retries the
-   `g4f-go install` once more and mirrors its full output to
+   The prebuilt path avoids the ~60 MB runtime download entirely. On the
+   fallback path a dropped mobile transfer no longer hangs forever: `g4f-go`
+   aborts a stalled read after 90 s, retries three times, and resumes from the
+   bytes already on disk with an HTTP Range request. The provisioning script
+   retries `g4f-go install` once more and mirrors its full output to
    `/g4f-scripts/provision-base.log` (app files dir), which survives the
    terminal session and can be pulled with `adb` when something fails. The
    setup tab shows the same progress live, including the download bar.
@@ -160,7 +170,7 @@ The container API launcher, shell profile and PRoot environment export
 `G4F_MOBILE_MCP=1` and `G4F_MOBILE_MCP_URL=http://127.0.0.1:1338/mcp`. The bundled
 `g4f/mcp/mobile.py` then registers matching proxies in the regular MCP registry,
 making the actions available to chat/`agent-tools` as well as direct MCP clients.
-The source tree refresh marker was bumped to `.container-src-v3` so existing
+The source tree refresh marker was bumped to `.container-src-v4` so existing
 installs pick up the bridge module after an app update.
 
 ## Terminal implementation
@@ -195,8 +205,8 @@ under the finger and dragging extends the range; in Select mode every drag
 selects. A mostly vertical drag scrolls back through the buffer, and a tap
 returns focus and opens the keyboard. Copy and All use the Android clipboard.
 The selection popup offers **Copy**, **Paste** (clipboard → PTY) and **Select
-all**; thin, long pipes mark the two ends of the range and can be dragged to
-adjust it.
+all**; thin pipes one text row high mark the two ends of the range and can be
+dragged to adjust it.
 
 The **Full** tab switches the current Chat/Desktop page or shell to immersive
 fullscreen: the status line, action bar, tab bar and Android system bars are

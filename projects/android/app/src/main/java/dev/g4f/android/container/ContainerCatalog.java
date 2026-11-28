@@ -60,7 +60,12 @@ public final class ContainerCatalog {
         apiPort = g4f.getInt("api_port");
         vncPort = g4f.getInt("vnc_port");
         novncPort = g4f.getInt("novnc_port");
-        prebuilt = g4f.isNull("prebuilt") ? null : parseAsset(g4f.getJSONObject("prebuilt"));
+        // The APK can only carry one ABI's overlay. If a mismatched APK is
+        // installed on another ABI, fall back to provisioning instead of
+        // extracting an overlay with the wrong CPython binaries.
+        String prebuiltAbi = g4f.optString("prebuilt_abi", "");
+        prebuilt = (g4f.isNull("prebuilt") || !abiSupported(prebuiltAbi))
+                ? null : parseAsset(g4f.getJSONObject("prebuilt"));
         desktopPrebuilt = g4f.isNull("desktop_prebuilt")
                 ? null : parseAsset(g4f.getJSONObject("desktop_prebuilt"));
         basePackages = parseList(g4f.getJSONArray("base_packages"));
@@ -95,6 +100,15 @@ public final class ContainerCatalog {
             result.add(array.getString(i));
         }
         return result;
+    }
+
+    private static boolean abiSupported(String abi) {
+        if (abi == null || abi.isEmpty()) return true;
+        if (Build.SUPPORTED_ABIS == null) return false;
+        for (String supported : Build.SUPPORTED_ABIS) {
+            if (abi.equals(supported)) return true;
+        }
+        return false;
     }
 
     /** Pick the first ABI for which the catalog has every required asset. */

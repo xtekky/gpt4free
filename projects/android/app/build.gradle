@@ -145,6 +145,39 @@ android {
 // (The property name is kept for existing CI invocations.)
 def containerPythonAbi = project.findProperty("containerPythonAbi") ?: "arm64-v8a"
 
+// The pinned rootfs has no /etc/ssl/certs store. Ship certifi's Mozilla CA
+// bundle so g4f-go's first HTTPS download and pip work before any apt pass.
+task prepareCaBundle(type: Exec) {
+    commandLine 'python3', "${rootDir}/prepare_ca_bundle.py"
+    inputs.file("${rootDir}/prepare_ca_bundle.py")
+    outputs.file("src/main/assets/container/scripts/ca-certificates.crt")
+}
+
+// The v3 prebundle replaces the stale v2 overlay: it carries the CA store,
+// the small apt packages and a ready g4f-go CPython runtime. The build script
+// writes the real SHA-256/byte count into catalog.json and drops the archive
+// into assets/container/prebuilt, where ContainerManager opens it via an
+// "asset:" URL instead of downloading anything on the phone.
+task preparePrebuiltOverlay(type: Exec) {
+    dependsOn prepareCaBundle, copyG4fAssets
+    commandLine 'python3', "${rootDir}/prepare_prebuilt.py", '--abi', containerPythonAbi
+    inputs.file("${rootDir}/prepare_prebuilt.py")
+    inputs.file("${rootDir}/prepare_proot.py")
+    inputs.file("src/main/assets/container/catalog.json")
+    inputs.file("src/main/assets/container/scripts/ca-certificates.crt")
+    inputs.file("${rootDir}/../../g4f-go/dist/linux-arm64/g4f-go")
+    inputs.file("${rootDir}/../../g4f-go/dist/linux-amd64/g4f-go")
+    outputs.file("${rootDir}/build/prebuilt/g4f-bookworm-overlay-v3.tar.gz.${containerPythonAbi}")
+    outputs.file("src/main/assets/container/catalog.json")
+}
+
+task copyPrebuiltAssets(type: Copy) {
+    dependsOn preparePrebuiltOverlay
+    from("${rootDir}/build/prebuilt/g4f-bookworm-overlay-v3.tar.gz.${containerPythonAbi}")
+    rename { "g4f-bookworm-overlay-v3.tar.gz" }
+    into("src/main/assets/container/prebuilt")
+}
+
 // sandbox-cli (and the installers it launches) need curl. The pinned static
 // musl build embeds a CA bundle, so it works without apt or system certs.
 task prepareCurlBinary(type: Exec) {
@@ -231,7 +264,8 @@ task prepareProotLibs(type: Exec) {
     outputs.dir("src/main/jniLibs")
 }
 
-preBuild.dependsOn copyG4fAssets, copyContainerBinAssets, copyNovncAssets, prepareProotLibs
+preBuild.dependsOn copyG4fAssets, copyContainerBinAssets, copyNovncAssets,
+        prepareProotLibs, prepareCaBundle, copyPrebuiltAssets
 
 dependencies {
     implementation 'androidx.appcompat:appcompat:1.6.1'

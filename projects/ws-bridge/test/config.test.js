@@ -44,7 +44,7 @@ test('loadConfig applies defaults and normalizes lists', () => {
   assert.deepEqual(config.allowedUsers, ['491707654321@c.us']);
   assert.equal(config.streamMode, 'append');
   assert.equal(config.g4f.model, 'test-model');
-  assert.equal(config.whatsapp.browser, 'lightpanda');
+  assert.equal(config.whatsapp.browser, 'chrome');
   assert.equal(config.batchMaxMs >= config.debounceMs, true);
 });
 

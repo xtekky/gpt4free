@@ -30,12 +30,12 @@ libraries are downloaded and verified on first install.
 1. Launch the app. The launcher opens `G4F Container`.
 2. Leave **Desktop** unchecked for a lighter install, or check it to add XFCE.
 3. Tap **Install**. The app downloads and verifies the rootfs and PRoot support
-   libraries. When a prebuilt g4f overlay is pinned in `catalog.json`, it is
-   extracted immediately; otherwise a **setup** terminal installs
-   `ca-certificates`, `sudo` and `git` and runs
-   `g4f-go install -e /g4f-src[api]`, which downloads
-   the pinned CPython runtime and installs the bundled source. Network failures
-   show a retry hint instead of hanging.
+   libraries, then extracts the bundled v3 prebundle (CA store, small apt
+   packages and a ready g4f-go runtime) from the APK. No apt or CPython
+   download is needed. Older APKs without that prebundle run a **setup**
+   terminal that installs `ca-certificates`, `sudo`, `git`, `procps` and
+   `nano` and runs `g4f-go install -e /g4f-src[api]`. Network failures show a
+   retry hint instead of hanging.
 4. When setup finishes, the API starts automatically; the Desktop service also
    starts when Desktop was installed. The **Chat**, **API**, **Desktop** and
    **Store** tabs are pinned before the shell tabs and never duplicate.
@@ -49,18 +49,18 @@ libraries are downloaded and verified on first install.
 
 The app binds the bundled gpt4free source at `/g4f-src` inside the container, so
 the version running in Debian matches the APK version without a separate clone.
-Python is not embedded in the APK and no Debian venv is used: `g4f-go` downloads
-its pinned CPython runtime on first use and installs the bundled source into it
-with an editable pip install. API, Chat and the terminal all go through
-`g4f-go`, never through a hard-coded `python`/venv path. The first base setup
-downloads ~60 MB, so give it a few minutes; the download resumes after an
-interruption instead of starting over, and its output is kept in
-`/g4f-scripts/provision-base.log` for troubleshooting. A pinned desktop overlay
-adds XFCE/VNC when **Desktop** is checked. The Android `g4f-go` build is not used
-inside Debian; it needs Android's linker, so the container gets the Linux arm64
-binary instead, with the repo `bin/` commands on `PATH` in login shells. A
-pinned static curl is included there too, so `sandbox-cli` can fetch installers
-over HTTPS without installing Debian packages on the phone.
+No Debian venv is used: the build-time v3 prebundle ships `g4f-go`'s pinned
+CPython runtime with the bundled source installed as an editable, builtin
+checkout. API, Chat and the terminal all go through `g4f-go`, never through a
+hard-coded `python`/venv path. The APK also ships certifi's CA bundle, so HTTPS
+works before (and instead of) an apt CA install. If a fallback setup is needed,
+its ~60 MB runtime download resumes after an interruption and its output is
+kept in `/g4f-scripts/provision-base.log` for troubleshooting. A pinned desktop
+overlay adds XFCE/VNC when **Desktop** is checked. The Android `g4f-go` build is
+not used inside Debian; it needs Android's linker, so the container gets the
+Linux arm64 binary instead, with the repo `bin/` commands on `PATH` in login
+shells. A pinned static curl is included there too, so `sandbox-cli` can fetch
+installers over HTTPS without installing Debian packages on the phone.
 
 > The **Classic** button launches the old Chaquopy server on the same port 1337.
 > Stop the container API session first to avoid a port conflict.
@@ -101,7 +101,9 @@ If startup fails, the WebView shows the error message instead of a white screen.
 ## Build from source
 
 Toolchain expected in `~/android-tools` (JDK 17, Gradle 8.7, Android SDK 34,
-NDK 26.3.11579264 and CMake 3.22.1 for the native PTY library):
+NDK 26.3.11579264 and CMake 3.22.1 for the native PTY library). Building the
+v3 container prebundle also needs Docker with BuildKit; arm64 builds need QEMU
+registered (for example `docker run --privileged --rm tonistiigi/binfmt --install all`).
 
 ```bash
 export JAVA_HOME=~/android-tools/jdk
@@ -244,6 +246,12 @@ mode sets the variables in `bootstrap.py`; container mode sets them in the API
 launcher, shell profile and PRoot environment. Desktop installs without those
 variables keep their original tool list.
 
+When the chat page is opened on a loopback origin, it probes `/health` and
+automatically registers a **Mobile Actions** MCP server in the chat MCP panel
+(with its tools selected). The bootstrap is injected into the fetched chat HTML
+by `g4f.gui.server.website`, so it works even though the GUI assets come from
+the CDN. Remote g4f.dev pages never probe local ports.
+
 ## Notes
 
 - `chaquopy {}` block is top-level in `app/build.gradle` (Chaquopy 17 DSL)
@@ -268,8 +276,12 @@ variables keep their original tool list.
 - **System selection menu**: selecting text anywhere on the phone offers **Ask G4F**
   (`ACTION_PROCESS_TEXT`); it opens the Classic chat with the selected text as a prompt
   (stop the container API first, since Classic also binds port 1337)
+- **Other apps (e.g. Chrome)**: the chat is also a **Share** target for text/pages
+  (`ACTION_SEND`) and an **Open with G4F Chat** target for http/https links
+  (`ACTION_VIEW` + `BROWSABLE`) in Chrome's long-press link menu; shared text or
+  the link URL is sent to the chat as a prompt
 - **Terminal selection**: the terminal popup offers Copy / Paste / Select all with
-  draggable thin pipe handles at the ends of the range
+  draggable thin, one-row-high pipe handles at the ends of the range
 
 ## Provider browser automation (CDP)
 

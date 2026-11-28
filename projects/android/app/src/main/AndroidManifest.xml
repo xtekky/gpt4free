@@ -56,6 +56,23 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
+            <!-- Chrome's Share sheet (and other apps' Share menus): text or
+                 a page URL becomes a chat prompt. -->
+            <intent-filter android:label="Ask G4F">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="text/html" />
+            </intent-filter>
+            <!-- "Open with G4F Chat" in Chrome's link/long-press context menu
+                 and in the link resolver of other apps. -->
+            <intent-filter android:label="Open in G4F Chat">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+            </intent-filter>
         </activity>
 
         <service

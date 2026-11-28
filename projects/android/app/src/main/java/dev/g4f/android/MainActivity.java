@@ -44,7 +44,7 @@ public class MainActivity extends Activity {
     private WebView webView;
     private FrameLayout rootLayout;
     private ExecutorService executor;
-    // Selected text from the phone's "Ask G4F" menu item, queued until the
+    // Text from a selection menu, Share sheet or opened link, queued until the
     // chat UI has finished loading and its extension bridge is listening.
     private String pendingPrompt;
     private boolean chatLoaded;
@@ -56,7 +56,7 @@ public class MainActivity extends Activity {
     private static final String APP_DIR = "app";
     // v9: bundled g4f package updated with the mobile MCP bridge. Bump also
     // cleans the stale extraction.
-    private static final String EXTRACTION_VERSION = "9";
+    private static final String EXTRACTION_VERSION = "10";
 
     // File chooser (image / file upload from the chat UI)
     private static final int FILE_CHOOSER_REQUEST = 1001;
@@ -83,7 +83,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        handleProcessText(getIntent());
+        handleIncomingIntent(getIntent());
 
         executor = Executors.newFixedThreadPool(2);
         if (checkSelfPermission(Manifest.permission.CAMERA)
@@ -194,17 +194,29 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        handleProcessText(intent);
+        handleIncomingIntent(intent);
     }
 
-    /** "Ask G4F" in the phone's text selection menu: open the selected text
-     *  as a chat prompt. The chat UI exposes the same g4f-ext:ask bridge that
-     *  the browser extension uses for its quick actions. */
-    private void handleProcessText(Intent intent) {
-        if (intent == null || !Intent.ACTION_PROCESS_TEXT.equals(intent.getAction())) return;
-        CharSequence selected = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT);
-        if (selected == null) return;
-        String prompt = selected.toString().trim();
+    /** Accept prompts from other apps: the system text selection menu
+     *  ("Ask G4F"), Chrome's Share sheet (ACTION_SEND), and "Open with G4F
+     *  Chat" for links (ACTION_VIEW). The chat UI exposes the same
+     *  g4f-ext:ask bridge that the browser extension uses for quick actions. */
+    private void handleIncomingIntent(Intent intent) {
+        if (intent == null) return;
+        String action = intent.getAction();
+        String prompt = null;
+        if (Intent.ACTION_PROCESS_TEXT.equals(action)) {
+            CharSequence selected = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT);
+            if (selected != null) prompt = selected.toString();
+        } else if (Intent.ACTION_SEND.equals(action)) {
+            CharSequence shared = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+            if (shared != null) prompt = shared.toString();
+        } else if (Intent.ACTION_VIEW.equals(action)) {
+            Uri uri = intent.getData();
+            if (uri != null) prompt = uri.toString();
+        }
+        if (prompt == null) return;
+        prompt = prompt.trim();
         if (prompt.isEmpty()) return;
         if (chatLoaded && webView != null) {
             askChat(prompt);

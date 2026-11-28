@@ -57,19 +57,22 @@ WhatsApp note  ──▶  debounce  ──▶  job queue  ──▶  g4f / agent
 (the 1.34.8 release predates it). `npm install` fetches it as a tarball, so git
 is not required.
 
-`ws-bridge` defaults to **Lightpanda** for the WhatsApp browser connection, so it
-doesn't open extra Chrome windows. Start a CDP server before `npm start`:
+`ws-bridge` uses **Chrome via Puppeteer** by default. If you want to avoid
+opening an extra Chrome window, you can optionally use Lightpanda; start its
+CDP server first:
 
 ```bash
 g4f-go browser serve --port 9222
 ```
 
-To use Chrome instead (more compatible, but opens a browser process), set:
-
 ```env
-WS_BRIDGE_BROWSER=chrome
-# optional: WS_BRIDGE_CHROME_PATH=/usr/bin/chromium
+WS_BRIDGE_BROWSER=lightpanda
+WS_BRIDGE_BROWSER_URL=http://127.0.0.1:9222
+WS_BRIDGE_BROWSER_FALLBACK=true
 ```
+
+If Lightpanda is unreachable, the bridge logs a warning and falls back to
+Chrome. Set `WS_BRIDGE_BROWSER_FALLBACK=false` to make the failure fatal.
 
 If you install dependencies without Puppeteer's bundled Chrome:
 

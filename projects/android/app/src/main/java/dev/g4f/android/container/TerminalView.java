@@ -180,10 +180,9 @@ public final class TerminalView extends View {
         density = getResources().getDisplayMetrics().density;
         padding = 4f * density;
         touchSlop = (int) (6f * density);
-        // Selection bounds are marked by thin, long pipes; the touch target
-        // stays wide so they are still easy to grab and drag.
+        // Selection bounds are thin pipes exactly one text row high (100%);
+        // the touch target stays wide so they are still easy to grab and drag.
         handleRadius = 1.5f * density;
-        handleHalfHeight = 14f * density;
         handleTouchRadius = 14f * density;
         handleTouchHalfHeight = 22f * density;
         handlePaint.setColor(0xffc4f06c);
@@ -199,6 +198,7 @@ public final class TerminalView extends View {
         if (cellWidth <= 0) cellWidth = 7f;
         Paint.FontMetrics metrics = textPaint.getFontMetrics();
         cellHeight = (metrics.descent - metrics.ascent) * 1.18f;
+        handleHalfHeight = cellHeight / 2f;
         baseline = -metrics.ascent + (cellHeight - (metrics.descent - metrics.ascent)) / 2f;
         setBackgroundColor(DEFAULT_BG);
         setFocusable(true);

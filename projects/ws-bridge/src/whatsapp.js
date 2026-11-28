@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const { spawn } = require('node:child_process');
 const { EventEmitter } = require('node:events');
 const { Client, LocalAuth, MessageMedia } = require('whatsapp-web.js');
 const qrcode = require('qrcode-terminal');
@@ -48,14 +49,104 @@ class WhatsAppBridge extends EventEmitter {
     this._lastState = '';
     this.loadingPercent = null;
     this.authenticatedAt = 0;
+    this._lightpandaProcess = null;
   }
 
   get isReady() {
     return !!this.readyAt;
   }
 
+  _lightpandaPort() {
+    try {
+      return new URL(this.config.whatsapp.browserURL).port || '9222';
+    } catch {
+      return '9222';
+    }
+  }
+
+  async _ensureLightpanda() {
+    const endpoint = this.config.whatsapp.browserURL.replace(/\/+$/, '');
+    const versionUrl = `${endpoint}/json/version`;
+    try {
+      const res = await fetch(versionUrl, { signal: AbortSignal.timeout(2000) });
+      if (res.ok) return;
+    } catch {
+      // Try to auto-start local Lightpanda for compatibility.
+    }
+
+    if (!this._isLocalEndpoint(endpoint)) {
+      throw new Error(
+        `Lightpanda CDP is not reachable at ${versionUrl}. ` +
+          `Start a CDP server there, or set WS_BRIDGE_BROWSER=chrome.`,
+      );
+    }
+
+    await this._startLightpanda();
+    await this._waitForCdp(versionUrl, 15_000);
+  }
+
+  _isLocalEndpoint(endpoint) {
+    try {
+      const url = new URL(endpoint);
+      return ['127.0.0.1', 'localhost', '::1'].includes(url.hostname);
+    } catch {
+      return false;
+    }
+  }
+
+  async _waitForCdp(versionUrl, timeoutMs) {
+    const deadline = Date.now() + timeoutMs;
+    let lastErr = null;
+    while (Date.now() < deadline) {
+      try {
+        const res = await fetch(versionUrl, { signal: AbortSignal.timeout(1500) });
+        if (res.ok) return;
+        lastErr = new Error(`HTTP ${res.status}`);
+      } catch (err) {
+        lastErr = err;
+      }
+      await sleep(250);
+    }
+    throw new Error(
+      `Lightpanda CDP did not become ready at ${versionUrl}: ${lastErr?.message || 'timeout'}. ` +
+        `Check that g4f-go/lightpanda is installed, or set WS_BRIDGE_BROWSER=chrome.`,
+    );
+  }
+
+  async _startLightpanda() {
+    if (this._lightpandaProcess) return;
+    const port = this._lightpandaPort();
+    const args = ['browser', 'serve', '--host', '127.0.0.1', '--port', String(port)];
+    this.logger.info(`starting Lightpanda CDP: g4f-go ${args.join(' ')}`);
+    const child = spawn('g4f-go', args, {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: process.platform !== 'win32',
+    });
+    this._lightpandaProcess = child;
+    child.stdout?.on('data', (chunk) => {
+      for (const line of String(chunk).split(/\r?\n/).filter(Boolean)) {
+        this.logger.debug(`[lightpanda] ${line}`);
+      }
+    });
+    child.stderr?.on('data', (chunk) => {
+      for (const line of String(chunk).split(/\r?\n/).filter(Boolean)) {
+        this.logger.debug(`[lightpanda] ${line}`);
+      }
+    });
+    child.once('exit', (code, signal) => {
+      if (this._lightpandaProcess === child) this._lightpandaProcess = null;
+      if (!this.shuttingDown) {
+        this.logger.warn(`Lightpanda exited code=${code ?? '?'} signal=${signal ?? '?'}`);
+      }
+    });
+    child.once('error', (err) => {
+      if (this._lightpandaProcess === child) this._lightpandaProcess = null;
+      this.logger.warn(`failed to start Lightpanda: ${err.message}`);
+    });
+  }
+
   async start() {
-    const browser = this.config.whatsapp.browser || 'chrome';
+    let browser = this.config.whatsapp.browser || 'chrome';
     if (!['chrome', 'lightpanda'].includes(browser)) {
       throw new Error(
         `WS_BRIDGE_BROWSER=${browser} is not supported: Ladybird port 6000 speaks Firefox DevTools, not Puppeteer's CDP. Use chrome or try lightpanda.`,
@@ -67,7 +158,15 @@ class WhatsAppBridge extends EventEmitter {
         throw new Error('WS_BRIDGE_BROWSER_URL must be a local Lightpanda HTTP CDP endpoint (e.g. http://127.0.0.1:9222)');
       }
       this.logger.warn('Lightpanda CDP is experimental with whatsapp-web.js; use WS_BRIDGE_BROWSER=chrome for maximum compatibility.');
+      try {
+        await this._ensureLightpanda();
+      } catch (err) {
+        if (!this.config.whatsapp.browserFallback) throw err;
+        this.logger.warn(`${err.message} Falling back to Chrome.`);
+        browser = 'chrome';
+      }
     }
+
     let browserPath = this.config.whatsapp.chromePath;
     if (!browserPath && browser === 'chrome') {
       try {
@@ -121,7 +220,18 @@ class WhatsAppBridge extends EventEmitter {
     this.client = new Client(options);
     this._wire();
     this.logger.info('starting WhatsApp Web (first run prints a QR code)');
-    await this.client.initialize();
+    try {
+      await this.client.initialize();
+    } catch (err) {
+      if (browser === 'lightpanda' && /Failed to fetch browser webSocket URL|fetch failed|ECONNREFUSED|ECONNRESET/i.test(String(err.message))) {
+        throw new Error(
+          `Cannot connect to Lightpanda CDP at ${this.config.whatsapp.browserURL}. ` +
+            `Start it with: g4f-go browser serve --port ${this._lightpandaPort()} --host 127.0.0.1, ` +
+            `or set WS_BRIDGE_BROWSER=chrome. Original: ${err.message}`,
+        );
+      }
+      throw err;
+    }
   }
 
   _wire() {
@@ -533,16 +643,26 @@ class WhatsAppBridge extends EventEmitter {
     this.shuttingDown = true;
     this._clearReadyWatchdog();
     this._sendQueues.clear();
-    if (!this.client) return;
-    try {
-      await Promise.race([
-        this.client.destroy(),
-        sleep(5000).then(() => {
-          throw new Error('client.destroy timed out');
-        }),
-      ]);
-    } catch (err) {
-      this.logger.warn(`WhatsApp client shutdown: ${err.message}`);
+    if (this.client) {
+      try {
+        await Promise.race([
+          this.client.destroy(),
+          sleep(5000).then(() => {
+            throw new Error('client.destroy timed out');
+          }),
+        ]);
+      } catch (err) {
+        this.logger.warn(`WhatsApp client shutdown: ${err.message}`);
+      }
+    }
+    if (this._lightpandaProcess) {
+      const child = this._lightpandaProcess;
+      this._lightpandaProcess = null;
+      try {
+        child.kill('SIGTERM');
+      } catch {
+        // ignore
+      }
     }
   }
 }

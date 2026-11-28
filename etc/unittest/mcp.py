@@ -21,6 +21,7 @@ from g4f.mcp.tools import (
 )
 from g4f.mcp.pa_provider import execute_safe_code, get_workspace_dir, SAFE_MODULES
 from g4f.mcp import mobile as mobile_module
+from g4f.gui.server import website as website_module
 
 try:
     from ddgs import DDGS, DDGSError
@@ -32,6 +33,35 @@ except ImportError:
 
 # Total number of tools registered in MCPServer (derived at import time)
 _TOOL_COUNT = len(MCPServer().tools)
+
+
+class TestMobileMcpChatBootstrap(unittest.TestCase):
+    """The chat page learns about the native server only on Android hosts."""
+
+    HTML = "<html><body><div id='chat'></div></body></html>"
+
+    def test_disabled_without_env(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            result = website_module.with_mobile_mcp_bootstrap(self.HTML, "chat/index")
+        self.assertEqual(result, self.HTML)
+
+    def test_chat_html_gets_single_bootstrap(self):
+        with mock.patch.dict(os.environ, {
+            "G4F_MOBILE_MCP": "1",
+            "G4F_MOBILE_MCP_URL": "http://127.0.0.1:1338/mcp",
+        }):
+            result = website_module.with_mobile_mcp_bootstrap(self.HTML, "chat/index")
+            again = website_module.with_mobile_mcp_bootstrap(result, "chat/index")
+        self.assertIn('id="g4f-mobile-mcp-auto"', result)
+        self.assertIn("var origin = 'http://127.0.0.1:1338'", result)
+        self.assertIn("origin + '/health'", result)
+        self.assertIn("createCalendarEvent", result)
+        self.assertEqual(again, result)
+
+    def test_non_chat_assets_are_untouched(self):
+        with mock.patch.dict(os.environ, {"G4F_MOBILE_MCP": "1"}):
+            result = website_module.with_mobile_mcp_bootstrap("console.log(1)", "chat/app.js")
+        self.assertEqual(result, "console.log(1)")
 
 
 class TestMobileMcpBridge(unittest.IsolatedAsyncioTestCase):

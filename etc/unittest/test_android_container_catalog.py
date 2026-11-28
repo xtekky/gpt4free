@@ -82,6 +82,28 @@ class AndroidContainerCatalogTests(unittest.TestCase):
             with self.subTest(needle=needle):
                 self.assertIn(needle, gradle)
 
+    def test_ca_bundle_is_shipped_before_any_https_request(self):
+        bundle = ASSETS / "scripts" / "ca-certificates.crt"
+        self.assertTrue(bundle.is_file())
+        content = bundle.read_text(encoding="utf-8", errors="replace")
+        self.assertGreater(content.count("BEGIN CERTIFICATE"), 20)
+
+        script = (ANDROID_PROJECT / "prepare_ca_bundle.py").read_text(encoding="utf-8")
+        for needle in ("certifi", "ca-certificates.crt", "BEGIN CERTIFICATE"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, script)
+
+        gradle = (ANDROID_PROJECT / "app" / "build.gradle").read_text(encoding="utf-8")
+        self.assertIn("prepareCaBundle", gradle)
+        self.assertIn("prepare_ca_bundle.py", gradle)
+
+        manager = (JAVA / "ContainerManager.java").read_text(encoding="utf-8")
+        for needle in ('copyAssetFile("container/scripts/ca-certificates.crt"',
+                       'new File(rootfs, "etc/ssl/certs/ca-certificates.crt")',
+                       "target.delete()"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, manager)
+
     def test_ports_are_distinct(self):
         g4f = self.catalog["g4f"]
         ports = [g4f["api_port"], g4f["vnc_port"], g4f["novnc_port"]]
@@ -93,26 +115,60 @@ class AndroidContainerCatalogTests(unittest.TestCase):
 
     def test_package_lists(self):
         g4f = self.catalog["g4f"]
-        self.assertIn("python3", g4f["base_packages"])
-        self.assertIn("python3-venv", g4f["base_packages"])
-        # git/curl are not needed by the editable pip install: the version is
-        # supplied by G4F_VERSION. curl is bundled as a pinned static binary
-        # on /g4f-bin instead, so sandbox-cli has HTTPS without an apt pass.
-        self.assertNotIn("git", g4f["base_packages"])
-        self.assertNotIn("curl", g4f["base_packages"])
-        self.assertIn("xfce4", g4f["desktop_packages"])
-        self.assertIn("tigervnc-standalone-server", g4f["desktop_packages"])
-        self.assertIn("novnc", g4f["desktop_packages"])
-        self.assertIn("dbus-x11", g4f["desktop_packages"])
-        self.assertIn("procps", g4f["desktop_packages"])
+        # g4f-go supplies CPython and pip. Debian Python/venv packages are dead
+        # weight; the interactive container gets git/sudo/procps/nano instead.
+        for package in ("ca-certificates", "sudo", "git", "procps", "nano"):
+            self.assertIn(package, g4f["base_packages"])
+        for package in ("python3", "python3-pip", "python3-venv", "curl"):
+            self.assertNotIn(package, g4f["base_packages"])
+        self.assertEqual(g4f["base_packages"], g4f["prebuilt_build"]["packages"])
+        for package in ("xfce4", "tigervnc-standalone-server", "novnc",
+                        "dbus-x11", "procps"):
+            self.assertIn(package, g4f["desktop_packages"])
 
-    def test_prebuilt_overlay_is_optional_and_pinned(self):
-        prebuilt = self.catalog["g4f"].get("prebuilt")
-        if prebuilt is None:
-            self.skipTest("no prebuilt overlay pinned yet")
-        self.assert_asset(prebuilt, "prebuilt")
-        self.assertIn("/releases/download/", prebuilt["url"])
-        self.assertNotIn("/latest/download/", prebuilt["url"])
+    def test_v3_prebuilt_overlay_is_generated_at_build_time(self):
+        g4f = self.catalog["g4f"]
+        build = g4f["prebuilt_build"]
+        self.assertEqual(build["version"], "v3")
+        self.assertTrue(build["url"].startswith("asset:container/prebuilt/"))
+        self.assertTrue(build["url"].endswith(".tar.gz"))
+        self.assertNotIn("/g4f-venv", " ".join(build["packages"]))
+        self.assertNotIn("python3", " ".join(build["packages"]))
+        self.assertIn("flask", build["pip"])
+
+        # The source catalog may be left unpinned; prepare_prebuilt.py writes
+        # the generated SHA-256/byte count into it before AGP merges assets.
+        prebuilt = g4f.get("prebuilt")
+        if prebuilt is not None:
+            self.assertEqual(prebuilt["url"], build["url"])
+            self.assertRegex(prebuilt["sha256"], SHA256)
+            self.assertGreater(prebuilt["bytes"], 0)
+            self.assertIn(g4f.get("prebuilt_abi"), ("arm64-v8a", "x86_64"))
+
+        script = (ANDROID_PROJECT / "prepare_prebuilt.py").read_text(encoding="utf-8")
+        for needle in ('"prebuilt_build"', "docker", "buildx", "FROM scratch AS base",
+                       "g4f-go install -e", "g4f-bin/g4f-go",
+                       "rootfs.tar.gz", "ca-certificates.crt", "write_archive",
+                       "pin_catalog", '"prebuilt_abi"'):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, script)
+        self.assertNotIn("/opt/g4f-venv/bin/python", script)
+        self.assertNotIn("python3 -m venv", script)
+
+        gradle = (ANDROID_PROJECT / "app" / "build.gradle").read_text(encoding="utf-8")
+        for needle in ("preparePrebuiltOverlay", "prepare_prebuilt.py",
+                       "copyPrebuiltAssets", "container/prebuilt",
+                       "prepareCaBundle"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, gradle)
+
+        manager = (JAVA / "ContainerManager.java").read_text(encoding="utf-8")
+        self.assertIn('asset.url.startsWith("asset:")', manager)
+        self.assertIn('context.getAssets().open(path)', manager)
+
+        catalog_java = (JAVA / "ContainerCatalog.java").read_text(encoding="utf-8")
+        self.assertIn('prebuilt_abi', catalog_java)
+        self.assertIn('abiSupported(prebuiltAbi)', catalog_java)
 
     def test_desktop_prebuilt_overlay_is_pinned_when_present(self):
         desktop = self.catalog["g4f"].get("desktop_prebuilt")
@@ -157,23 +213,24 @@ class AndroidContainerCatalogTests(unittest.TestCase):
     def test_provisioning_scripts(self):
         scripts = ASSETS / "scripts"
         expected = {
-            "provision-base.sh": ["/g4f-src", "/opt/g4f-venv", "g4f-api",
-                                  "export G4F_PYTHON=/opt/g4f-venv/bin/python",
+            "provision-base.sh": ["/g4f-src", "/g4f-bin/g4f-go api",
+                                  "/g4f-scripts/ca-certificates.crt",
                                   "export G4F_VNC_PORT=5901",
                                   "export G4F_NOVNC_DIR=/usr/share/novnc",
                                   "dpkg --configure -a", "apt-get -f install -y",
                                   "write_resolv", "clear_apt_locks",
                                   "--bind 127.0.0.1:1337 --debug --no-reload",
-                                  "unset PYTHONHOME",
+                                  "unset PYTHONHOME G4F_PYTHON VIRTUAL_ENV PYTHONPATH",
                                   "for attempt in 1 2 3",
                                   "apt-get update -qq", "exit 1",
                                   "installing CA certificate bundle",
                                   "apt-get install -y --no-install-recommends ca-certificates",
                                   "update-ca-certificates",
-                                  "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"],
+                                  "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt",
+                                  "NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt",
+                                  "sudo git procps nano"],
             "provision-desktop.sh": ["xfce4", "dbus-x11", "procps",
                                      "cp /g4f-scripts/g4f-desktop",
-                                     "export G4F_PYTHON=/opt/g4f-venv/bin/python",
                                      "G4F_DESKTOP_REPAIR=1",
                                      "G4F_DESKTOP_NOVNC_ASSETS=/g4f-scripts/novnc",
                                      "/g4f-bin/install-desktop.sh"],
@@ -181,15 +238,12 @@ class AndroidContainerCatalogTests(unittest.TestCase):
                             "XDG_RUNTIME_DIR=/tmp/g4f-desktop-runtime",
                             "while kill -0 \"$vnc_pid\"",
                             "Xvnc :1 did not start"],
-            "start-api.sh": ["g4f-api", "export PYTHONPATH=/g4f-src",
-                             "export VIRTUAL_ENV=/opt/g4f-venv",
-                             "export G4F_PYTHON=/opt/g4f-venv/bin/python",
+            "start-api.sh": ["/g4f-bin/g4f-go api",
                              "export G4F_VNC_PORT=5901",
                              "export G4F_NOVNC_DIR=/usr/share/novnc",
-                             "unset PYTHONHOME"],
+                             "unset PYTHONHOME G4F_PYTHON VIRTUAL_ENV PYTHONPATH"],
             "start-desktop.sh": ["g4f-desktop",
-                                 "export G4F_PYTHON=/opt/g4f-venv/bin/python",
-                                 "unset PYTHONHOME"],
+                                 "unset PYTHONHOME G4F_PYTHON VIRTUAL_ENV PYTHONPATH"],
         }
         for name, needles in expected.items():
             with self.subTest(script=name):
@@ -203,7 +257,9 @@ class AndroidContainerCatalogTests(unittest.TestCase):
         ca_step = base.index("installing CA certificate bundle")
         python_step = base.index("installing base packages")
         self.assertLess(ca_step, python_step)
-        self.assertNotIn("python3 python3-pip python3-venv ca-certificates", base)
+        self.assertNotIn("python3 python3-pip python3-venv", base)
+        self.assertNotIn("/opt/g4f-venv", base)
+        self.assertNotIn("python3 -m venv", base)
         # noVNC is served by the API at /desktop/, so the desktop launcher must
         # not start a second websockify HTTP server.
         self.assertNotIn("websockify",
@@ -702,11 +758,18 @@ class AndroidContainerCatalogTests(unittest.TestCase):
         # Re-extracting over a half-configured rootfs is what caused repeated
         # apt exit 100; every install starts from a clean filesystem.
         self.assertIn("            reset();\n            File rootfsArchive", manager)
-        # Optional prebuilt overlay: no apt/pip pass when pinned in the catalog.
+        # The generated prebuilt overlay skips apt/pip on the phone; CA certs
+        # are installed from the APK so TLS works on the very first session.
         for needle in ('boolean prebuilt = catalog.prebuilt != null;',
                        'download(catalog.prebuilt, overlayArchive, listener)',
                        'extractTarGz(overlayArchive, rootfs, "")',
                        'writeFile(baseMarker, "base provisioning complete\\n")',
+                       'installCaBundle()',
+                       '"SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"',
+                       '"REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt"',
+                       '"CURL_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt"',
+                       '"GIT_SSL_CAINFO=/etc/ssl/certs/ca-certificates.crt"',
+                       '"NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt"',
                        'copyAssetTree("container/bin", binDir)',
                        '"PATH=/g4f-bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"',
                        'resolvConf.getAbsolutePath() + ":/etc/resolv.conf"',
@@ -792,6 +855,11 @@ class AndroidContainerCatalogTests(unittest.TestCase):
             with self.subTest(server=needle):
                 self.assertIn(needle, server)
 
+        # POST bodies must be read from the header reader; BufferedReader can
+        # have buffered part of the body before the blank header line.
+        self.assertIn("byte[] body = readExactly(reader, length)", server)
+        self.assertIn("private static byte[] readExactly(Reader reader, int length)", server)
+
         # The seven Google AI Edge Gallery actions keep their exact names.
         for name in ("turnOnFlashlight", "turnOffFlashlight", "createContact",
                      "sendEmail", "showLocationOnMap", "openWifiSettings",
@@ -828,6 +896,25 @@ class AndroidContainerCatalogTests(unittest.TestCase):
         self.assertIn("self.tools.update(get_mobile_tools())", server_py)
         gradle = (ANDROID_PROJECT / "app" / "build.gradle").read_text(encoding="utf-8")
         self.assertIn('from("${rootDir}/../../g4f")', gradle)
+
+        # Chat auto-registers the detected server instead of requiring manual
+        # entry in the MCP panel. The CDN-hosted UI is bootstrapped from Python.
+        chat = (REPO / "g4f.dev" / "dist" / "js" / "addons"
+                / "addon-init.js").read_text(encoding="utf-8")
+        client = (REPO / "g4f.dev" / "dist" / "js" / "mcp-client.js").read_text(
+            encoding="utf-8")
+        website = (REPO / "g4f" / "gui" / "server" / "website.py").read_text(
+            encoding="utf-8")
+        for needle in ("MOBILE_MCP_ORIGIN", "ensureMobileMCPServer",
+                       "mobileMcpServerIsRunning", "name: 'Mobile Actions'",
+                       "tool.serverUrl === endpoint"):
+            with self.subTest(chat=needle):
+                self.assertIn(needle, chat)
+        self.assertIn("if (server.mobile) {", client)
+        for needle in ("_MOBILE_MCP_BOOTSTRAP", "with_mobile_mcp_bootstrap",
+                       "mobile_mcp_origin", "g4f-mobile-mcp-auto"):
+            with self.subTest(website=needle):
+                self.assertIn(needle, website)
 
 
 if __name__ == "__main__":

@@ -341,8 +341,9 @@ function loadConfig(options = {}) {
       readyTimeoutMs: getInt(env, 'WS_BRIDGE_READY_TIMEOUT_MS', 120_000, { min: 0 }),
       exitOnReadyTimeout: getBool(env, 'WS_BRIDGE_EXIT_ON_READY_TIMEOUT', false),
       chromePath: getString(env, ['WS_BRIDGE_CHROME_PATH', 'PUPPETEER_EXECUTABLE_PATH'], ''),
-      browser: getString(env, 'WS_BRIDGE_BROWSER', 'lightpanda').toLowerCase(),
+      browser: getString(env, 'WS_BRIDGE_BROWSER', 'chrome').toLowerCase(),
       browserURL: getString(env, 'WS_BRIDGE_BROWSER_URL', 'http://127.0.0.1:9222'),
+      browserFallback: getBool(env, 'WS_BRIDGE_BROWSER_FALLBACK', true),
       puppeteerArgs,
       webVersion: getString(env, 'WS_BRIDGE_WEB_VERSION', ''),
       webVersionCacheUrl: getString(env, 'WS_BRIDGE_WEB_VERSION_CACHE_URL', ''),
@@ -469,6 +470,7 @@ function describeConfig(config) {
     whatsapp: {
       browser: config.whatsapp.browser,
       browserURL: config.whatsapp.browserURL,
+      browserFallback: config.whatsapp.browserFallback,
       authClientId: config.whatsapp.authClientId,
       chromePath: config.whatsapp.chromePath || '(puppeteer default)',
       headless: config.whatsapp.headless,

@@ -10,11 +10,11 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.io.Reader;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -201,7 +201,9 @@ public final class MobileMcpServer {
                 output.write("HTTP/1.1 100 Continue\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
                 output.flush();
             }
-            byte[] body = readExactly(input, length);
+            // The header BufferedReader may have already pulled body bytes
+            // into its buffer, so read the body from that same reader.
+            byte[] body = readExactly(reader, length);
             String version = headers.get("mcp-protocol-version");
             if (version != null && !SUPPORTED_VERSIONS.contains(version)) {
                 respond(output, 400,
@@ -431,17 +433,24 @@ public final class MobileMcpServer {
         }
     }
 
-    private static byte[] readExactly(InputStream input, int length) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream(length);
-        byte[] buffer = new byte[4096];
-        int remaining = length;
-        while (remaining > 0) {
-            int read = input.read(buffer, 0, Math.min(buffer.length, remaining));
+    /** Read exactly {@code length} body bytes from the header reader.
+     *
+     * <p>The reader is ISO-8859-1 encoded, so every character maps to exactly
+     * one original byte. This avoids losing bytes that BufferedReader already
+     * consumed while parsing request headers. */
+    private static byte[] readExactly(Reader reader, int length) throws IOException {
+        char[] chars = new char[length];
+        int offset = 0;
+        while (offset < length) {
+            int read = reader.read(chars, offset, length - offset);
             if (read < 0) break;
-            out.write(buffer, 0, read);
-            remaining -= read;
+            offset += read;
         }
-        return out.toByteArray();
+        byte[] bytes = new byte[offset];
+        for (int i = 0; i < offset; i++) {
+            bytes[i] = (byte) chars[i];
+        }
+        return bytes;
     }
 
     private static byte[] plain(String message) {

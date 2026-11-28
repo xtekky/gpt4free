@@ -165,7 +165,9 @@ public final class ContainerManager {
             download(catalog.libandroidShmem, shmemDeb, listener);
 
             if (prebuilt) {
-                listener.onProgress("Downloading prebuilt g4f overlay (" +
+                String verb = catalog.prebuilt.url.startsWith("asset:")
+                        ? "Preparing bundled" : "Downloading";
+                listener.onProgress(verb + " prebuilt g4f overlay (" +
                         (catalog.prebuilt.bytes / (1024 * 1024)) + " MB)");
                 download(catalog.prebuilt, overlayArchive, listener);
             }
@@ -301,9 +303,34 @@ public final class ContainerManager {
                 "TMPDIR=/tmp",
                 "G4F_VERSION=" + versionName,
                 "G4F_NO_VERSION_CHECK=1",
+                // The Debian rootfs has no trust store until apt installs one,
+                // so point every TLS client at the CA bundle from the APK.
+                "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt",
+                "REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt",
+                "CURL_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt",
+                "GIT_SSL_CAINFO=/etc/ssl/certs/ca-certificates.crt",
+                "NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt",
                 "G4F_MOBILE_MCP=1",
                 "G4F_MOBILE_MCP_URL=" + MobileMcpServer.ENDPOINT
         };
+    }
+
+    /** Install the APK's CA bundle so TLS works before apt provisioning. */
+    private void installCaBundle() throws IOException {
+        File bundled = new File(scripts, "ca-certificates.crt");
+        try {
+            // Refresh from the APK so an app update also repairs old containers.
+            copyAssetFile("container/scripts/ca-certificates.crt", bundled);
+        } catch (IOException missing) {
+            return;
+        }
+        chmod(bundled, 0644);
+        File target = new File(rootfs, "etc/ssl/certs/ca-certificates.crt");
+        target.getParentFile().mkdirs();
+        // dpkg may leave a dangling symlink at the canonical bundle path.
+        target.delete();
+        copyFile(bundled, target);
+        chmod(target, 0644);
     }
 
     private void writeResolvConf() throws IOException {
@@ -321,7 +348,7 @@ public final class ContainerManager {
 
     private void ensureG4fSource() throws IOException {
         File appDir = g4fSourceDir();
-        File marker = new File(appDir, ".container-src-v3");
+        File marker = new File(appDir, ".container-src-v4");
         if (marker.exists()) {
             return;
         }
@@ -343,20 +370,35 @@ public final class ContainerManager {
 
     private void download(ContainerCatalog.Asset asset, File destination,
                           ProgressListener listener) throws Exception {
-        HttpURLConnection connection = (HttpURLConnection) new URL(asset.url).openConnection();
-        connection.setConnectTimeout(20_000);
-        connection.setReadTimeout(60_000);
-        connection.setInstanceFollowRedirects(true);
-        connection.setRequestProperty("User-Agent", "g4f-android-container/2.0");
-        connection.connect();
-        try {
+        HttpURLConnection connection = null;
+        InputStream source;
+        // The v3 prebundle is generated into the APK assets at build time, so
+        // installing it must not require a second multi-megabyte download.
+        if (asset.url.startsWith("asset:")) {
+            String path = asset.url.substring("asset:".length());
+            try {
+                source = context.getAssets().open(path);
+            } catch (IOException missing) {
+                throw new IOException("Missing bundled asset " + path
+                        + "; rebuild the APK so prepare_prebuilt.py runs", missing);
+            }
+        } else {
+            connection = (HttpURLConnection) new URL(asset.url).openConnection();
+            connection.setConnectTimeout(20_000);
+            connection.setReadTimeout(60_000);
+            connection.setInstanceFollowRedirects(true);
+            connection.setRequestProperty("User-Agent", "g4f-android-container/2.0");
+            connection.connect();
             int status = connection.getResponseCode();
             if (status < 200 || status >= 300) {
                 throw new IOException("HTTP " + status + " for " + asset.url);
             }
+            source = connection.getInputStream();
+        }
+        try {
             File partial = new File(downloads, destination.getName() + ".part");
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            try (InputStream in = connection.getInputStream();
+            try (InputStream in = source;
                  OutputStream out = new FileOutputStream(partial)) {
                 byte[] buffer = new byte[64 * 1024];
                 int count;
@@ -366,7 +408,7 @@ public final class ContainerManager {
                     digest.update(buffer, 0, count);
                     total += count;
                     if (asset.bytes > 0 && total % (4 * 1024 * 1024) < buffer.length) {
-                        listener.onProgress("Downloaded " + (total / (1024 * 1024)) + "/" +
+                        listener.onProgress("Bundled " + (total / (1024 * 1024)) + "/" +
                                 (asset.bytes / (1024 * 1024)) + " MB");
                     }
                 }
@@ -382,7 +424,7 @@ public final class ContainerManager {
                 throw new IOException("Could not move " + partial + " to " + destination);
             }
         } finally {
-            connection.disconnect();
+            if (connection != null) connection.disconnect();
         }
     }
 
@@ -413,6 +455,7 @@ public final class ContainerManager {
         // repairs existing containers after an app update without a full
         // reinstall; copyAssetFile keeps the executable bit.
         copyAssetFile("container/bin/g4f-go", new File(binDir, "g4f-go"));
+        installCaBundle();
     }
 
     /** g4f's --bind option takes one host:port value, not separate --port. */
@@ -435,6 +478,11 @@ public final class ContainerManager {
                         + android.os.Process.myPid() + "\n" +
                 "export G4F_VNC_PORT=" + catalog.vncPort + "\n" +
                 "export G4F_NOVNC_DIR=/usr/share/novnc\n" +
+                "export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt\n" +
+                "export REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt\n" +
+                "export CURL_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt\n" +
+                "export GIT_SSL_CAINFO=/etc/ssl/certs/ca-certificates.crt\n" +
+                "export NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt\n" +
                 "export G4F_MOBILE_MCP=1\n" +
                 "export G4F_MOBILE_MCP_URL=" + MobileMcpServer.ENDPOINT + "\n" +
                 "exec /g4f-bin/g4f-go api --bind 127.0.0.1:" +

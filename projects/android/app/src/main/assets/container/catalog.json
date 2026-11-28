@@ -12,7 +12,7 @@
       "x86_64": {
         "url": "https://raw.githubusercontent.com/debuerreotype/docker-debian-artifacts/865e49bb5782df1fa4b4c4d8d474e3583b67bfda/bookworm/oci/blobs/rootfs.tar.gz",
         "sha256": "1e6e7ca511b93bafc42241ad75a24d3a61d0ff7191dfcd2337b8c61b142d978b",
-        "bytes": 48412264
+        "bytes": 48526379
       }
     }
   },
@@ -274,10 +274,23 @@
     "api_port": 1337,
     "vnc_port": 5901,
     "novnc_port": 6080,
-    "prebuilt": {
-      "url": "https://github.com/xtekky/gpt4free/releases/download/v8.9.4/g4f-bookworm-overlay-v2.tar.gz",
-      "sha256": "71d4889bc510e7812ec751b50638146469b9b28a565066141b13761611336fb0",
-      "bytes": 31441623
+    "prebuilt": null,
+    "prebuilt_build": {
+      "url": "asset:container/prebuilt/g4f-bookworm-overlay-v3.tar.gz",
+      "version": "v3",
+      "packages": [
+        "ca-certificates",
+        "sudo",
+        "git",
+        "procps",
+        "nano"
+      ],
+      "pip": [
+        "flask",
+        "werkzeug",
+        "asgiref",
+        "pillow"
+      ]
     },
     "desktop_prebuilt": {
       "url": "https://github.com/xtekky/gpt4free/releases/download/v8.9.4/g4f-bookworm-desktop-v2.tar.gz",
@@ -285,10 +298,11 @@
       "bytes": 244710270
     },
     "base_packages": [
-      "python3",
-      "python3-pip",
-      "python3-venv",
-      "ca-certificates"
+      "ca-certificates",
+      "sudo",
+      "git",
+      "procps",
+      "nano"
     ],
     "desktop_packages": [
       "xfce4",
