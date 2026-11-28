@@ -40,6 +40,9 @@ public final class TerminalView extends View {
         void onResize(int sessionId, int cols, int rows);
 
         void onCopy(String text);
+
+        /** Paste clipboard text into this terminal (selection menu action). */
+        void onPaste(TerminalView view);
     }
 
     private static final int ST_GROUND = 0;
@@ -177,15 +180,17 @@ public final class TerminalView extends View {
         density = getResources().getDisplayMetrics().density;
         padding = 4f * density;
         touchSlop = (int) (6f * density);
-        handleRadius = 6f * density;
-        handleHalfHeight = 11f * density;
+        // Selection bounds are marked by thin, long pipes; the touch target
+        // stays wide so they are still easy to grab and drag.
+        handleRadius = 1.5f * density;
+        handleHalfHeight = 14f * density;
         handleTouchRadius = 14f * density;
         handleTouchHalfHeight = 22f * density;
         handlePaint.setColor(0xffc4f06c);
         handlePaint.setStyle(Paint.Style.FILL);
         handleBorderPaint.setColor(DEFAULT_BG);
         handleBorderPaint.setStyle(Paint.Style.STROKE);
-        handleBorderPaint.setStrokeWidth(2f * density);
+        handleBorderPaint.setStrokeWidth(density);
         textPaint.setTypeface(mono);
         textPaint.setTextSize(TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_SP, 12f, getResources().getDisplayMetrics()));
@@ -542,6 +547,10 @@ public final class TerminalView extends View {
         content.setBackgroundColor(Color.parseColor("#181d19"));
         content.addView(menuButton("Copy", () -> {
             copySelection();
+            dismissSelectionMenu();
+        }));
+        content.addView(menuButton("Paste", () -> {
+            if (listener != null) listener.onPaste(this);
             dismissSelectionMenu();
         }));
         content.addView(menuButton("Select all", () -> {
@@ -1015,7 +1024,7 @@ public final class TerminalView extends View {
         }
     }
 
-    /** Draw the draggable start/end pips for the active selection. */
+    /** Draw the draggable start/end pipes for the active selection. */
     private void drawSelectionHandles(Canvas canvas) {
         int[] bounds = selectionBounds();
         if (bounds == null) return;

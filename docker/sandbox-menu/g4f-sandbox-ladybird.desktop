@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Ladybird
+Comment=Ladybird browser — installs on first click; F12 opens DevTools on port 6000
+Exec=xfce4-terminal --disable-server --maximize --hide-borders --hide-menubar --title=Ladybird --icon=g4f-sandbox-cli --command="/usr/local/bin/sandbox-cli ladybird"
+Icon=g4f-sandbox-cli
+Terminal=false
+Categories=X-G4F-Sandbox;X-G4F-Browser;
+Keywords=ladybird;browser;devtools;;
+StartupNotify=false

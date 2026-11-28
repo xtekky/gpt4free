@@ -1132,6 +1132,33 @@ ensure_lightpanda() {
     g4f-go browser path >/dev/null 2>&1 || die "Lightpanda not installed after g4f-go browser install"
 }
 
+ensure_ladybird() {
+    have ladybird && return 0
+    local arch install_dir manifest url checksum tmp
+    install_dir="${XDG_DATA_HOME:-$HOME/.local/share}/sandbox-cli/ladybird"
+    [ -x "$install_dir/ladybird.AppImage" ] && return 0
+    arch="$(uname -m)"
+    case "$arch" in
+        x86_64|aarch64) ;;
+        *) die "Ladybird AppImage is not available for $arch" ;;
+    esac
+    have python3 || die "python3 is required to read the Ladybird release manifest"
+    have sha256sum || die "sha256sum is required to verify the Ladybird download"
+    log "finding the latest official Ladybird Linux AppImage..."
+    manifest="$(curl -fsSL https://download.ladybird.org/releases.json)" || die "could not fetch Ladybird releases"
+    url="$(printf '%s' "$manifest" | python3 -c 'import json,sys; a=sys.argv[1]; print(next((d["url"] for r in json.load(sys.stdin)["releases"] for d in r["downloads"] if d.get("platform")=="Linux" and d.get("architecture")==a and d.get("name", "").endswith(".AppImage")), ""))' "$arch")"
+    checksum="$(printf '%s' "$manifest" | python3 -c 'import json,sys; a=sys.argv[1]; print(next((d["sha256"] for r in json.load(sys.stdin)["releases"] for d in r["downloads"] if d.get("platform")=="Linux" and d.get("architecture")==a and d.get("name", "").endswith(".AppImage")), ""))' "$arch")"
+    [ -n "$url" ] && [ -n "$checksum" ] || die "no official Ladybird AppImage for $arch"
+    mkdir -p "$install_dir" || die "cannot create Ladybird install directory"
+    tmp="$(mktemp "$install_dir/.ladybird.XXXXXX")" || die "cannot create Ladybird download file"
+    if ! curl -fL -o "$tmp" "$url" || ! printf '%s  %s\n' "$checksum" "$tmp" | sha256sum -c -; then
+        rm -f "$tmp"
+        die "Ladybird download or checksum verification failed"
+    fi
+    chmod +x "$tmp"
+    mv -f "$tmp" "$install_dir/ladybird.AppImage"
+}
+
 # Remote Desktop is a bundled g4f-go module (`g4f-go -m remote_desktop`):
 # g4f-go extracts it into its own runtime and pip-installs the extra packages
 # it needs there on first use -- qrcode (the pairing QR SVG) and pynput
@@ -3243,6 +3270,20 @@ run_tool() {
             # automatically when it runs headless.
             log "starting the Lightpanda CDP server (Ctrl-C to stop)"
             launch Lightpanda g4f-go browser serve "${@:2}" ;;
+        ladybird)
+            ensure_ladybird
+            if [ "$INSTALL_ONLY" = 1 ]; then
+                log "Ladybird is installed and ready"
+                exit 0
+            fi
+            # F12 (Fn+F12 on laptops) enables Firefox DevTools on port 6000.
+            # This is not CDP; do not pass it to g4f.cdp or Puppeteer.
+            log "Ladybird: press F12 (or Fn+F12) for DevMode on port 6000 (Firefox DevTools, not CDP)"
+            if have ladybird; then
+                launch Ladybird ladybird "${@:2}"
+            else
+                launch Ladybird env APPIMAGE_EXTRACT_AND_RUN=1 "${XDG_DATA_HOME:-$HOME/.local/share}/sandbox-cli/ladybird/ladybird.AppImage" "${@:2}"
+            fi ;;
         omniroute)
             ensure_npm omniroute omniroute
             launch OmniRoute omniroute "${@:2}" ;;
@@ -4194,7 +4235,8 @@ list_tools() {
     printf '%s\n' "Browsers"
     printf '  %-15s %s\n' \
         chrome      "Google Chrome browser" \
-        lightpanda  "Lightpanda headless browser (CDP server)"
+        lightpanda  "Lightpanda headless browser (CDP server)" \
+        ladybird    "Ladybird GUI browser (Firefox DevTools on port 6000)"
     printf '%s\n' "Files & Editors"
     printf '  %-15s %s\n' \
         files       "Thunar file manager" \

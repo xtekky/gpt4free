@@ -1,0 +1,24 @@
+{
+  "name": "ws-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "WhatsApp bridge for g4f, g4f-go, OpenCode and Pi with debounced jobs and live agent output",
+  "main": "src/index.js",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "check": "node src/index.js --check",
+    "test": "node --test \"test/**/*.test.js\""
+  },
+  "dependencies": {
+    "fflate": "^0.8.3",
+    "qrcode-terminal": "^0.12.0",
+    "whatsapp-web.js": "https://codeload.github.com/wwebjs/whatsapp-web.js/tar.gz/38eb45b2759450cc6fccb6a7a3f2cbc3bdb87db2"
+  },
+  "optionalDependencies": {
+    "@huggingface/transformers": "^4.3.2"
+  }
+}

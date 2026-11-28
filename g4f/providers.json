@@ -499,7 +499,7 @@
     "name": "HuggingFaceMedia",
     "label": "HuggingFace Media",
     "parent": "HuggingFace",
-    "image": 97,
+    "image": 100,
     "audio": 0,
     "video": 31,
     "vision": false,
@@ -844,7 +844,7 @@
     "active_by_default": true,
     "auth": false,
     "login_url": "https://enter.pollinations.ai",
-    "live": 1,
+    "live": 0,
     "login": false
   },
   {
@@ -876,7 +876,7 @@
     "active_by_default": false,
     "auth": false,
     "login_url": "https://enter.pollinations.ai",
-    "live": 1,
+    "live": 0,
     "login": false
   },
   {

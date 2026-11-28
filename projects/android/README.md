@@ -265,6 +265,11 @@ variables keep their original tool list.
   native JS bridge (`window.AndroidClipboard` → `ClipboardManager`), so copy/paste works
   reliably inside the WebView
 - **Text selection**: long-press works natively; WebView text selection menu is enabled by default
+- **System selection menu**: selecting text anywhere on the phone offers **Ask G4F**
+  (`ACTION_PROCESS_TEXT`); it opens the Classic chat with the selected text as a prompt
+  (stop the container API first, since Classic also binds port 1337)
+- **Terminal selection**: the terminal popup offers Copy / Paste / Select all with
+  draggable thin pipe handles at the ends of the range
 
 ## Provider browser automation (CDP)
 

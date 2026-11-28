@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
@@ -33,6 +34,8 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import org.json.JSONObject;
+
 import com.chaquo.python.Python;
 import com.chaquo.python.android.AndroidPlatform;
 
@@ -41,6 +44,10 @@ public class MainActivity extends Activity {
     private WebView webView;
     private FrameLayout rootLayout;
     private ExecutorService executor;
+    // Selected text from the phone's "Ask G4F" menu item, queued until the
+    // chat UI has finished loading and its extension bridge is listening.
+    private String pendingPrompt;
+    private boolean chatLoaded;
     public static final int PORT = 1337;
     // Startup wait budget for the embedded server, and the per-request read
     // timeout (the first request may fetch the UI from the CDN).
@@ -76,6 +83,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        handleProcessText(getIntent());
 
         executor = Executors.newFixedThreadPool(2);
         if (checkSelfPermission(Manifest.permission.CAMERA)
@@ -118,6 +126,16 @@ public class MainActivity extends Activity {
                 // Patch navigator.clipboard to use the native bridge (reliable
                 // read+write in WebView, no permission quirks)
                 view.evaluateJavascript(CLIPBOARD_PATCH_JS, null);
+                // A prompt from the phone's selection menu has to wait until
+                // the chat page (and its message listener) is ready.
+                if (view == webView && url != null && url.startsWith(chatUrl())) {
+                    chatLoaded = true;
+                    if (pendingPrompt != null) {
+                        String prompt = pendingPrompt;
+                        pendingPrompt = null;
+                        askChat(prompt);
+                    }
+                }
                 // Once the real chat UI is up, drop the native splash/error
                 // pages (data: URLs) from the back history so navigating back
                 // never shows the loading screen again.
@@ -170,6 +188,35 @@ public class MainActivity extends Activity {
         webView.setBackgroundColor(Color.parseColor("#101411"));
         showSplash();
         startServer();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleProcessText(intent);
+    }
+
+    /** "Ask G4F" in the phone's text selection menu: open the selected text
+     *  as a chat prompt. The chat UI exposes the same g4f-ext:ask bridge that
+     *  the browser extension uses for its quick actions. */
+    private void handleProcessText(Intent intent) {
+        if (intent == null || !Intent.ACTION_PROCESS_TEXT.equals(intent.getAction())) return;
+        CharSequence selected = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT);
+        if (selected == null) return;
+        String prompt = selected.toString().trim();
+        if (prompt.isEmpty()) return;
+        if (chatLoaded && webView != null) {
+            askChat(prompt);
+        } else {
+            pendingPrompt = prompt;
+        }
+    }
+
+    /** Hand a prompt to the chat UI once its message listener is registered. */
+    private void askChat(String prompt) {
+        webView.evaluateJavascript("window.postMessage({type:'g4f-ext:ask', prompt:"
+                + JSONObject.quote(prompt) + "}, location.origin);", null);
     }
 
     private static final String CLIPBOARD_PATCH_JS =

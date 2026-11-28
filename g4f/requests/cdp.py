@@ -339,6 +339,44 @@ _shared_browser_idle_timer = None  # Timer to shut down browser after idle perio
 _SHARED_BROWSER_IDLE_TIMEOUT = 60  # seconds to keep browser alive with zero tabs
 
 
+def _is_firefox_devtools(host: str, port: int) -> bool:
+    """Recognize Ladybird's Firefox actor-protocol greeting (not CDP).
+
+    Ladybird's F12 / Fn+F12 DevMode defaults to port 6000. Inspect the
+    greeting rather than the port: a Chrome CDP endpoint can use 6000 too.
+    """
+    import socket
+
+    try:
+        with socket.create_connection((host, port), timeout=0.3) as connection:
+            connection.settimeout(0.3)
+            # Firefox's remote protocol prefixes its JSON greeting with the
+            # payload length and a colon. Do not wait for an HTTP response.
+            prefix = bytearray()
+            while len(prefix) < 8:
+                char = connection.recv(1)
+                if char == b":" and prefix:
+                    break
+                if not char or not char.isdigit():
+                    return False
+                prefix.extend(char)
+            else:
+                return False
+            length = int(prefix)
+            if not 0 < length <= 16384:
+                return False
+            greeting = bytearray()
+            while len(greeting) < length:
+                chunk = connection.recv(length - len(greeting))
+                if not chunk:
+                    return False
+                greeting.extend(chunk)
+        message = json.loads(greeting)
+        return message.get("from") == "root" and message.get("applicationType") == "browser"
+    except (OSError, TimeoutError, ValueError):
+        return False
+
+
 def _close_browser_via_cdp(host: str, port: int, timeout: float = 5.0) -> bool:
     """Close the browser gracefully via the CDP ``Browser.close`` command.
 
@@ -1338,6 +1376,11 @@ class CDPSession:
         if not ws_url:
             # No per-page target via HTTP — try the browser-level WebSocket,
             # where targets are created via CDP itself.
+            if await asyncio.to_thread(_is_firefox_devtools, self.host, self.port):
+                raise RuntimeError(
+                    f"Port {self.port} speaks Firefox DevTools (Ladybird DevMode "
+                    "uses port 6000), not CDP. Use Chrome or Lightpanda for g4f.cdp."
+                )
             try:
                 return await self._start_via_browser_socket()
             except Exception as e:

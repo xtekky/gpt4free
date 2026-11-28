@@ -41,13 +41,22 @@
             </intent-filter>
         </activity>
 
-        <!-- Classic Chaquopy chat remains available from the container UI. -->
+        <!-- Classic Chaquopy chat remains available from the container UI.
+             PROCESS_TEXT puts "Ask G4F" in the phone's text selection menu;
+             the selected text is delivered to the chat as a prompt. -->
         <activity
             android:name=".MainActivity"
-            android:exported="false"
+            android:exported="true"
             android:label="G4F Chat"
+            android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize"
-            android:windowSoftInputMode="adjustResize" />
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter android:label="Ask G4F">
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
 
         <service
             android:name=".container.ContainerService"

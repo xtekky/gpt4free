@@ -142,6 +142,12 @@ public final class ContainerActivity extends Activity {
         public void onCopy(String text) {
             copyToClipboard(text);
         }
+
+        @Override
+        public void onPaste(TerminalView view) {
+            pasteClipboard(view);
+            view.clearSelection();
+        }
     };
 
     @Override

@@ -18,6 +18,7 @@ playground
 windows
 build
 assets
+.wwebjs_cache
 # Android v2 ships hand-written container assets; keep generated assets/g4f ignored.
 !/projects/android/app/src/main/assets/
 /projects/android/app/src/main/assets/*
