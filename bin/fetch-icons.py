@@ -103,6 +103,10 @@ ICONS: dict[str, list[str]] = {
     ],
     "openbot": [google("openbot.dev"), github("nightly-labs")],
     "thinkrail": [google("thinkrail.ai"), github("JetBrains")],
+    "deepagents": [google("langchain.com"), github("langchain-ai")],
+    "aimux": [github("BrimVeyn")],
+    "cc-switch": [github("farion1231")],
+    "openhuman": [google("tinyhumans.ai"), github("tinyhumansai")],
     "orca": [google("stably.ai"), github("stablyai")],
     "kiro": [google("kiro.dev")],
     "kimi": [google("kimi.com")],
@@ -136,9 +140,16 @@ ICONS: dict[str, list[str]] = {
     "sillytavern": [github("SillyTavern")],
     "open-webui": [github("open-webui"), google("openwebui.com")],
     "cptr": [github("open-webui"), google("openwebui.com")],
+    "odysseus": [github("odysseus-dev"), google("odysseus.ai")],
     # Editors
     "code-server": [google("coder.com"), github("coder")],
     "kate": [google("kate-editor.org"), github("KDE")],
+    "devtoys": [
+        "https://raw.githubusercontent.com/DevToys-app/DevToys/main/"
+        "assets/logo/Windows-Linux/Stable/Icon-Windows-Linux.png",
+        google("devtoys.app"),
+        github("DevToys-app"),
+    ],
     # Assistants
     "huggingface": [
         "https://huggingface.co/front/assets/huggingface_logo-noborder.svg",
@@ -153,11 +164,19 @@ ICONS: dict[str, list[str]] = {
     "deeptutor": [google("deeptutor.info"), github("HKUDS")],
     "nanobot": [github("HKUDS")],
     "agent-reach": [github("Panniantong")],
+    "nectarlink": [
+        "https://raw.githubusercontent.com/thtbee/nectarlink/main/assets/brand/icon.svg",
+        github("thtbee"),
+    ],
     # Media
     "polli": [google("pollinations.ai"), github("pollinations")],
     "polli-sandbox": [google("pollinations.ai"), github("pollinations")],
     "voicestudio": [github("debpalash")],
     "hyperframes": [google("heygen.com"), github("heygen-com")],
+    "openscreen": [
+        "https://raw.githubusercontent.com/getopenscreen/openscreen/main/public/openscreen.png",
+        github("getopenscreen"),
+    ],
     # Agent skills
     "ecc": [github("affaan-m")],
     "superpowers": [github("obra")],

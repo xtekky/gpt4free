@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=CC Switch
+Comment=CC Switch manager for coding-agent providers and MCP — installs on first click, then opens on the desktop
+Exec=xfce4-terminal --disable-server --maximize --hide-borders --hide-menubar --title="CC Switch" --icon=g4f-sandbox-cc-switch --command="/usr/local/bin/sandbox-cli cc-switch"
+Icon=g4f-sandbox-cc-switch
+Terminal=false
+Categories=X-G4F-Sandbox;X-G4F-Agent;
+Keywords=cc-switch;ccswitch;providers;mcp;agents;desktop;;
+StartupNotify=false

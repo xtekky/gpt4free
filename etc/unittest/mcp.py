@@ -21,7 +21,9 @@ from g4f.mcp.tools import (
 )
 from g4f.mcp.pa_provider import execute_safe_code, get_workspace_dir, SAFE_MODULES
 from g4f.mcp import mobile as mobile_module
-from g4f.gui.server import website as website_module
+# The bootstrap helper is Flask-free; importing website.py would require the
+# full GUI requirements, which the min-requirements CI job does not install.
+from g4f.gui.server import mobile_bootstrap as website_module
 
 try:
     from ddgs import DDGS, DDGSError

@@ -332,6 +332,14 @@ sandbox-cli install <tool>  install only
 sandbox-cli list            list the known tools
 sandbox-cli ladybird        install and launch Ladybird (GUI, Linux AppImage)
 sandbox-cli nodejs          install the newest Node.js (Current) release + npm
+sandbox-cli deepagents      install and launch Deep Agents Code (dcode)
+sandbox-cli aimux           install and launch the Aimux agent multiplexer
+sandbox-cli odysseus        install and serve the Odysseus workspace on port 7011
+sandbox-cli cc-switch       install and open the CC Switch provider manager
+sandbox-cli openhuman       install and open the OpenHuman agent harness
+sandbox-cli nectarlink      install and open the NectarLink Android/PC bridge
+sandbox-cli devtoys         install and open DevToys
+sandbox-cli openscreen      install and open OpenScreen
 sandbox-cli settings        model, API key, HOME, provider and proxy
 sandbox-cli reset           clear the saved settings
 sandbox-cli package         show, update or pin the g4f package
@@ -343,6 +351,12 @@ sandbox-cli hosts           print the /etc/hosts entries for the app domains
 sandbox-cli harness         pick a coding agent and a model from the g4f API
 sandbox-cli polli-sandbox   create/connect/manage hosted Polli sandboxes
 ```
+
+Deep Agents Code and Aimux keep the launcher terminal as their console;
+CC Switch, OpenHuman, NectarLink, DevToys and OpenScreen are GUI apps that
+detach from it after the first-click install. Odysseus installs Docker and
+Compose on demand, keeps its checkout and data under `~/.odysseus`, and serves
+the workspace on `127.0.0.1:7011` (`ODYSSEUS_PORT` overrides the port).
 
 Ladybird's DevMode can be enabled with F12 (Fn+F12 on some keyboards) or
 `--devtools=6000`. Its port 6000 uses **Firefox DevTools**, not CDP; it cannot

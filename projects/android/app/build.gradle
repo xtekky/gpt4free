@@ -159,7 +159,7 @@ task prepareCaBundle(type: Exec) {
 // into assets/container/prebuilt, where ContainerManager opens it via an
 // "asset:" URL instead of downloading anything on the phone.
 task preparePrebuiltOverlay(type: Exec) {
-    dependsOn prepareCaBundle, copyG4fAssets
+    dependsOn prepareCaBundle, 'copyG4fAssets'
     commandLine 'python3', "${rootDir}/prepare_prebuilt.py", '--abi', containerPythonAbi
     inputs.file("${rootDir}/prepare_prebuilt.py")
     inputs.file("${rootDir}/prepare_proot.py")

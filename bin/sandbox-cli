@@ -34,12 +34,13 @@
 set -u
 
 # pip --user and the vendor installers write to ~/.local/bin, ~/.opencode/bin,
-# ~/.openclaw/bin, ~/.kimi-code/bin, ~/.qoder/bin or ~/.lmstudio/bin, which are
-# not on PATH inside a bare terminal. They are prepended here for the menu
-# entries, and every installed launcher is also published into /usr/local/bin
-# (see publish_user_bins), so an app such as opencode works from any terminal.
+# ~/.openclaw/bin, ~/.kimi-code/bin, ~/.qoder/bin, ~/.lmstudio/bin or
+# ~/.bun/bin (Aimux's Bun toolchain), which are not on PATH inside a bare
+# terminal. They are prepended here for the menu entries, and every installed
+# launcher is also published into /usr/local/bin (see publish_user_bins), so an
+# app such as opencode works from any terminal.
 if [ -n "${HOME:-}" ]; then
-    PATH="$HOME/.local/bin:$HOME/.opencode/bin:$HOME/.openclaw/bin:$HOME/.kimi-code/bin:$HOME/.qoder/bin:$HOME/.lmstudio/bin:$PATH"
+    PATH="$HOME/.local/bin:$HOME/.opencode/bin:$HOME/.openclaw/bin:$HOME/.kimi-code/bin:$HOME/.qoder/bin:$HOME/.lmstudio/bin:$HOME/.bun/bin:$PATH"
 fi
 export PATH
 
@@ -115,6 +116,34 @@ VOICESTUDIO_RELEASE_BASE="https://github.com/debpalash/VoiceStudio/releases/down
 # ThinkRail is JetBrains' agentic IDE/CLI. Its installer verifies the release
 # SHA-256 and writes the binary under ~/.local/bin.
 THINKRAIL_INSTALLER="https://raw.githubusercontent.com/JetBrains/thinkrail/main/install.sh"
+# Deep Agents Code (dcode) is LangChain's prebuilt terminal coding agent. Its
+# vendor script installs through uv into ~/.local/bin; NO_MODIFY_PATH keeps it
+# from editing the sandbox user's shell rc.
+DEEPAGENTS_INSTALLER="https://langch.in/dcode"
+# Aimux is a terminal multiplexer for AI CLIs. Its launcher starts with
+# `#!/usr/bin/env bun`, so the Bun toolchain is installed on first click.
+BUN_INSTALLER="https://bun.sh/install"
+AIMUX_PACKAGE="@brimveyn/aimux"
+# Electron desktop apps published as AppImages; resolve the release tag at
+# install time from the /releases/latest redirect (the API is rate-limited).
+OPENSCREEN_REPO="getopenscreen/openscreen"
+OPENSCREEN_RELEASE_BASE="https://github.com/$OPENSCREEN_REPO/releases/download"
+CC_SWITCH_REPO="farion1231/cc-switch"
+CC_SWITCH_RELEASE_BASE="https://github.com/$CC_SWITCH_REPO/releases/download"
+# NectarLink's release installer can skip the virtual-camera, uinput and
+# firewall extras, which a sandbox desktop does not need.
+NECTARLINK_INSTALLER="https://github.com/thtbee/nectarlink/releases/latest/download/install.sh"
+# Odysseus is a self-hosted AI workspace. Compose keeps its database, models
+# and search services isolated from the sandbox's own Python runtime.
+ODYSSEUS_REPO="https://github.com/odysseus-dev/odysseus.git"
+ODYSSEUS_DIR_NAME=".odysseus"
+ODYSSEUS_PORT="${ODYSSEUS_PORT:-7011}"
+# DevToys 2 is published as a prerelease, so /releases/latest still points at
+# the Windows-only 1.x build. Pin the tag that carries the Linux .deb files.
+DEVTOYS_DEB_BASE="https://github.com/DevToys-app/DevToys/releases/download/v2.0.9.0"
+# OpenHuman's vendor script resolves the platform's .deb/AppImage and verifies
+# its checksum; it writes `openhuman` into ~/.local/bin.
+OPENHUMAN_INSTALLER="https://raw.githubusercontent.com/tinyhumansai/openhuman/main/scripts/install.sh"
 # HyperFrames renders HTML compositions to video with an agent; npm package.
 HYPERFRAMES_PACKAGE="hyperframes"
 # DeepTutor and nanobot are Python web apps. nanobot's WebUI binds 8765 by
@@ -284,7 +313,8 @@ publish_user_bins() {
     base="${HOME:-}"
     [ -n "$base" ] || return 0
     for dir in "$base/.local/bin" "$base/.opencode/bin" "$base/.openclaw/bin" \
-               "$base/.kimi-code/bin" "$base/.qoder/bin" "$base/.lmstudio/bin"; do
+               "$base/.kimi-code/bin" "$base/.qoder/bin" "$base/.lmstudio/bin" \
+               "$base/.bun/bin"; do
         [ -d "$dir" ] || continue
         for entry in "$dir"/*; do
             [ -f "$entry" ] && [ -x "$entry" ] || continue
@@ -1043,6 +1073,18 @@ ensure_uv() {
     have uv || die "uv not on PATH after installing it"
 }
 
+# Bun is only needed by Aimux: its published launcher has a bun shebang, so
+# installing the package with npm would leave a launcher that cannot run.
+# The vendor installer drops bun into ~/.bun/bin; add it to PATH here as well
+# as at the top of this script so the same shell can finish the install.
+ensure_bun() {
+    have bun && return 0
+    log "installing Bun (needed by Aimux)..."
+    curl -fsSL "$BUN_INSTALLER" | bash || die "the Bun install script failed"
+    export PATH="$HOME/.bun/bin:$PATH"
+    have bun || die "bun not on PATH after installing it"
+}
+
 # SWE-agent ships its config/, tools/ and trajectories/ directories next to the
 # package and asserts they exist at import time, but its wheel does not carry
 # them -- a plain `uv tool install` of the git checkout installs a package that
@@ -1503,6 +1545,20 @@ latest_release_tag() { # <api url> <label>
     printf '%s\n' "$tag"
 }
 
+# Same lookup without the GitHub API: follow /releases/latest and read the tag
+# off the final URL. Used by entries whose asset names changed with the API
+# being rate-limited on shared sandbox IPs.
+latest_release_tag_redirect() { # <owner/repo> <label>
+    local url tag
+    url="$(curl -fsSL -o /dev/null -w '%{url_effective}' \
+        "https://github.com/$1/releases/latest")" \
+        || die "could not resolve the latest $2 release"
+    tag="${url##*/}"
+    [ -n "$tag" ] && [ "$tag" != latest ] \
+        || die "could not resolve the latest $2 release"
+    printf '%s\n' "$tag"
+}
+
 # Write a launcher for an unpacked AppImage. The wrapper pins APPDIR because
 # some AppRuns mis-detect it, and adds --no-sandbox when the container cannot
 # create unprivileged user namespaces (Electron ignores the flag elsewhere).
@@ -1696,6 +1752,144 @@ ensure_thinkrail() {
     curl -fsSL "$THINKRAIL_INSTALLER" | bash -s -- --no-modify-path \
         || die "the ThinkRail install script failed"
     have thinkrail || die "thinkrail not on PATH after the ThinkRail install"
+}
+
+# dcode is a uv tool: the vendor installer writes ~/.local/bin/dcode and its
+# PATH setup would otherwise edit the sandbox user's shell rc on every image.
+ensure_deepagents() {
+    have dcode && return 0
+    log "installing Deep Agents Code..."
+    curl -fsSL "$DEEPAGENTS_INSTALLER" | env DEEPAGENTS_CODE_NO_MODIFY_PATH=1 bash \
+        || die "the Deep Agents Code install script failed"
+    have dcode || die "dcode not on PATH after the Deep Agents Code install"
+}
+
+# Aimux ships a compiled TUI whose launcher uses Bun's runtime. Install Bun
+# first, then the package the same way its README documents.
+ensure_aimux() {
+    have aimux && return 0
+    ensure_bun
+    log "installing Aimux..."
+    bun install -g "$AIMUX_PACKAGE" || die "bun install $AIMUX_PACKAGE failed"
+    have aimux || die "aimux not on PATH after installing it"
+}
+
+# OpenScreen publishes a single Linux AppImage whose name embeds the tag.
+ensure_openscreen() {
+    have openscreen && return 0
+    local tag
+    case "$(dpkg --print-architecture 2>/dev/null || echo amd64)" in
+        amd64|x86_64) ;;
+        *) die "OpenScreen publishes no Linux AppImage for $(dpkg --print-architecture); only x64 is available" ;;
+    esac
+    tag="$(latest_release_tag_redirect "$OPENSCREEN_REPO" OpenScreen)"
+    install_appimage OpenScreen \
+        "$OPENSCREEN_RELEASE_BASE/$tag/Openscreen-Linux-${tag#v}.AppImage" \
+        openscreen openscreen
+}
+
+# CC Switch is a Tauri provider manager for the coding agents already in the
+# menu. Its AppImage name keeps the full tag, including the leading "v".
+ensure_cc_switch() {
+    have cc-switch && return 0
+    local tag arch
+    tag="$(latest_release_tag_redirect "$CC_SWITCH_REPO" "CC Switch")"
+    case "$(dpkg --print-architecture 2>/dev/null || echo amd64)" in
+        amd64|x86_64) arch=x86_64 ;;
+        arm64|aarch64) arch=arm64 ;;
+        *) die "CC Switch publishes no AppImage for $(dpkg --print-architecture)" ;;
+    esac
+    install_appimage "CC Switch" \
+        "$CC_SWITCH_RELEASE_BASE/$tag/CC-Switch-$tag-Linux-$arch.AppImage" \
+        cc-switch cc-switch
+}
+
+# NectarLink's own installer picks the right release asset. --no-extras leaves
+# v4l2loopback, uinput and firewall rules alone: none of them are usable from
+# a sandboxed desktop, but notifications, files and screen sharing still work.
+ensure_nectarlink() {
+    have nectarlink-desktop && return 0
+    log "installing NectarLink..."
+    curl -fsSL "$NECTARLINK_INSTALLER" | bash -s -- --no-extras \
+        || die "the NectarLink install script failed"
+    have nectarlink-desktop \
+        || die "nectarlink-desktop not on PATH after the NectarLink install"
+}
+
+# DevToys 2 ships a Debian package with a /usr/bin/devtoys launcher. The 1.x
+# release that GitHub still calls "latest" is Windows-only, so pin 2.0.9.0.
+ensure_devtoys() {
+    have devtoys && return 0
+    local deb_url tmp
+    case "$(dpkg --print-architecture 2>/dev/null || echo amd64)" in
+        amd64|x86_64) deb_url="$DEVTOYS_DEB_BASE/devtoys_linux_x64.deb" ;;
+        arm64|aarch64) deb_url="$DEVTOYS_DEB_BASE/devtoys_linux_arm.deb" ;;
+        *) die "DevToys publishes no Linux package for $(dpkg --print-architecture)" ;;
+    esac
+    log "installing DevToys (${deb_url##*/})..."
+    tmp="$(mktemp --suffix=.deb)" || die "cannot create a temp file for DevToys"
+    curl -fsSL -o "$tmp" "$deb_url" || die "could not download the DevToys .deb"
+    as_root env DEBIAN_FRONTEND=noninteractive apt-get -qq update \
+        || die "apt-get update failed"
+    as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$tmp" \
+        || die "could not install the DevToys .deb"
+    rm -f "$tmp"
+    have devtoys || die "devtoys not on PATH after installing the .deb"
+}
+
+# The vendor script resolves the latest .deb (Debian/Ubuntu) or AppImage,
+# verifies its published checksum and writes the `openhuman` launcher.
+ensure_openhuman() {
+    ensure_script "$OPENHUMAN_INSTALLER" openhuman "OpenHuman"
+}
+
+# Odysseus is the only menu entry that needs a Docker daemon. Install the
+# engine and Compose plugin on first click, and try to start dockerd when the
+# sandbox image has not already published a socket.
+ensure_docker() {
+    if have docker && docker compose version >/dev/null 2>&1; then
+        return 0
+    fi
+    log "installing Docker and the Compose plugin (needed by Odysseus)..."
+    as_root env DEBIAN_FRONTEND=noninteractive apt-get update -qq \
+        || die "apt-get update failed"
+    as_root env DEBIAN_FRONTEND=noninteractive \
+        apt-get install -y -qq --no-install-recommends docker.io docker-compose-plugin \
+        || die "could not install Docker"
+    have docker && docker compose version >/dev/null 2>&1 \
+        || die "docker compose is not available after installing Docker"
+    if ! docker info >/dev/null 2>&1; then
+        log "starting dockerd (no Docker daemon was running)..."
+        as_root nohup dockerd >/tmp/odysseus-dockerd.log 2>&1 &
+        local i
+        for i in 1 2 3 4 5 6 7 8 9 10; do
+            docker info >/dev/null 2>&1 && break
+            sleep 1
+        done
+        docker info >/dev/null 2>&1 \
+            || die "Docker daemon did not start; see /tmp/odysseus-dockerd.log"
+    fi
+}
+
+# Keep the checkout, data and logs under the HOME saved in Sandbox Settings.
+# The Compose file pins the app to 127.0.0.1:7011 by default; ODYSSEUS_PORT can
+# move it when something else already owns that port.
+ensure_odysseus() {
+    ensure_docker
+    local dir="$HOME/$ODYSSEUS_DIR_NAME"
+    if [ ! -d "$dir/.git" ]; then
+        ensure_git
+        log "cloning Odysseus into $dir..."
+        rm -rf "$dir"
+        git clone --depth 1 "$ODYSSEUS_REPO" "$dir" \
+            || die "could not clone Odysseus"
+    fi
+    [ -f "$dir/.env" ] || cp "$dir/.env.example" "$dir/.env" \
+        || die "could not create the Odysseus .env"
+    set_env_var "$dir/.env" APP_BIND 127.0.0.1
+    set_env_var "$dir/.env" APP_PORT "$ODYSSEUS_PORT"
+    set_env_var "$dir/.env" APP_DATA_DIR "$dir/data"
+    set_env_var "$dir/.env" APP_LOGS_DIR "$dir/logs"
 }
 
 ensure_hyperframes() {
@@ -3142,6 +3336,45 @@ run_tool() {
             ensure_thinkrail
             ensure_git
             launch ThinkRail thinkrail "${@:2}" ;;
+        deepagents)
+            ensure_deepagents
+            if [ "$INSTALL_ONLY" = 1 ]; then
+                log "Deep Agents Code is installed and ready"
+                exit 0
+            fi
+            configure_g4f
+            # dcode discovers the OpenAI-compatible endpoint through these
+            # variables. A model can be picked in its /model picker.
+            export OPENAI_API_KEY="$G4F_API_KEY"
+            export OPENAI_BASE_URL="$G4F_API_BASE_URL"
+            export OPENAI_API_BASE="$G4F_API_BASE_URL"
+            log "starting Deep Agents Code (use /model to pick a g4f model)"
+            launch "Deep Agents Code" dcode "${@:2}" ;;
+        aimux)
+            ensure_aimux
+            if [ "$INSTALL_ONLY" = 1 ]; then
+                log "Aimux is installed and ready"
+                exit 0
+            fi
+            # Aimux launches the other agent CLIs, so pass the g4f settings on
+            # to those children instead of registering a provider of its own.
+            configure_g4f
+            log "starting Aimux (child agents inherit the g4f API settings)"
+            launch Aimux aimux "${@:2}" ;;
+        odysseus)
+            ensure_odysseus
+            if [ "$INSTALL_ONLY" = 1 ]; then
+                log "Odysseus is installed and ready (run: sandbox-cli odysseus)"
+                exit 0
+            fi
+            local odysseus_dir="$HOME/$ODYSSEUS_DIR_NAME"
+            log "starting Odysseus on http://127.0.0.1:$ODYSSEUS_PORT (Ctrl-C to stop)"
+            as_root docker compose --env-file "$odysseus_dir/.env" \
+                -f "$odysseus_dir/docker-compose.yml" up -d --build \
+                || die "could not start Odysseus"
+            log "first admin password: docker compose --env-file $odysseus_dir/.env -f $odysseus_dir/docker-compose.yml logs odysseus"
+            as_root docker compose --env-file "$odysseus_dir/.env" \
+                -f "$odysseus_dir/docker-compose.yml" logs -f odysseus "${@:2}" ;;
         pi-freeflow)
             ensure_freeflow_api
             if [ "$INSTALL_ONLY" = 1 ]; then
@@ -3407,6 +3640,51 @@ run_tool() {
             fi
             log "opening OpenBot on the desktop"
             nohup setsid openbot >/tmp/openbot.log 2>&1 &
+            exit 0 ;;
+        cc-switch)
+            ensure_cc_switch
+            if [ "$INSTALL_ONLY" = 1 ]; then
+                log "CC Switch is installed and ready"
+                exit 0
+            fi
+            log "opening CC Switch on the desktop"
+            nohup setsid cc-switch >/tmp/cc-switch.log 2>&1 &
+            exit 0 ;;
+        openhuman)
+            ensure_openhuman
+            if [ "$INSTALL_ONLY" = 1 ]; then
+                log "OpenHuman is installed and ready"
+                exit 0
+            fi
+            log "opening OpenHuman on the desktop"
+            nohup setsid openhuman >/tmp/openhuman.log 2>&1 &
+            exit 0 ;;
+        nectarlink)
+            ensure_nectarlink
+            if [ "$INSTALL_ONLY" = 1 ]; then
+                log "NectarLink is installed and ready"
+                exit 0
+            fi
+            log "opening NectarLink on the desktop"
+            nohup setsid nectarlink-desktop >/tmp/nectarlink.log 2>&1 &
+            exit 0 ;;
+        devtoys)
+            ensure_devtoys
+            if [ "$INSTALL_ONLY" = 1 ]; then
+                log "DevToys is installed and ready"
+                exit 0
+            fi
+            log "opening DevToys on the desktop"
+            nohup setsid devtoys >/tmp/devtoys.log 2>&1 &
+            exit 0 ;;
+        openscreen)
+            ensure_openscreen
+            if [ "$INSTALL_ONLY" = 1 ]; then
+                log "OpenScreen is installed and ready"
+                exit 0
+            fi
+            log "opening OpenScreen on the desktop"
+            nohup setsid openscreen >/tmp/openscreen.log 2>&1 &
             exit 0 ;;
         orca)
             ensure_orca
@@ -4242,7 +4520,8 @@ list_tools() {
         files       "Thunar file manager" \
         nemo        "Nemo file manager (Cinnamon)" \
         code-server "VS Code Web (code-server)" \
-        kate        "Kate text editor (KDE)"
+        kate        "Kate text editor (KDE)" \
+        devtoys     "DevToys desktop developer utility suite"
     printf '%s\n' "Coding Agents"
     printf '  %-15s %s\n' \
         opencode    "OpenCode coding agent" \
@@ -4250,6 +4529,10 @@ list_tools() {
         cindy       "Cindy desktop AI agent" \
         openbot     "OpenBot multi-agent desktop workspace" \
         thinkrail   "ThinkRail agentic IDE by JetBrains" \
+        deepagents  "Deep Agents Code terminal coding agent" \
+        aimux       "Aimux terminal multiplexer for AI coding agents" \
+        cc-switch   "CC Switch manager for coding-agent providers" \
+        openhuman   "OpenHuman desktop agent harness" \
         orca        "Orca IDE for parallel agentic development" \
         omp         "Oh My Pi (OMP) coding agent" \
         pi          "Pi coding agent" \
@@ -4313,12 +4596,14 @@ list_tools() {
         sillytavern "SillyTavern web UI for role-play chats" \
         open-webui  "Open WebUI chat interface (backed by g4f)" \
         dsh         "DeepSeek Harness web UI (chat + coding)" \
-        assistant-ui "assistant-ui web UI (Next.js, backed by the g4f API)"
+        assistant-ui "assistant-ui web UI (Next.js, backed by the g4f API)" \
+        odysseus    "Odysseus self-hosted AI workspace web UI"
     printf '%s\n' "Media"
     printf '  %-15s %s\n' \
         polli       "Pollinations CLI (text, image, audio, video, 3D)" \
         voicestudio "VoiceStudio voice cloning and TTS app" \
-        hyperframes "HyperFrames HTML-to-video renderer"
+        hyperframes "HyperFrames HTML-to-video renderer" \
+        openscreen  "OpenScreen screen recorder and demo editor"
     printf '%s\n' "Sandboxes"
     printf '  %-15s %s\n' \
         polli-sandbox "create, connect to and manage hosted Polli (E2B) sandboxes"
@@ -4334,6 +4619,7 @@ list_tools() {
         deeptutor   "DeepTutor personalized learning web app" \
         nanobot     "nanobot personal AI assistant (WebUI)" \
         agent-reach "Agent Reach internet access for agents" \
+        nectarlink  "NectarLink Android/PC bridge (files, clipboard, calls)" \
         dsh         "DeepSeek Harness assistant + coding harness" \
         openclaw    "OpenClaw CLI" \
         fabric      "Fabric AI patterns CLI" \

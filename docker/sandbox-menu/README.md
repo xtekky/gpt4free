@@ -86,6 +86,7 @@ installs the newest Node.js "Current" release from NodeSource, with npm.
 | Open WebUI Computer | `cptr` | pip `cptr` (user)     | `cptr`         |
 | VS Code Web | `code-server` | code-server.dev install script | `code-server` |
 | Kate      | `kate`      | apt `kate` (Debian)         | `kate`         |
+| DevToys   | `devtoys`   | pinned GitHub release `.deb` (2.0.9.0) | `devtoys` |
 | OpenClaw  | `openclaw`  | openclaw.ai install script  | `openclaw`     |
 | Crush     | `crush`     | npm `@charmland/crush`      | `crush`        |
 | Continue  | `continue-cli` | npm `@continuedev/cli`   | `cn`           |
@@ -117,6 +118,7 @@ installs the newest Node.js "Current" release from NodeSource, with npm.
 | LLM CLI   | `llm`       | pip `llm`                   | `llm`          |
 | Hugging Face Spaces | `huggingface` | hf.co standalone CLI | `hf` |
 | assistant-ui | `assistant-ui` | npx `assistant-ui@latest create` + `npm install` | `npm`      |
+| Odysseus  | `odysseus`  | git clone + Docker Compose stack on port 7011 | `docker`       |
 | Polli     | `polli`     | npm `@pollinations/cli`     | `polli`        |
 | Polli Sandboxes | `polli-sandbox` | npm `@pollinations/cli` + apt `openssh-client` | `polli` |
 | Find & Add AI Tools      | `discover`  | uses OpenCode (installed if needed) + the g4f API | `opencode` |
@@ -125,18 +127,29 @@ installs the newest Node.js "Current" release from NodeSource, with npm.
 | AI Image Detector | `aidetect` | pip `git+lynote-ai/ai-image-detector` | `aidetect` |
 | OpenBot   | `openbot`   | GitHub release AppImage     | `openbot`      |
 | ThinkRail | `thinkrail` | JetBrains install script    | `thinkrail`    |
+| Deep Agents Code | `deepagents` | langch.in/dcode script (uv tool) | `dcode`  |
+| Aimux     | `aimux`     | Bun install script + `@brimveyn/aimux` | `bun`, `aimux` |
+| CC Switch | `cc-switch` | GitHub release AppImage     | `cc-switch`    |
+| OpenHuman | `openhuman` | tinyhumans.ai install script (.deb/AppImage) | `openhuman` |
 | Orca      | `orca`      | GitHub latest AppImage (stable URL) | `orca`, `orca-ide` |
 | VoiceStudio | `voicestudio` | GitHub release AppImage (x64) | `voicestudio` |
 | HyperFrames | `hyperframes` | npm `hyperframes`         | `hyperframes`  |
+| OpenScreen | `openscreen` | GitHub release AppImage     | `openscreen`   |
 | DeepTutor | `deeptutor` | pip `deeptutor[full]`       | `deeptutor`    |
 | nanobot   | `nanobot`   | pip `nanobot-ai`            | `nanobot`      |
 | Agent Reach | `agent-reach` | uv tool install (GitHub release zip) | `agent-reach` |
+| NectarLink | `nectarlink` | GitHub release installer (`--no-extras`) | `nectarlink-desktop` |
 | ECC              | `ecc`       | npx `ecc-universal@2.2.3`   | —              |
 | Superpowers      | `superpowers` | `opencode plugin add` (git) | —            |
 | Graphify         | `graphify`  | pip `graphifyy` + `graphify install --platform agents` | `graphify` |
 | Claude-Mem       | `claude-mem` | npx `claude-mem@15.4.0 install --ide opencode` | — |
 | Open g4f Docs in Glow   | `glow`      | apt `glow` + `chafa` (installed on first open) | `glow` |
 | Open g4f Docs           | `docs`      | Google Chrome (installed on first open) | `google-chrome` |
+
+The coding-agent menu includes **Deep Agents Code** (`dcode`), **Aimux** (a
+Bun-based terminal multiplexer for the other agent CLIs), **CC Switch** (a
+provider/MCP manager) and **OpenHuman** (an agent-harness desktop app) in
+addition to the installers above.
 
 Beyond the coding agents, the menu also carries **gateways** (`omniroute`,
 `litellm`, `pi-freeflow`) that expose an OpenAI-compatible endpoint, together
@@ -146,17 +159,20 @@ public HTTPS URL, and the **Langfuse CLI** (`langfuse`) for inspecting LLM
 traces and prompts, **local AI** runtimes
 (`ollama`, `llamacpp`, `lmstudio`, `jan`) that serve models on
 the machine itself, **chat UIs** (`librechat`, `lobechat`, `msty`,
-`sillytavern`, `open-webui`, `assistant-ui`) that put a chat front end on top of
-the g4f API, browser and desktop **editors** (`code-server`, VS Code Web served
-by code-server, and the KDE **Kate** text editor), **assistants** such as
-Open WebUI Computer (`cptr`), and **assistant/agent CLIs**
+`sillytavern`, `open-webui`, `assistant-ui`, `odysseus`) that put a chat front
+end on top of the g4f API or host a self-hosted workspace, browser and desktop
+**editors** (`code-server`, VS Code Web served by code-server, the KDE **Kate**
+text editor, and the **DevToys** utility suite), **assistants** such as
+Open WebUI Computer (`cptr`) and NectarLink (`nectarlink`, an Android/PC
+bridge), and **assistant/agent CLIs**
 (`openclaw`, `fabric`, `sgpt`, `gptme`, `llm`) that live in the terminal,
 the **Writing** tools that humanize or score generated copy, and an **Agent
 Skills** menu that installs skill packs and cross-session memory into the
 sandbox's coding agents.
 Install scripts land their
 binary in `~/.local/bin`, `~/.kimi-code/bin`, `~/.qoder/bin`,
-`~/.lmstudio/bin` or `/usr/local/bin`, all on `sandbox-cli`'s `PATH`.
+`~/.lmstudio/bin`, `~/.bun/bin` (Aimux) or `/usr/local/bin`, all on
+`sandbox-cli`'s `PATH`.
 
 **Oh My Hermes** (`omh`) is the npm-packaged operating layer for Hermes Agent:
 the entry installs Hermes first, then `omh`, runs `omh setup --yes` to register
@@ -387,16 +403,16 @@ Each `.desktop` file carries `Categories=X-G4F-Sandbox;X-G4F-<Cat>;` instead of
 |------------------|-------------------|------------------------------------------------|
 | **g4f**          | `X-G4F-Core`      | `remote-desktop`, `g4f-go`, `package`, `glow`, `docs`, `discover`, `settings`, `reset` |
 | **Browsers**     | `X-G4F-Browser`   | `chrome`, `lightpanda`                         |
-| **Files & Editors** | `X-G4F-Files`  | `files`, `nemo`, `code-server`, `kate`         |
-| **Coding Agents**| `X-G4F-Agent`     | `opencode`, `openbot`, `thinkrail`, `orca`, `omp`, `pi`, `kilocode`, `antigravity`, `gemini-cli`, `qwencode`, `claude-code`, `codex`, `copilot`, `cline`, `amp`, `goose`, `aider`, `cursor`, `crush`, `continue-cli`, `grok`, `droid`, `openhands`, `plandex`, `hermes`, `omh`, `kiro`, `kimi`, `roomote`, `auggie`, `qoder`, `iflow`, `vibe`, `sweagent`, `dsh`, `harness`, `paseo`, `t3code` |
+| **Files & Editors** | `X-G4F-Files`  | `files`, `nemo`, `code-server`, `kate`, `devtoys` |
+| **Coding Agents**| `X-G4F-Agent`     | `opencode`, `openbot`, `thinkrail`, `deepagents`, `aimux`, `cc-switch`, `openhuman`, `orca`, `omp`, `pi`, `kilocode`, `antigravity`, `gemini-cli`, `qwencode`, `claude-code`, `codex`, `copilot`, `cline`, `amp`, `goose`, `aider`, `cursor`, `crush`, `continue-cli`, `grok`, `droid`, `openhands`, `plandex`, `hermes`, `omh`, `kiro`, `kimi`, `roomote`, `auggie`, `qoder`, `iflow`, `vibe`, `sweagent`, `dsh`, `harness`, `paseo`, `t3code` |
 | **Agent Skills** | `X-G4F-Skills`    | `ecc`, `superpowers`, `graphify`, `claude-mem` |
 | **Gateways**     | `X-G4F-Gateway`   | `omniroute`, `litellm`, `langfuse`, `pi-freeflow`, `proxy`, `tunnel`      |
 | **Local AI**     | `X-G4F-LocalAI`   | `ollama`, `llamacpp`, `lmstudio`, `jan` |
-| **Chat UIs**     | `X-G4F-ChatUI`    | `librechat`, `lobechat`, `msty`, `sillytavern`, `open-webui`, `dsh`, `assistant-ui` |
+| **Chat UIs**     | `X-G4F-ChatUI`    | `librechat`, `lobechat`, `msty`, `sillytavern`, `open-webui`, `dsh`, `assistant-ui`, `odysseus` |
 | **Writing**      | `X-G4F-Writing`   | `humanizer`, `ai-detect`, `aidetect` |
-| **Media**        | `X-G4F-Media`     | `polli`, `voicestudio`, `hyperframes`          |
+| **Media**        | `X-G4F-Media`     | `polli`, `voicestudio`, `hyperframes`, `openscreen` |
 | **Sandboxes**    | `X-G4F-Sandboxes` | `polli-sandbox`                                |
-| **Assistants**   | `X-G4F-Assistant` | `cptr`, `dsh`, `openclaw`, `fabric`, `sgpt`, `gptme`, `llm`, `huggingface`, `deeptutor`, `nanobot`, `agent-reach` |
+| **Assistants**   | `X-G4F-Assistant` | `cptr`, `dsh`, `openclaw`, `fabric`, `sgpt`, `gptme`, `llm`, `huggingface`, `deeptutor`, `nanobot`, `agent-reach`, `nectarlink` |
 
 The menus are declared by patching the stock
 `/etc/xdg/menus/xfce-applications.menu` at build time

@@ -905,6 +905,8 @@ class AndroidContainerCatalogTests(unittest.TestCase):
             encoding="utf-8")
         website = (REPO / "g4f" / "gui" / "server" / "website.py").read_text(
             encoding="utf-8")
+        bootstrap = (REPO / "g4f" / "gui" / "server" / "mobile_bootstrap.py").read_text(
+            encoding="utf-8")
         for needle in ("MOBILE_MCP_ORIGIN", "ensureMobileMCPServer",
                        "mobileMcpServerIsRunning", "name: 'Mobile Actions'",
                        "tool.serverUrl === endpoint"):
@@ -912,9 +914,10 @@ class AndroidContainerCatalogTests(unittest.TestCase):
                 self.assertIn(needle, chat)
         self.assertIn("if (server.mobile) {", client)
         for needle in ("_MOBILE_MCP_BOOTSTRAP", "with_mobile_mcp_bootstrap",
-                       "mobile_mcp_origin", "g4f-mobile-mcp-auto"):
+                       "mobile_mcp_origin"):
             with self.subTest(website=needle):
                 self.assertIn(needle, website)
+        self.assertIn("g4f-mobile-mcp-auto", bootstrap)
 
 
 if __name__ == "__main__":
