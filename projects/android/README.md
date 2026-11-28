@@ -104,8 +104,11 @@ Toolchain expected in `~/android-tools` (JDK 17, Gradle 8.7, Android SDK 34,
 NDK 26.3.11579264 and CMake 3.22.1 for the native PTY library). Building the
 v3 container prebundle also needs Docker with BuildKit; arm64 builds need QEMU
 registered (for example `docker run --privileged --rm tonistiigi/binfmt --install all`).
+Go 1.23+ is needed to build the Linux `g4f-go` launchers that the prebundle and
+the container `bin/` directory embed.
 
 ```bash
+cd ../../g4f-go && ./build-all.sh linux && cd -
 export JAVA_HOME=~/android-tools/jdk
 export ANDROID_HOME=~/android-tools/android-sdk
 cd android
