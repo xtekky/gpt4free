@@ -7,7 +7,7 @@
       "arm64-v8a": {
         "url": "https://raw.githubusercontent.com/debuerreotype/docker-debian-artifacts/657d5664bd8e7d6833fa48225b8110774cc17666/bookworm/oci/blobs/rootfs.tar.gz",
         "sha256": "5253071eb43403aa847239c81e354ab7f008a222e5f909eb323f9db555504a95",
-        "bytes": 48412264
+        "bytes": 48412261
       },
       "x86_64": {
         "url": "https://raw.githubusercontent.com/debuerreotype/docker-debian-artifacts/865e49bb5782df1fa4b4c4d8d474e3583b67bfda/bookworm/oci/blobs/rootfs.tar.gz",

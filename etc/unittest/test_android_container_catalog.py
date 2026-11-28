@@ -40,6 +40,10 @@ class AndroidContainerCatalogTests(unittest.TestCase):
     def test_rootfs_assets_are_pinned(self):
         rootfs = self.catalog["distribution"]["rootfs"]
         self.assertEqual(set(rootfs), set(ABIS))
+        # These pins come from the actual blobs; a stale byte count made
+        # prepare_prebuilt.py fail even though the SHA-256 was correct.
+        self.assertEqual(rootfs["arm64-v8a"]["bytes"], 48412261)
+        self.assertEqual(rootfs["x86_64"]["bytes"], 48526379)
         for abi, asset in rootfs.items():
             with self.subTest(abi=abi):
                 self.assert_asset(asset, abi)
@@ -76,7 +80,7 @@ class AndroidContainerCatalogTests(unittest.TestCase):
 
         gradle = (ANDROID_PROJECT / "app" / "build.gradle").read_text(encoding="utf-8")
         for needle in ('prepareCurlBinary', 'prepare_curl.py',
-                       "dependsOn 'copyG4fAssets'",
+                       'dependsOn preparePrebuiltOverlay',
                        'build/curl-bin/${containerPythonAbi}/curl',
                        'rename { "curl" }'):
             with self.subTest(needle=needle):
@@ -817,6 +821,22 @@ class AndroidContainerCatalogTests(unittest.TestCase):
         self.assertIn("packages: 'platform-tools'", setup)
         self.assertNotIn("tools platform-tools", setup)
         self.assertIn('sdkmanager "ndk;26.3.11579264" "cmake;3.22.1"', setup)
+
+    def test_android_build_receives_g4f_go_and_qemu(self):
+        # preparePrebuiltOverlay and the container bin/ assets need the Linux
+        # launchers from the Go job, plus QEMU to cross-build the arm64 overlay.
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        android = workflow[workflow.index("  build-android:"):
+                           workflow.index("  # Browser Extension")]
+        for needle in ('needs: [prepare, build-g4f-go]',
+                       'uses: docker/setup-qemu-action@',
+                       'uses: docker/setup-buildx-action@',
+                       'name: Download g4f-go executables',
+                       'path: g4f-go/dist',
+                       'test -f g4f-go/dist/linux-arm64/g4f-go',
+                       'test -f g4f-go/dist/linux-amd64/g4f-go'):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, android)
 
     def test_failed_provisioning_is_visible(self):
         service = (JAVA / "ContainerService.java").read_text(encoding="utf-8")
