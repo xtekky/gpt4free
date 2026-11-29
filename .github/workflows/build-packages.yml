@@ -289,6 +289,23 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "Release key '$alias' verified"
 
+      # assembleRelease does not generate the overlay on its own: the catalog
+      # pins an APK asset (asset:container/prebuilt/...) and ContainerManager
+      # refuses to install without it. Build and copy the prebundle first so
+      # the assets are merged into the APK with a matching checksum.
+      - name: Build container prebundle for the APK
+        working-directory: projects/android
+        run: |
+          set -euo pipefail
+          chmod +x gradlew || true
+          if [ -f "./gradlew" ]; then
+            ./gradlew copyPrebuiltAssets --no-daemon
+          else
+            gradle copyPrebuiltAssets --no-daemon
+          fi
+          test -s app/src/main/assets/container/prebuilt-tgz/g4f-bookworm-overlay-v3.tgz
+          python3 -c 'import json; print(json.load(open("app/src/main/assets/container/catalog.json"))["g4f"]["prebuilt"]["url"])'
+
       - name: Build Android APK
         working-directory: projects/android
         env:
@@ -296,10 +313,41 @@ jobs:
         run: |
           chmod +x gradlew || true
           if [ -f "./gradlew" ]; then
-            ./gradlew assembleRelease -PappVersionName="${G4F_VERSION}"
+            ./gradlew assembleRelease -PappVersionName="${G4F_VERSION}" --no-daemon
           else
-            gradle assembleRelease -PappVersionName="${G4F_VERSION}"
+            gradle assembleRelease -PappVersionName="${G4F_VERSION}" --no-daemon
           fi
+
+      # Fail the job here instead of shipping an APK whose Install button
+      # reports "Missing bundled asset container/prebuilt/...".
+      - name: Verify the APK ships the container prebundle
+        run: |
+          set -euo pipefail
+          apk="$(find projects/android/app/build/outputs/apk/release -name '*.apk' -print -quit)"
+          test -n "$apk"
+          python3 - "$apk" <<'PY'
+          import hashlib
+          import json
+          import sys
+          import zipfile
+
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              prebuilt = json.loads(apk.read("assets/container/catalog.json"))["g4f"]["prebuilt"]
+              url = prebuilt["url"]
+              if not url.startswith("asset:"):
+                  raise SystemExit(f"catalog does not pin a bundled overlay: {url}")
+              path = "assets/" + url[len("asset:"):]
+              info = apk.getinfo(path)
+              if info.file_size != prebuilt["bytes"]:
+                  raise SystemExit(f"overlay size mismatch: {info.file_size} != {prebuilt['bytes']}")
+              digest = hashlib.sha256()
+              with apk.open(path) as overlay:
+                  for chunk in iter(lambda: overlay.read(1 << 20), b""):
+                      digest.update(chunk)
+              if digest.hexdigest() != prebuilt["sha256"]:
+                  raise SystemExit("overlay sha256 mismatch")
+              print(f"verified bundled overlay {path} ({info.file_size} bytes)")
+          PY
 
       - name: Prepare APK release artifacts
         run: |

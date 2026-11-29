@@ -43,7 +43,7 @@ ANDROID_ROOT = Path(__file__).resolve().parent
 REPO_ROOT = ANDROID_ROOT.parent.parent
 DEFAULT_CATALOG = ANDROID_ROOT / "app/src/main/assets/container/catalog.json"
 DEFAULT_OUTPUT_DIR = ANDROID_ROOT / "build/prebuilt"
-DEFAULT_ASSET_DIR = ANDROID_ROOT / "app/src/main/assets/container/prebuilt"
+DEFAULT_ASSET_DIR = ANDROID_ROOT / "app/src/main/assets/container/prebuilt-tgz"
 CA_BUNDLE = ANDROID_ROOT / "app/src/main/assets/container/scripts/ca-certificates.crt"
 
 PLATFORMS = {

@@ -275,13 +275,13 @@
     "vnc_port": 5901,
     "novnc_port": 6080,
     "prebuilt": {
-      "url": "asset:container/prebuilt/g4f-bookworm-overlay-v3.tar.gz",
+      "url": "asset:container/prebuilt-tgz/g4f-bookworm-overlay-v3.tgz",
       "version": "v3",
       "sha256": "3fa7a24e5783efaa0a10b27083380dfb752fd3c8b241da5eaea22abe1ff7b3f5",
       "bytes": 133452366
     },
     "prebuilt_build": {
-      "url": "asset:container/prebuilt/g4f-bookworm-overlay-v3.tar.gz",
+      "url": "asset:container/prebuilt-tgz/g4f-bookworm-overlay-v3.tgz",
       "version": "v3",
       "packages": [
         "ca-certificates",

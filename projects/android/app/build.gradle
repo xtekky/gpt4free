@@ -136,7 +136,10 @@ android {
             useLegacyPackaging true
         }
         resources {
-            excludes += ['META-INF/DEPENDENCIES']
+            excludes += ['META-INF/DEPENDENCIES',
+                         // Stale root-owned asset from an earlier .tar.gz build;
+                         // the bundled overlay now lives in prebuilt-tgz/.
+                         'assets/container/prebuilt/**']
         }
     }
 }
@@ -165,15 +168,17 @@ task preparePrebuiltOverlay(type: Exec) {
     inputs.file("src/main/assets/container/scripts/ca-certificates.crt")
     inputs.file("${rootDir}/../../g4f-go/dist/linux-arm64/g4f-go")
     inputs.file("${rootDir}/../../g4f-go/dist/linux-amd64/g4f-go")
-    outputs.file("${rootDir}/build/prebuilt/g4f-bookworm-overlay-v3.tar.gz.${containerPythonAbi}")
+    // AGP unpacks and renames assets ending in ".gz" (the archive would reach
+    // the app as ".tar"), so keep the bundled overlay under a ".tgz" name.
+    outputs.file("${rootDir}/build/prebuilt/g4f-bookworm-overlay-v3.tgz.${containerPythonAbi}")
     outputs.file("src/main/assets/container/catalog.json")
 }
 
 task copyPrebuiltAssets(type: Copy) {
     dependsOn preparePrebuiltOverlay
-    from("${rootDir}/build/prebuilt/g4f-bookworm-overlay-v3.tar.gz.${containerPythonAbi}")
-    rename { "g4f-bookworm-overlay-v3.tar.gz" }
-    into("src/main/assets/container/prebuilt")
+    from("${rootDir}/build/prebuilt/g4f-bookworm-overlay-v3.tgz.${containerPythonAbi}")
+    rename { "g4f-bookworm-overlay-v3.tgz" }
+    into("src/main/assets/container/prebuilt-tgz")
 }
 
 // sandbox-cli (and the installers it launches) need curl. The pinned static
