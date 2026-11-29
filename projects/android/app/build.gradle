@@ -179,6 +179,9 @@ task copyPrebuiltAssets(type: Copy) {
 // sandbox-cli (and the installers it launches) need curl. The pinned static
 // musl build embeds a CA bundle, so it works without apt or system certs.
 task prepareCurlBinary(type: Exec) {
+    // copyG4fAssets declares src/main/assets as its output dir; catalog.json
+    // lives there, so Gradle requires explicit ordering between the two.
+    mustRunAfter 'copyG4fAssets'
     commandLine 'python3', "${rootDir}/prepare_curl.py", '--abi', containerPythonAbi
     inputs.file("src/main/assets/container/catalog.json")
     inputs.file("${rootDir}/prepare_curl.py")
@@ -190,6 +193,7 @@ task prepareCurlBinary(type: Exec) {
 // release plus the sandbox-desktop branding/touch controls. Generated files
 // stay out of git; the APK gets them from src/main/assets/container/scripts/novnc.
 task prepareNovncClient(type: Exec) {
+    mustRunAfter 'copyG4fAssets'
     commandLine 'python3', "${rootDir}/prepare_novnc.py"
     inputs.file("src/main/assets/container/catalog.json")
     inputs.file("${rootDir}/prepare_novnc.py")
@@ -253,6 +257,7 @@ task copyG4fAssets(type: Copy) {
 // loader are extracted from the pinned Termux .deb into jniLibs before AGP
 // packages the APK. They end up in the read-only nativeLibraryDir.
 task prepareProotLibs(type: Exec) {
+    mustRunAfter 'copyG4fAssets'
     commandLine 'python3', "${rootDir}/prepare_proot.py"
     inputs.file("src/main/assets/container/catalog.json")
     inputs.file("${rootDir}/prepare_proot.py")

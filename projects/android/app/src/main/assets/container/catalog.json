@@ -275,9 +275,10 @@
     "vnc_port": 5901,
     "novnc_port": 6080,
     "prebuilt": {
-      "url": "https://github.com/xtekky/gpt4free/releases/download/v8.9.4/g4f-bookworm-overlay-v2.tar.gz",
-      "sha256": "71d4889bc510e7812ec751b50638146469b9b28a565066141b13761611336fb0",
-      "bytes": 31441623
+      "url": "asset:container/prebuilt/g4f-bookworm-overlay-v3.tar.gz",
+      "version": "v3",
+      "sha256": "3fa7a24e5783efaa0a10b27083380dfb752fd3c8b241da5eaea22abe1ff7b3f5",
+      "bytes": 133452366
     },
     "prebuilt_build": {
       "url": "asset:container/prebuilt/g4f-bookworm-overlay-v3.tar.gz",
@@ -314,6 +315,7 @@
       "novnc",
       "dbus-x11",
       "procps"
-    ]
+    ],
+    "prebuilt_abi": "arm64-v8a"
   }
 }
