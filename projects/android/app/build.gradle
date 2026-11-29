@@ -136,10 +136,7 @@ android {
             useLegacyPackaging true
         }
         resources {
-            excludes += ['META-INF/DEPENDENCIES',
-                         // Stale root-owned asset from an earlier .tar.gz build;
-                         // the bundled overlay now lives in prebuilt-tgz/.
-                         'assets/container/prebuilt/**']
+            excludes += ['META-INF/DEPENDENCIES']
         }
     }
 }
