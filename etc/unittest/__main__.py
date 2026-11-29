@@ -4,7 +4,7 @@ import g4f.debug
 
 g4f.debug.version_check = False
 
-from .asyncio import *
+from .test_asyncio_completion import *
 from .backend import *
 from .main import *
 from .model import *
