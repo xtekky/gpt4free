@@ -31,7 +31,7 @@ EXTRA_REQUIRE = {
         "flask[async]",  # gui
         "fastapi",  # api
         "uvicorn",  # api
-        "websockets",  # api websocket routes
+        "websockets",  # api websocket
         "python-multipart",
         "a2wsgi",
         "setuptools",
@@ -39,6 +39,7 @@ EXTRA_REQUIRE = {
         "python-dotenv",
         "pystray",
         "cryptography",
+        "lxml==6.2.0"
     ],
     "slim": [
         "curl_cffi>=0.6.2",
