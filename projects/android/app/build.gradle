@@ -153,11 +153,9 @@ task prepareCaBundle(type: Exec) {
     outputs.file("src/main/assets/container/scripts/ca-certificates.crt")
 }
 
-// The v3 prebundle replaces the stale v2 overlay: it carries the CA store,
-// the small apt packages and a ready g4f-go CPython runtime. The build script
-// writes the real SHA-256/byte count into catalog.json and drops the archive
-// into assets/container/prebuilt, where ContainerManager opens it via an
-// "asset:" URL instead of downloading anything on the phone.
+// Optional: regenerate the v3 overlay locally. Normal APK builds use the
+// pinned release overlay in catalog.json, so these tasks need Docker/BuildKit
+// plus QEMU/binfmt only when explicitly requested (e.g. `gradle copyPrebuiltAssets`).
 task preparePrebuiltOverlay(type: Exec) {
     dependsOn prepareCaBundle, 'copyG4fAssets'
     commandLine 'python3', "${rootDir}/prepare_prebuilt.py", '--abi', containerPythonAbi
@@ -167,13 +165,13 @@ task preparePrebuiltOverlay(type: Exec) {
     inputs.file("src/main/assets/container/scripts/ca-certificates.crt")
     inputs.file("${rootDir}/../../g4f-go/dist/linux-arm64/g4f-go")
     inputs.file("${rootDir}/../../g4f-go/dist/linux-amd64/g4f-go")
-    outputs.file("${rootDir}/g4f-bookworm-overlay-v3.tar.gz.${containerPythonAbi}")
+    outputs.file("${rootDir}/build/prebuilt/g4f-bookworm-overlay-v3.tar.gz.${containerPythonAbi}")
     outputs.file("src/main/assets/container/catalog.json")
 }
 
 task copyPrebuiltAssets(type: Copy) {
     dependsOn preparePrebuiltOverlay
-    from("${rootDir}/g4f-bookworm-overlay-v3.tar.gz.${containerPythonAbi}")
+    from("${rootDir}/build/prebuilt/g4f-bookworm-overlay-v3.tar.gz.${containerPythonAbi}")
     rename { "g4f-bookworm-overlay-v3.tar.gz" }
     into("src/main/assets/container/prebuilt")
 }
@@ -181,8 +179,6 @@ task copyPrebuiltAssets(type: Copy) {
 // sandbox-cli (and the installers it launches) need curl. The pinned static
 // musl build embeds a CA bundle, so it works without apt or system certs.
 task prepareCurlBinary(type: Exec) {
-    // preparePrebuiltOverlay pins catalog.json, which this task reads.
-    dependsOn preparePrebuiltOverlay
     commandLine 'python3', "${rootDir}/prepare_curl.py", '--abi', containerPythonAbi
     inputs.file("src/main/assets/container/catalog.json")
     inputs.file("${rootDir}/prepare_curl.py")
@@ -194,8 +190,6 @@ task prepareCurlBinary(type: Exec) {
 // release plus the sandbox-desktop branding/touch controls. Generated files
 // stay out of git; the APK gets them from src/main/assets/container/scripts/novnc.
 task prepareNovncClient(type: Exec) {
-    // preparePrebuiltOverlay pins catalog.json, which this task reads.
-    dependsOn preparePrebuiltOverlay
     commandLine 'python3', "${rootDir}/prepare_novnc.py"
     inputs.file("src/main/assets/container/catalog.json")
     inputs.file("${rootDir}/prepare_novnc.py")
@@ -259,8 +253,6 @@ task copyG4fAssets(type: Copy) {
 // loader are extracted from the pinned Termux .deb into jniLibs before AGP
 // packages the APK. They end up in the read-only nativeLibraryDir.
 task prepareProotLibs(type: Exec) {
-    // preparePrebuiltOverlay pins catalog.json, which this task reads.
-    dependsOn preparePrebuiltOverlay
     commandLine 'python3', "${rootDir}/prepare_proot.py"
     inputs.file("src/main/assets/container/catalog.json")
     inputs.file("${rootDir}/prepare_proot.py")
@@ -268,7 +260,7 @@ task prepareProotLibs(type: Exec) {
 }
 
 preBuild.dependsOn copyG4fAssets, copyContainerBinAssets, copyNovncAssets,
-        prepareProotLibs, prepareCaBundle, copyPrebuiltAssets
+        prepareProotLibs, prepareCaBundle
 
 dependencies {
     implementation 'androidx.appcompat:appcompat:1.6.1'

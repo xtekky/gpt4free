@@ -130,7 +130,7 @@ class AndroidContainerCatalogTests(unittest.TestCase):
                         "dbus-x11", "procps"):
             self.assertIn(package, g4f["desktop_packages"])
 
-    def test_v3_prebuilt_overlay_is_generated_at_build_time(self):
+    def test_prebuilt_overlay_is_pinned_to_release_for_apk_installs(self):
         g4f = self.catalog["g4f"]
         build = g4f["prebuilt_build"]
         self.assertEqual(build["version"], "v3")
@@ -140,14 +140,14 @@ class AndroidContainerCatalogTests(unittest.TestCase):
         self.assertNotIn("python3", " ".join(build["packages"]))
         self.assertIn("flask", build["pip"])
 
-        # The source catalog may be left unpinned; prepare_prebuilt.py writes
-        # the generated SHA-256/byte count into it before AGP merges assets.
+        # Released APKs install from a pinned GitHub asset; the v3 overlay is
+        # an opt-in local regeneration path, not a normal build requirement.
         prebuilt = g4f.get("prebuilt")
-        if prebuilt is not None:
-            self.assertEqual(prebuilt["url"], build["url"])
-            self.assertRegex(prebuilt["sha256"], SHA256)
-            self.assertGreater(prebuilt["bytes"], 0)
-            self.assertIn(g4f.get("prebuilt_abi"), ("arm64-v8a", "x86_64"))
+        self.assertIsNotNone(prebuilt)
+        self.assert_asset(prebuilt, "prebuilt")
+        self.assertIn("/releases/download/", prebuilt["url"])
+        self.assertNotEqual(prebuilt["url"], build["url"])
+        self.assertNotIn("prebuilt_abi", g4f)
 
         script = (ANDROID_PROJECT / "prepare_prebuilt.py").read_text(encoding="utf-8")
         for needle in ('"prebuilt_build"', "docker", "buildx", "FROM scratch AS base",
@@ -165,6 +165,11 @@ class AndroidContainerCatalogTests(unittest.TestCase):
                        "prepareCaBundle"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, gradle)
+        pre_build = re.search(r"preBuild\.dependsOn(.*?)\n\ndependencies", gradle, re.S)
+        self.assertIsNotNone(pre_build)
+        for needle in ("copyPrebuiltAssets", "preparePrebuiltOverlay"):
+            with self.subTest(needle=needle):
+                self.assertNotIn(needle, pre_build.group(1))
 
         manager = (JAVA / "ContainerManager.java").read_text(encoding="utf-8")
         self.assertIn('asset.url.startsWith("asset:")', manager)
