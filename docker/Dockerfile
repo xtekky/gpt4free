@@ -73,8 +73,7 @@ RUN set -eux; \
     unzip -qo /tmp/g4f-go.zip -d /tmp/g4f-go; \
     install -m 0755 "$(find /tmp/g4f-go -type f -name g4f-go | head -1)" /usr/local/bin/g4f-go; \
     rm -rf /tmp/g4f-go /tmp/g4f-go.zip; \
-    g4f-go install -e /app; \
-    "${G4F_CONFIG_DIR}/python-embed/python-home/bin/pip" install --no-cache-dir -r /app/requirements.txt; \
+    g4f-go install -e /app[slim]; \
     ln -sf "${G4F_CONFIG_DIR}/python-embed/python-home/bin/python3.15" /usr/local/bin/python3; \
     ln -sf "${G4F_CONFIG_DIR}/python-embed/python-home/bin/python3.15" /usr/local/bin/python; \
     ln -sf "${G4F_CONFIG_DIR}/python-embed/python-home/bin/pip3" /usr/local/bin/pip3; \
@@ -85,15 +84,6 @@ RUN set -eux; \
 # Switch back to the unprivileged server user and fix source ownership.
 USER $SEL_UID
 RUN chown -R "${SEL_UID}:${SEL_GID}" $G4F_DIR
-
-# Copy the Android build commands into the container so the Android toolchain
-# (JDK 17, Gradle 8.7, Android SDK 34, NDK, CMake) can be installed on demand
-# and the APK can be built on demand:
-#   docker compose run --rm gpt4free /app/bin/install-android.sh   # install toolchain only
-#   docker compose run --rm gpt4free /app/bin/build-android.sh    # build the APK
-COPY bin/build-android.sh bin/install-android.sh $G4F_DIR/bin/
-RUN chmod +x $G4F_DIR/bin/build-android.sh \
-        $G4F_DIR/bin/install-android.sh
 
 # Expose ports
 EXPOSE 8080 7900
