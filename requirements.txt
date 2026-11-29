@@ -21,4 +21,7 @@ ddgs
 numpy
 cryptography
 wasmtime
-lxml==6.2.0
+pystray
+aiohttp_socks
+markitdown[all]
+lxml==6.2.0"

@@ -9,58 +9,22 @@ with open(os.path.join(current_dir, "README.md"), "r", encoding="utf-8") as f:
 
 long_description = long_description.replace("[!NOTE]", "")
 
-INSTALL_REQUIRE = [
-    "requests",
-    "aiohttp",
-    "pycryptodome",
-    "nest-asyncio2",
-    "brotli>=1.2.1",
-]
+requirements_files = {
+    "requirements.txt": "all",
+    "requirements-min.txt": "min",
+    "requirements-slim.txt": "slim"
+}
+
+requirements = {}
+for file, key in requirements_files.items():
+    with open(os.path.join(current_dir, file), "r", encoding="utf-8") as f:
+        requirements[key] = [line.strip() for line in f if line.strip() and not line.startswith("#")]
+
+with open(os.path.join(current_dir, "README.md"), "r", encoding="utf-8") as f:
+    long_description = f.read()
 
 EXTRA_REQUIRE = {
-    "all": [
-        "curl_cffi>=0.6.2",
-        "certifi",
-        "ddgs",  # web_search
-        "beautifulsoup4",  # web_search and bing.create_images
-        "platformdirs",
-        "aiohttp_socks",  # proxy
-        "pillow",  # image
-        "cairosvg",  # svg image
-        "werkzeug",
-        "flask[async]",  # gui
-        "fastapi",  # api
-        "uvicorn",  # api
-        "websockets",  # api websocket
-        "python-multipart",
-        "a2wsgi",
-        "setuptools",
-        "markitdown[all]",
-        "python-dotenv",
-        "pystray",
-        "cryptography",
-        "lxml==6.2.0"
-    ],
-    "slim": [
-        "curl_cffi>=0.6.2",
-        "certifi",
-        "ddgs",  # web_search
-        "beautifulsoup4",  # web_search and bing.create_images
-        "aiohttp_socks",  # proxy
-        "pillow",  # image
-        "werkzeug",
-        "flask[async]",  # gui
-        "fastapi",  # api
-        "uvicorn",  # api
-        "websockets",  # api websocket routes
-        "python-multipart",
-        "a2wsgi",
-        "pypdf2",
-        "python-docx",
-        "python-dotenv",
-        "pystray",
-        "cryptography",
-    ],
+    **requirements,
     "image": [
         "pillow",
         "cairosvg",
@@ -112,7 +76,7 @@ setup(
     packages=find_packages(),
     package_data={"g4f": ["providers.json"]},
     include_package_data=True,
-    install_requires=INSTALL_REQUIRE,
+    install_requires=requirements["min"],
     extras_require=EXTRA_REQUIRE,
     entry_points={
         "console_scripts": [

@@ -604,7 +604,7 @@ async def lifespan(app: FastAPI):
         _terminate_shared_browser()
 
 
-_LOG_SKIP_PREFIXES = ("/images/", "/media/", "/thumbnail/", "/dist/", "/.well-known/")
+_LOG_SKIP_PREFIXES = ("/api/logs/", "/images/", "/media/", "/thumbnail/", "/dist/", "/.well-known/")
 _LOG_SKIP_EXACT = {"/api/logs", "/logs", "/favicon.ico"}
 
 from ..proxy.constants import (

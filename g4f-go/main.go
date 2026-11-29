@@ -17,6 +17,7 @@ import (
 
 // printHelp shows the g4f-go usage.
 func printHelp() {
+	PrintLogo()
 	fmt.Printf(`g4f-go %s - gpt4free with a downloaded CPython %s runtime
 
 Usage:
@@ -26,6 +27,7 @@ Usage:
   g4f-go api --port 8080      start the OpenAI-compatible API server
   g4f-go gui                  launch the web GUI
   g4f-go status               show runtime download/install status
+  g4f-go logo                 display the g4f-go banner art
   g4f-go browser install      install the headless browser (Lightpanda) for this OS
   g4f-go browser serve        run the browser's CDP server in the foreground
   g4f-go sandbox [command]    run the g4f sandbox container (g4f-sandbox)
@@ -170,6 +172,9 @@ func runMain() int {
 	switch args[0] {
 	case "help", "--help", "-h":
 		printHelp()
+		return 0
+	case "logo":
+		PrintLogo()
 		return 0
 	case "--version", "-v":
 		fmt.Printf("g4f-go %s (CPython %s)\n", Version, PythonVer)
@@ -376,7 +381,7 @@ func hasSubcommand(args []string) bool {
 		return true
 	}
 	switch args[0] {
-	case "help", "--help", "-h", "--version", "-v", "status", "install", "upgrade", "update", "uninstall", "bootstrap", "cache", "browser", "turn", "sandbox", "g4f-sandbox", "start-desktop-sandbox", "sandbox-cli", "polli-sandbox", "polli", "sandbox-polli":
+	case "help", "--help", "-h", "--version", "-v", "logo", "status", "install", "upgrade", "update", "uninstall", "bootstrap", "cache", "browser", "turn", "sandbox", "g4f-sandbox", "start-desktop-sandbox", "sandbox-cli", "polli-sandbox", "polli", "sandbox-polli":
 		return true
 	}
 	if strings.HasPrefix(args[0], "-") {

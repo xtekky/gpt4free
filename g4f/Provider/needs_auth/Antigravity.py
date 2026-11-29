@@ -282,7 +282,6 @@ ANTIGRAVITY_MODELS = [
     "gemini-3.7-flash-high",
     "gemini-3.8-flash",
     "gemini-3.8-flash-low",
-    "gemini-3.8-flash-medium",
     "gemini-3.8-flash-high",
 ]
 
@@ -293,7 +292,6 @@ ANTIGRAVITY_CLIENT_TO_UPSTREAM_MODEL = {
     "gemini-3.6-flash": "gemini-3.6-flash-low",
     "gemini-3.7-flash": "gemini-3.7-flash-low",
     "gemini-3.8-flash": "gemini-3.8-flash-low",
-    "gemini-3.8-flash-medium": "gemini-3.8-flash-low",
 }
 
 ANTIGRAVITY_UPSTREAM_TO_CLIENT_MODELS = {
@@ -313,7 +311,6 @@ ANTIGRAVITY_CLIENT_MODEL_THINKING_LEVEL = {
     "gemini-3.6-flash-high": "high",
     "gemini-3.7-flash-high": "high",
     "gemini-3.8-flash-high": "high",
-    "gemini-3.8-flash-medium": "medium",
     "gemini-3.1-pro-low": "low",
     "gemini-3-pro-low": "low",
     "gemini-3.5-flash-low": "low",
@@ -397,10 +394,6 @@ ANTIGRAVITY_MODEL_METADATA = {
         "thinking": {"min": 1, "max": 65535, "dynamicAllowed": True, "levels": ["low", "medium", "high"]},
     },
     "gemini-3.8-flash-low": {
-        "maxOutputTokens": 65535,
-        "thinking": {"min": 1, "max": 65535, "dynamicAllowed": True, "levels": ["low", "medium", "high"]},
-    },
-    "gemini-3.8-flash-medium": {
         "maxOutputTokens": 65535,
         "thinking": {"min": 1, "max": 65535, "dynamicAllowed": True, "levels": ["low", "medium", "high"]},
     },
@@ -1749,6 +1742,7 @@ class AntigravityAuthManager(AuthFileMixin):
         self._token_cache = {}
         self._working_base_url: Optional[str] = None
         self._project_id: Optional[str] = None
+        self.quota_until: Dict[str, float] = {}
 
     async def initialize_auth(self) -> None:
         cached = await self._get_cached_token()
@@ -1873,7 +1867,19 @@ class AntigravityAuthManager(AuthFileMixin):
     def get_working_base_url(self) -> str:
         """Get the cached working base URL or default to first in list."""
         return self._working_base_url or BASE_URLS[0]
-    
+
+    def is_quota_exhausted(self, model_family: str) -> bool:
+        """Whether this account is cooling down for a model family."""
+        until = self.quota_until.get(model_family)
+        return until is not None and until > time.time()
+
+    def mark_quota_reached(
+        self, model_family: str, retry_after: Optional[float] = None
+    ) -> None:
+        """Pause this account for a model family after a quota error."""
+        cooldown = retry_after if retry_after is not None else DEFAULT_QUOTA_COOLDOWN
+        self.quota_until[model_family] = time.time() + max(1.0, cooldown)
+
     async def call_endpoint(
         self,
         method: str,
@@ -2324,9 +2330,30 @@ class AntigravityAccountPool:
             self._managers.insert(0, manager)
 
     def available_accounts(
-        self
+        self, model_family: Optional[str] = None
     ) -> List[AntigravityAuthManager]:
-        return list(self._managers)
+        if not model_family:
+            return list(self._managers)
+        return [
+            manager
+            for manager in self._managers
+            if not manager.is_quota_exhausted(model_family)
+        ]
+
+    def mark_quota_reached(
+        self,
+        manager: AntigravityAuthManager,
+        model_family: str,
+        retry_after: Optional[float] = None,
+    ) -> None:
+        manager.mark_quota_reached(
+            model_family, retry_after if retry_after is not None else self.cooldown
+        )
+        debug.log(
+            f"Antigravity account {manager.name or 'default'} paused for "
+            f"{model_family} models after quota error"
+        )
+
 
 class AntigravityProvider:
     """
@@ -2856,7 +2883,7 @@ class Antigravity(AsyncGeneratorProvider, ProviderModelMixin):
     screenshot_url = "https://antigravity.google"
     login_url = "https://cloud.google.com/code-assist"
 
-    default_model = "gemini-3.8-flash"
+    default_model = "gemini-3-flash"
     fallback_models = [AUTO_MODEL, *ANTIGRAVITY_MODELS]
 
     model_aliases = {
@@ -2936,9 +2963,8 @@ class Antigravity(AsyncGeneratorProvider, ProviderModelMixin):
             return ANTIGRAVITY_MODELS
 
     @classmethod
-    async def get_quota(cls, api_key: Optional[str] = None, auth_manager: AntigravityAuthManager = None) -> dict:
-        if auth_manager is None:
-            auth_manager = cls._get_auth_manager()
+    async def get_quota(cls, api_key: Optional[str] = None) -> dict:
+        auth_manager = cls._get_auth_manager()
         await auth_manager.initialize_auth()
 
         access_token = auth_manager.get_access_token()
@@ -2952,30 +2978,6 @@ class Antigravity(AsyncGeneratorProvider, ProviderModelMixin):
         )
 
     @classmethod
-    async def get_auto_model_candidates(cls, auth_manager: AntigravityAuthManager = None) -> List[str]:
-        if not hasattr(auth_manager, "quota"):
-            auth_manager.quota = await cls.get_quota(auth_manager=auth_manager)
-        quota = auth_manager.quota
-        
-        # Extract recommended model IDs from agentModelSorts
-        # Structure: agentModelSorts -> [ { displayName, groups: [ { modelIds: [...] } ] } ]
-        recommended_models = []
-        agent_model_sorts = quota.get("agentModelSorts", [])
-        if agent_model_sorts:
-            first_sort = agent_model_sorts[0]
-            groups = first_sort.get("groups", [])
-            if groups:
-                first_group = groups[0]
-                recommended_models = first_group.get("modelIds", [])
-        
-        available_models = []
-        for model_id, model in quota.get("models", {}).items():
-            quota_info = model.get("quotaInfo", {})
-            if isinstance(quota_info, dict) and quota_info.get("remainingFraction", 0) >= 0.1:
-                available_models.append(model_id)
-        return [model for model in available_models if model in recommended_models]
-
-    @classmethod
     async def create_async_generator(
         cls,
         model: str,
@@ -2987,57 +2989,61 @@ class Antigravity(AsyncGeneratorProvider, ProviderModelMixin):
     ) -> AsyncResult:
         pool = cls._get_account_pool()
         model = cls.model_aliases.get(model, model)
-        last_error: Optional[Exception] = None
-        tried_accounts = set()
-        available = [
-            manager
-            for manager in pool.available_accounts()
-            if manager not in tried_accounts
-        ]
-        if not available:
-            raise RateLimitError(
-                "No available accounts"
-            )
-        manager = available[0]
         if model == AUTO_MODEL:
-            models = await cls.get_auto_model_candidates(auth_manager=manager)
+            models = get_auto_model_candidates(cls.models) or get_auto_model_candidates(
+                cls.fallback_models
+            )
         else:
             models = [model]
         if not models:
-            models = [cls.default_model]
-        if "claude-opus-4-6-thinking" in models:
-            model_candidate = "claude-opus-4-6-thinking"
-        elif "gemini-3.8-flash-medium" in models:
-            model_candidate = "gemini-3.8-flash-medium"
-        else:
-            model_candidate = models[0]
-        tried_accounts.add(manager)
-        provider = AntigravityProvider(env=os.environ, auth_manager=manager)
-        provider.available_models = list(cls.models or [])
-        try:
-            async for chunk in provider.stream_content(
-                model=model_candidate,
-                messages=messages,
-                stream=stream,
-                media=media,
-                tools=tools,
-                **kwargs,
-            ):
-                emitted = True
-                yield chunk
-            return
-        except AntigravityQuotaError as e:
-            last_error = e
-            debug.log(
-                f"Antigravity quota reached for {model_candidate} on account "
-                f"{manager.name or 'default'}, trying another account or model"
-            )
-        except MissingAuthError as e:
-            last_error = e
-            debug.log(
-                f"Antigravity authentication failed on account "
-                f"{manager.name or 'default'}: {e}"
-            )
+            models = ["gemini-3-flash"]
+
+        last_error: Optional[Exception] = None
+        for model_candidate in models:
+            model_family = get_antigravity_model_family(model_candidate)
+            tried_accounts = set()
+            while True:
+                available = [
+                    manager
+                    for manager in pool.available_accounts(model_family)
+                    if manager not in tried_accounts
+                ]
+                if not available:
+                    break
+                manager = available[0]
+                tried_accounts.add(manager)
+                provider = AntigravityProvider(env=os.environ, auth_manager=manager)
+                provider.available_models = list(cls.models or [])
+                emitted = False
+                try:
+                    async for chunk in provider.stream_content(
+                        model=model_candidate,
+                        messages=messages,
+                        stream=stream,
+                        media=media,
+                        tools=tools,
+                        **kwargs,
+                    ):
+                        emitted = True
+                        yield chunk
+                    return
+                except AntigravityQuotaError as e:
+                    last_error = e
+                    pool.mark_quota_reached(manager, model_family, e.retry_after)
+                    debug.log(
+                        f"Antigravity quota reached for {model_candidate} on account "
+                        f"{manager.name or 'default'}, trying another account or model"
+                    )
+                    if emitted:
+                        raise
+                except MissingAuthError as e:
+                    last_error = e
+                    debug.log(
+                        f"Antigravity authentication failed on account "
+                        f"{manager.name or 'default'}: {e}"
+                    )
+                    if emitted:
+                        raise
 
         if last_error is not None:
             raise last_error
