@@ -21,3 +21,4 @@ ddgs
 numpy
 cryptography
 wasmtime
+lxml==6.2.0
