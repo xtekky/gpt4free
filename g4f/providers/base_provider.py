@@ -338,6 +338,8 @@ class AsyncGeneratorProvider(AbstractProvider):
     @classmethod
     async def probe_health(cls, url: str, api_key: Optional[str] = None) -> dict:
         """GET a single health URL and report the outcome without raising."""
+        if cls.quota_url:
+            return {"url": cls.quota_url, "status": 0, "ok": True, "quota": cls.get_quota(api_key)}
         try:
             async with ClientSession() as session:
                 async with session.get(url, headers={"Authorization": f"Bearer {api_key}"} if api_key else None) as response:

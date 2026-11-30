@@ -2978,6 +2978,10 @@ class Antigravity(AsyncGeneratorProvider, ProviderModelMixin):
         )
 
     @classmethod
+    async def get_health(cls, api_key: Optional[str] = None) -> dict:
+        return {"url": cls.url, "status": 200, "ok": True, "quota": await cls.get_quota(api_key)}
+
+    @classmethod
     async def create_async_generator(
         cls,
         model: str,

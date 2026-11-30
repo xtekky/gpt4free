@@ -63,7 +63,6 @@ class ProviderLoader:
         "MarkItDown",
         "MetaAI",
         "MetaAIAccount",
-        "MicrosoftDesigner",
         "Nvidia",
         "RelayRouter",
         "KiloCode",

@@ -248,7 +248,7 @@ dall_e_3 = ImageModel(
     name="dall-e-3",
     base_provider="OpenAI",
     best_provider=IterListProvider(
-        ["OpenaiAccount", "MicrosoftDesigner", "BingCreateImages"]
+        ["OpenaiAccount", "BingCreateImages"]
     ),
 )
 

@@ -71,7 +71,6 @@ model_map = {
   },
   "dall-e-3": {
     "OpenaiAccount": "dall-e-3",
-    "MicrosoftDesigner": "dall-e-3",
     "BingCreateImages": "dall-e-3"
   },
   "gpt-image": {
