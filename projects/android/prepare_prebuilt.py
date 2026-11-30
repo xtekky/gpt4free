@@ -116,7 +116,8 @@ def prepare_context(context: Path, abi: str, rootfs_archive: Path,
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
     for name in ("setup.py", "README.md", "requirements.txt"):
         shutil.copy2(REPO_ROOT / name, source / name)
-
+    for file in source.glob("*.txt"):
+        shutil.copy2(file, source)
     packages = " ".join(config["packages"])
     pip_specs = " ".join(config["pip"])
     (context / "Dockerfile").write_text(
