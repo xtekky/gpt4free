@@ -616,7 +616,12 @@ from ..proxy.constants import (
 )
 
 def create_app():
-    app = FastAPI(lifespan=lifespan)
+    app = FastAPI(
+        lifespan=lifespan,
+        docs_url="/api-docs",
+        terms_of_service="/terms.html",
+        contact={"name": "G4F", "url": "https://g4f.dev"}
+    )
     add_request_sink(_record_outgoing_request)
 
     # CDP relay: let the g4f browser extension act as a CDP provider.

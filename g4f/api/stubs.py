@@ -71,7 +71,7 @@ class ChatCompletionsConfig(RequestConfig):
     images: Optional[list[tuple[str, str]]] = None
     tools: Optional[list] = None
     parallel_tool_calls: Optional[bool] = None
-    tool_choice: Optional[str] = None
+    tool_choice: Optional[Union[str, dict]] = None
     conversation_id: Optional[str] = None
 
 

@@ -19,6 +19,11 @@ async def _get_turnstile_token_async(model: str) -> str:
         url = f"https://deepinfra.com/{model}"
         await session.navigate(url)
 
+        get_status_js = "const [navEntry] = performance.getEntriesByType('navigation'); navEntry.responseStatus;"
+        response_status = await session.evaluate_js(get_status_js)
+        if response_status != 200:
+            raise RuntimeError(f"Failed to load DeepInfra model page, status: {response_status}")
+
         # Inject completions request blocker
         fetch_blocker_js = """
         const origFetch = window.fetch;
@@ -96,23 +101,16 @@ async def _get_turnstile_token_async(model: str) -> str:
 
                     await asyncio.sleep(0.5)
 
-                    # Simulate Enter keypress
-                    text_entered = await session.click_button_by_text(["Send Message"])
-                    if text_entered:
-                        break
+                    await session.evaluate_js("Array.from(document.querySelectorAll('button')).find(el => el.textContent.trim() === 'Send message')?.click();");
+                    break
             except (ConnectionError, RuntimeError) as e:
+                debug.log(f"[DeepInfra] Error during textarea interaction: {e}")
                 if not session.is_alive:
                     debug.log(f"[DeepInfra] Browser session lost during textarea wait: {e}")
                     break
             except Exception:
                 pass
             await asyncio.sleep(0.5)
-
-        if not text_entered:
-            debug.log(
-                "[DeepInfra] Textarea/Turnstile not ready or failed to submit, retrying attempt..."
-            )
-            return ""
 
         # Poll page for Turnstile token
         debug.log("[DeepInfra] Waiting for Cloudflare Turnstile solve...")
