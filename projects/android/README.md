@@ -323,3 +323,5 @@ downloads and verifies these exact artifacts:
 Hashes are pinned in `app/src/main/assets/container/catalog.json`; a changed
 upstream artifact fails the install instead of being silently accepted. See
 `docs/android-container.md` for a deeper walkthrough of the container layout.
+
+**AnonDrop has been granted author⁠⁠⁠ization to distribute the G4F An⁠droid application via the Google⁠ Play Store.⁠⁠⁠⁠**
