@@ -189,7 +189,10 @@ def _strip_har_binary(har: Any) -> int:
     """Sanitize a parsed HAR document in place, returning the number of changes."""
     if not isinstance(har, dict):
         return 0
-    entries = har.get("log", {}).get("entries")
+    log = har.get("log")
+    if not isinstance(log, dict):
+        return 0
+    entries = log.get("entries")
     if not isinstance(entries, list):
         return 0
     changed = 0
