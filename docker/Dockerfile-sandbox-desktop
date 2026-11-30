@@ -300,7 +300,7 @@ RUN groupadd --gid "${G4F_USER_ID}" pn && \
 # site-packages with the launcher's PYTHONHOME/PYTHONNOUSERSITE env.
 COPY --from=g4f-go-builder /out/g4f-go /usr/local/bin/g4f-go
 WORKDIR ${G4F_DIR}
-COPY --chown=${G4F_USER_ID}:${G4F_USER_ID} setup.py README.md MANIFEST.in ${G4F_DIR}/gpt4free/
+COPY --chown=${G4F_USER_ID}:${G4F_USER_ID} setup.py README.md MANIFEST.in *.txt ${G4F_DIR}/gpt4free/
 COPY --chown=${G4F_USER_ID}:${G4F_USER_ID} g4f ${G4F_DIR}/gpt4free/g4f
 # Docker creates implicitly-created parent dirs as root; pip's editable install
 # writes g4f.egg-info into the project dir, so hand the whole tree to `pn`.
