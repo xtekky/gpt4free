@@ -112,7 +112,7 @@ from g4f.providers.any_model_map import (
 from g4f.config import AppConfig
 from g4f.client.factory import AbstractClientFactory
 from g4f import Provider
-from g4f.Provider import ProviderUtils, ProviderLoader
+from g4f.Provider import ProviderLoader
 
 from g4f.gui import get_gui_app
 from .stubs import (
