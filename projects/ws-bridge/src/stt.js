@@ -29,6 +29,21 @@ function audioExtension(mimetype) {
   return EXTENSIONS[type] || '.ogg';
 }
 
+const AUDIO_FILE_EXTENSIONS = new Set([
+  '.aac', '.flac', '.m4a', '.mp3', '.oga', '.ogg', '.opus', '.wav',
+]);
+
+function isAudioMimetype(mimetype) {
+  return String(mimetype || '').split(';')[0].trim().toLowerCase().startsWith('audio/');
+}
+
+/** Audio files sent out by the bridge; video files stay video. */
+function isAudioFile(filePath, mimetype) {
+  if (isAudioMimetype(mimetype)) return true;
+  if (mimetype) return false;
+  return AUDIO_FILE_EXTENSIONS.has(path.extname(String(filePath || '')).toLowerCase());
+}
+
 function normalizeSpeechText(text) {
   return String(text || '')
     .trim()
@@ -125,7 +140,7 @@ async function getTranscriber(config, logger) {
   }
 }
 
-async function transcribeBuffer(buffer, mimetype, config, logger) {
+async function runTranscription(buffer, mimetype, config, logger) {
   if (!config.stt.enabled) throw new Error('speech-to-text is disabled (WS_BRIDGE_STT=false)');
   if (!buffer || !buffer.length) throw new Error('empty audio');
 
@@ -166,8 +181,19 @@ async function transcribeBuffer(buffer, mimetype, config, logger) {
   }
 }
 
+// One model instance is shared by incoming and outgoing audio; keep calls
+// sequential so a burst of voice notes cannot race the same pipeline.
+let transcriptionQueue = Promise.resolve();
+function transcribeBuffer(buffer, mimetype, config, logger) {
+  const next = transcriptionQueue.then(() => runTranscription(buffer, mimetype, config, logger));
+  transcriptionQueue = next.catch(() => {});
+  return next;
+}
+
 module.exports = {
   audioExtension,
+  isAudioFile,
+  isAudioMimetype,
   normalizeSpeechText,
   transcribeBuffer,
 };

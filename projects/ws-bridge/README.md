@@ -27,8 +27,8 @@ WhatsApp note  ──▶  debounce  ──▶  job queue  ──▶  g4f / agent
   unknown commands and `/sh`, with aliases `/ask`, `/oc`, `/go`.
 - **Media commands** – `/gen` for images, `/yt` for YouTube audio+cover zip,
   `/play`/`/open` for playable video/audio or local files.
-- **Voice messages** – incoming audio is transcribed locally with Whisper
-  (Transformers.js) and then handled like a text message.
+- **Audio messages** – incoming and outgoing audio is transcribed locally with
+  Whisper (Transformers.js, German by default); only the transcript is sent.
 - **Host browser** – `/url` opens http(s) links on the host desktop.
 - **Stop by wildcard** – `/stop`, `/stop opencode/*`, `/stop *`, `/stop pi-3`.
 - **Sessions** – g4f history, OpenCode session ids and Pi session ids are kept
@@ -205,7 +205,7 @@ and never wake an agent.
 | `/play [--audio] <query\|URL\|file>` | Send playable video/audio or a local media file |
 | `/open <query\|URL\|file>` | Alias for `/play` |
 | `/url <url>` | Open an http(s) URL in the host browser (`/openurl`, `/browse`) |
-| Voice note / audio | Transcribed locally and processed like a text message |
+| Voice note / audio | Transcribed locally (German by default); only the transcript is sent |
 | `/stop [pattern]` | Stop the newest job, an id, an engine, or a wildcard |
 | `/status` | Jobs, sessions, model, cwd and endpoint |
 | `/jobs` | Jobs only |
@@ -415,27 +415,30 @@ job, whether it succeeds or fails.
 
 ### Speech to text
 
-Every incoming voice note (`ptt`) and audio file is downloaded, converted to
-16 kHz mono with ffmpeg, transcribed locally with Whisper, and then processed
-through the normal command/batch pipeline. The transcript is posted back first:
+Every incoming voice note (`ptt`) and audio file, including audio you send
+yourself, is downloaded, converted to 16 kHz mono with ffmpeg and transcribed
+locally with Whisper. The reply contains **only the transcript**: the audio is
+not forwarded and the transcript is not executed as a command or prompt.
 
 ```text
-🎤 transcribing 42.1 KB audio...
-🎤 slash status
+Hallo, bitte fasse den Vertrag zusammen.
 ```
 
-That example becomes `/status`, because spoken “slash” is normalized. Voice
-commands, prompts and questions therefore work.
+Outgoing audio works the same way: when the bridge would send an audio file
+(for example `/play --audio`), it transcribes the file and sends only the
+transcript text. Set `WS_BRIDGE_STT_OUTGOING=false` to send audio files
+unchanged instead.
 
-The first transcription downloads the model (about 42 MB with the default
-`q8` dtype) into `data/models/stt/`; later runs reuse it. No API key is
-required.
+German (`de`) is the default transcription language. The first transcription
+downloads the model (about 42 MB with the default `q8` dtype) into
+`data/models/stt/`; later runs reuse it. No API key is required.
 
 ```env
 WS_BRIDGE_STT=true
 WS_BRIDGE_STT_MODEL=onnx-community/whisper-tiny
 WS_BRIDGE_STT_DTYPE=q8
-WS_BRIDGE_STT_LANGUAGE=en      # set de/fr/... for other languages
+WS_BRIDGE_STT_LANGUAGE=de      # set en/fr/... for another language, auto to detect
+WS_BRIDGE_STT_OUTGOING=true    # transcribe outgoing audio instead of sending it
 WS_BRIDGE_STT_MAX_SECONDS=300  # longer audio is truncated
 WS_BRIDGE_STT_MAX_FILE_MB=30
 WS_BRIDGE_STT_NOTIFY=true      # post the transcript

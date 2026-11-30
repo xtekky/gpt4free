@@ -319,7 +319,7 @@ function loadConfig(options = {}) {
       enabled: getBool(env, 'WS_BRIDGE_STT', true),
       model: getString(env, 'WS_BRIDGE_STT_MODEL', 'onnx-community/whisper-tiny'),
       dtype: getString(env, 'WS_BRIDGE_STT_DTYPE', 'q8'),
-      language: getString(env, 'WS_BRIDGE_STT_LANGUAGE', 'en'),
+      language: getString(env, 'WS_BRIDGE_STT_LANGUAGE', 'de'),
       cacheDir: path.resolve(dataDir, getString(env, 'WS_BRIDGE_STT_CACHE_DIR', 'models/stt')),
       ffmpeg: getString(env, 'WS_BRIDGE_STT_FFMPEG', getString(env, 'WS_BRIDGE_FFMPEG_BIN', 'ffmpeg')),
       maxSeconds: getInt(env, 'WS_BRIDGE_STT_MAX_SECONDS', 300, { min: 5, max: 3600 }),
@@ -327,6 +327,7 @@ function loadConfig(options = {}) {
       downloadTimeoutMs: getInt(env, 'WS_BRIDGE_STT_DOWNLOAD_TIMEOUT_MS', 60_000, { min: 1000 }),
       timeoutMs: getInt(env, 'WS_BRIDGE_STT_TIMEOUT_MS', 600_000, { min: 10_000 }),
       notify: getBool(env, 'WS_BRIDGE_STT_NOTIFY', true),
+      outgoing: getBool(env, 'WS_BRIDGE_STT_OUTGOING', true),
     },
 
     open: {
@@ -463,6 +464,7 @@ function describeConfig(config) {
       model: config.stt.model,
       dtype: config.stt.dtype,
       language: config.stt.language || '(model default)',
+      outgoing: config.stt.outgoing,
       cacheDir: config.stt.cacheDir,
       maxSeconds: config.stt.maxSeconds,
     },

@@ -5,7 +5,8 @@ const { spawn } = require('node:child_process');
 const { EventEmitter } = require('node:events');
 const { Client, LocalAuth, MessageMedia } = require('whatsapp-web.js');
 const qrcode = require('qrcode-terminal');
-const { chunkText, stripAnsi, toWhatsAppMarkdown } = require('./format');
+const { chunkText, formatBytes, stripAnsi, toWhatsAppMarkdown } = require('./format');
+const { isAudioFile, transcribeBuffer } = require('./stt');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -31,11 +32,12 @@ function extractOwnJid(info) {
 }
 
 class WhatsAppBridge extends EventEmitter {
-  constructor({ config, logger, outbox }) {
+  constructor({ config, logger, outbox, transcribe }) {
     super();
     this.config = config;
     this.logger = logger;
     this.outbox = outbox;
+    this.transcribe = transcribe || transcribeBuffer;
     this.client = null;
     this.ownJid = '';
     this.readyAt = 0;
@@ -499,47 +501,71 @@ class WhatsAppBridge extends EventEmitter {
   }
 
   /**
+   * Format, chunk and send text. Called from inside a chat's send queue, so
+   * neither send() nor sendMedia() can deadlock by calling each other.
+   */
+  async _sendText(chatId, text) {
+    const trace = this.config.traceMessages
+      ? this.logger.info.bind(this.logger)
+      : this.logger.debug.bind(this.logger);
+    if (!this.client) throw new Error('WhatsApp client is not initialized');
+    const body = this.config.markdown ? toWhatsAppMarkdown(text) : stripAnsi(text);
+    const chunks = chunkText(body, this.config.maxChars);
+    if (!chunks.length) return [];
+    trace(`[send] -> ${chatId} chunks=${chunks.length} text=${JSON.stringify(body.slice(0, 120))}`);
+    const sent = [];
+    for (let i = 0; i < chunks.length; i += 1) {
+      const chunk = chunks[i];
+      this.outbox.expect(chatId, chunk);
+      try {
+        const message = await withTimeout(
+          this.client.sendMessage(chatId, chunk, {
+            linkPreview: false,
+            sendSeen: false,
+          }),
+          this.config.sendTimeoutMs,
+          `WhatsApp send timed out after ${this.config.sendTimeoutMs}ms`,
+        );
+        const id = message?.id?._serialized || message?.id?.id;
+        this.outbox.record(chatId, chunk, id);
+        sent.push(id || chunk.slice(0, 20));
+        trace(`[send] ok ${i + 1}/${chunks.length} chat=${chatId} id=${id || '?'}`);
+      } catch (err) {
+        this.outbox.cancel(chatId, chunk);
+        this.logger.error(`[send] FAILED ${i + 1}/${chunks.length} chat=${chatId}: ${err.message}`);
+        throw err;
+      }
+      if (i < chunks.length - 1 && this.config.sendDelayMs > 0) {
+        await sleep(this.config.sendDelayMs);
+      }
+    }
+    return sent;
+  }
+
+  /**
    * Send text to a chat. Formatting and chunking happen here so every caller
    * (jobs, command replies, health warnings) follows the same rules.
    */
   send(chatId, text) {
-    return this._enqueue(chatId, async () => {
-      const trace = this.config.traceMessages
-        ? this.logger.info.bind(this.logger)
-        : this.logger.debug.bind(this.logger);
-      if (!this.client) throw new Error('WhatsApp client is not initialized');
-      const body = this.config.markdown ? toWhatsAppMarkdown(text) : stripAnsi(text);
-      const chunks = chunkText(body, this.config.maxChars);
-      if (!chunks.length) return [];
-      trace(`[send] -> ${chatId} chunks=${chunks.length} text=${JSON.stringify(body.slice(0, 120))}`);
-      const sent = [];
-      for (let i = 0; i < chunks.length; i += 1) {
-        const chunk = chunks[i];
-        this.outbox.expect(chatId, chunk);
-        try {
-          const message = await withTimeout(
-            this.client.sendMessage(chatId, chunk, {
-              linkPreview: false,
-              sendSeen: false,
-            }),
-            this.config.sendTimeoutMs,
-            `WhatsApp send timed out after ${this.config.sendTimeoutMs}ms`,
-          );
-          const id = message?.id?._serialized || message?.id?.id;
-          this.outbox.record(chatId, chunk, id);
-          sent.push(id || chunk.slice(0, 20));
-          trace(`[send] ok ${i + 1}/${chunks.length} chat=${chatId} id=${id || '?'}`);
-        } catch (err) {
-          this.outbox.cancel(chatId, chunk);
-          this.logger.error(`[send] FAILED ${i + 1}/${chunks.length} chat=${chatId}: ${err.message}`);
-          throw err;
-        }
-        if (i < chunks.length - 1 && this.config.sendDelayMs > 0) {
-          await sleep(this.config.sendDelayMs);
-        }
-      }
-      return sent;
-    });
+    return this._enqueue(chatId, () => this._sendText(chatId, text));
+  }
+
+  /** Outgoing audio is delivered as its German transcript, never as audio. */
+  async _sendAudioTranscript(chatId, filePath, options) {
+    const stt = this.config.stt;
+    const buffer = fs.readFileSync(filePath);
+    if (buffer.length > stt.maxFileMb * 1024 * 1024) {
+      throw new Error(
+        `audio is ${formatBytes(buffer.length)}, larger than WS_BRIDGE_STT_MAX_FILE_MB=${stt.maxFileMb}`,
+      );
+    }
+    const transcript = await this.transcribe(buffer, options.mimetype || '', this.config, this.logger);
+    if (!transcript) {
+      this.logger.info(`[stt] no speech detected in outgoing audio ${filePath}`);
+      return [];
+    }
+    this.logger.info(`[stt] outgoing transcript (${transcript.length} chars): ${transcript.slice(0, 160)}`);
+    return this._sendText(chatId, transcript);
   }
 
   async _getChat(chatId) {
@@ -558,6 +584,10 @@ class WhatsAppBridge extends EventEmitter {
         ? this.logger.info.bind(this.logger)
         : this.logger.debug.bind(this.logger);
       if (!this.client) throw new Error('WhatsApp client is not initialized');
+      if (this.config.stt?.enabled && this.config.stt.outgoing && isAudioFile(filePath, options.mimetype)) {
+        trace(`[stt] -> ${chatId} transcribing outgoing audio ${filePath}`);
+        return this._sendAudioTranscript(chatId, filePath, options);
+      }
       const media = MessageMedia.fromFilePath(filePath);
       if (options.mimetype) media.mimetype = options.mimetype;
       if (options.filename) media.filename = options.filename;

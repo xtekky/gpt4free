@@ -46,6 +46,20 @@ test('loadConfig applies defaults and normalizes lists', () => {
   assert.equal(config.g4f.model, 'test-model');
   assert.equal(config.whatsapp.browser, 'chrome');
   assert.equal(config.batchMaxMs >= config.debounceMs, true);
+  assert.equal(config.stt.language, 'de');
+  assert.equal(config.stt.outgoing, true);
+});
+
+test('loadConfig lets speech-to-text language and outgoing mode be overridden', () => {
+  const config = loadConfig({
+    cwd: os.tmpdir(),
+    env: {
+      WS_BRIDGE_STT_LANGUAGE: 'en',
+      WS_BRIDGE_STT_OUTGOING: 'false',
+    },
+  });
+  assert.equal(config.stt.language, 'en');
+  assert.equal(config.stt.outgoing, false);
 });
 
 test('loadConfig prefers real environment over .env', () => {

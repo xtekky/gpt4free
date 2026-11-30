@@ -17,7 +17,7 @@ const { isSelfNote, jidUser, resolveWorkingDir, sameUser } = require('./util');
 const { commandExists } = require('./process');
 const { openUrl } = require('./openurl');
 const { formatDuration, formatBytes, oneLine } = require('./format');
-const { transcribeBuffer } = require('./stt');
+const { isAudioMimetype, transcribeBuffer } = require('./stt');
 
 const startedAt = Date.now();
 
@@ -26,7 +26,7 @@ const AUDIO_MESSAGE_TYPES = new Set(['ptt', 'audio']);
 function isAudioEvent(event) {
   if (!event?.hasMedia) return false;
   if (AUDIO_MESSAGE_TYPES.has(String(event.type || '').toLowerCase())) return true;
-  return String(event.mimetype || '').toLowerCase().startsWith('audio/');
+  return isAudioMimetype(event.mimetype);
 }
 
 function printCliHelp() {
@@ -449,10 +449,10 @@ async function runBridge() {
 
   let sttChain = Promise.resolve();
 
-  async function handleAudio(event, originalText) {
+  async function handleAudio(event) {
     const replyChatId = replyTarget(event);
     if (!config.stt.enabled) {
-      await sendReply(replyChatId, '🎤 speech-to-text is disabled (WS_BRIDGE_STT=false)', event.chatId);
+      logger.debug('[stt] incoming audio ignored: speech-to-text is disabled');
       return;
     }
     bridge.setTyping(event.chatId, true);
@@ -465,29 +465,14 @@ async function runBridge() {
         );
       }
       trace(`[stt] downloaded ${formatBytes(media.buffer.length)} ${media.mimetype}`);
-      if (config.stt.notify) {
-        await sendReply(replyChatId, `🎤 transcribing ${formatBytes(media.buffer.length)} audio...`, event.chatId);
-      }
       const transcript = await transcribeBuffer(media.buffer, media.mimetype, config, logger);
       if (!transcript) {
-        await sendReply(replyChatId, '🎤 (no speech detected)', event.chatId);
+        logger.info('[stt] no speech detected in incoming audio');
         return;
       }
       logger.info(`[stt] transcript (${transcript.length} chars): ${oneLine(transcript, 160)}`);
-      if (config.stt.notify) {
-        await sendReply(replyChatId, `🎤 ${transcript}`, event.chatId);
-      }
-      // Route the transcript through the normal command/batch pipeline.
-      await handleMessage({
-        ...event,
-        id: `${event.id || 'audio'}:stt`,
-        body: transcript,
-        hasMedia: false,
-        mimetype: '',
-        type: 'chat',
-        timestamp: Math.floor(Date.now() / 1000),
-        source: 'stt',
-      });
+      // Reply with the transcript only: no command/prompt handling, no audio.
+      if (config.stt.notify) await sendReply(replyChatId, transcript, event.chatId);
     } catch (err) {
       logger.error(`[stt] transcription failed: ${err.stack || err.message}`);
       await sendReply(replyChatId, `❌ transcription failed: ${err.message}`, event.chatId);
@@ -496,8 +481,8 @@ async function runBridge() {
     }
   }
 
-  const enqueueTranscription = (event, text) => {
-    const next = sttChain.then(() => handleAudio(event, text));
+  const enqueueTranscription = (event) => {
+    const next = sttChain.then(() => handleAudio(event));
     sttChain = next.catch(() => {});
     return next;
   };
@@ -574,7 +559,7 @@ async function runBridge() {
 
     if (isAudioEvent(event)) {
       trace(`[in] audio message type=${event.type} mimetype=${event.mimetype}`);
-      await enqueueTranscription(event, text);
+      await enqueueTranscription(event);
       return;
     }
 
@@ -647,6 +632,9 @@ async function runBridge() {
       for (const chatId of controlChats) {
         try {
           const fresh = await bridge.pollChat(chatId, { limit: config.pollLimit });
+          for (const msg of fresh) {
+            trace(`[poll] ${chatId}: new message ${JSON.stringify(msg)}`);
+          }
           if (fresh.length) trace(`[poll] ${chatId}: ${fresh.length} new message(s)`);
         } catch (err) {
           const now = Date.now();
@@ -872,4 +860,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { main, runBridge, runCheck };
+module.exports = { isAudioEvent, main, runBridge, runCheck };
