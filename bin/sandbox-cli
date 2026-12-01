@@ -1355,26 +1355,40 @@ ensure_pi_freeflow_pi() {
         || die "pi install npm:$PI_FREEFLOW_PLUGIN failed"
 }
 
-# Where the installed extension's sources live. OMP plugins and Pi packages
-# both land in a node_modules tree (hence the copy below, see
-# start_freeflow_api); either one is enough to run the shared daemon.
+# Where the installed extension's sources live. OMP plugins, Pi packages and
+# g4f-go's standalone install all land in a node_modules tree (hence the copy
+# below, see start_freeflow_api); any one is enough to run the shared daemon.
 pi_freeflow_package_dir() {
-    local dir
+    local dir root
     for dir in \
+        "${G4F_FREEFLOW_HOME:+$G4F_FREEFLOW_HOME/node_modules/$PI_FREEFLOW_PLUGIN}" \
+        "$HOME/.g4f/freeflow/node_modules/$PI_FREEFLOW_PLUGIN" \
         "$HOME/.omp/plugins/node_modules/$PI_FREEFLOW_PLUGIN" \
         "$HOME/.pi/agent/npm/node_modules/$PI_FREEFLOW_PLUGIN"; do
+        [ -n "$dir" ] || continue
         [ -f "$dir/src/daemon.ts" ] && { printf '%s\n' "$dir"; return 0; }
     done
     return 1
 }
 
 # The API entry only needs the extension sources, not a full agent host: reuse
-# an OMP plugin or Pi package when one is already installed, otherwise install
-# the lighter Pi package (npm, no extra binary download).
+# any existing install (g4f-go, OMP plugin or Pi package). Otherwise install the
+# npm package standalone, without requiring Pi or OMP.
 ensure_freeflow_api() {
     pi_freeflow_package_dir >/dev/null && return 0
-    ensure_pi
-    ensure_pi_freeflow_pi
+    local root="${G4F_FREEFLOW_HOME:-$HOME/.g4f/freeflow}"
+    if have g4f-go; then
+        log "installing pi-freeflow via g4f-go..."
+        g4f-go freeflow install || die "g4f-go freeflow install failed"
+        pi_freeflow_package_dir >/dev/null && return 0
+    fi
+    ensure_node
+    mkdir -p "$root" || die "cannot create $root"
+    log "installing pi-freeflow (npm, no Pi/OMP required)..."
+    npm install --prefix "$root" --no-audit --no-fund "$PI_FREEFLOW_PLUGIN@latest" \
+        || die "npm install $PI_FREEFLOW_PLUGIN@latest failed"
+    pi_freeflow_package_dir >/dev/null \
+        || die "pi-freeflow install did not create $root/node_modules/$PI_FREEFLOW_PLUGIN"
 }
 
 # Print what a client needs: the OpenAI-compatible base URL and the bearer
@@ -3375,7 +3389,7 @@ run_tool() {
             log "first admin password: docker compose --env-file $odysseus_dir/.env -f $odysseus_dir/docker-compose.yml logs odysseus"
             as_root docker compose --env-file "$odysseus_dir/.env" \
                 -f "$odysseus_dir/docker-compose.yml" logs -f odysseus "${@:2}" ;;
-        pi-freeflow)
+        pi-freeflow|start-freeflow-api|freeflow-api)
             ensure_freeflow_api
             if [ "$INSTALL_ONLY" = 1 ]; then
                 log "pi-freeflow is installed and ready (run: sandbox-cli pi-freeflow)"

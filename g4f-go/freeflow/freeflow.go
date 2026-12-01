@@ -32,7 +32,7 @@ const (
 	DefaultInstallSpec = "pi-freeflow@latest"
 	// DaemonGrace keeps a standalone daemon alive after its last client exits.
 	// The extension normally retires after ten idle seconds; a user-started
-	// proxy should keep serving until Ctrl-C, like `sandbox-cli start-freeflow-api`.
+	// proxy should keep serving until Ctrl-C, like `sandbox-cli pi-freeflow`.
 	DaemonGrace = "31536000000"
 )
 
@@ -349,12 +349,12 @@ func selectRuntime(lookPath func(string) (string, error), version func(string) (
 	}
 
 	if nodeErr != nil && bunErr != nil {
-		return jsRuntime{}, fmt.Errorf("Node.js >=22.19 or Bun >=1.0 is required (%v; %v); install one or use sandbox-cli start-freeflow-api", nodeErr, bunErr)
+		return jsRuntime{}, fmt.Errorf("Node.js >=22.19 or Bun >=1.0 is required (%v; %v); install one or use sandbox-cli pi-freeflow", nodeErr, bunErr)
 	}
 	if nodeErr != nil {
-		return jsRuntime{}, fmt.Errorf("Node.js >=22.19 or Bun >=1.0 is required (%v); install one or use sandbox-cli start-freeflow-api", nodeErr)
+		return jsRuntime{}, fmt.Errorf("Node.js >=22.19 or Bun >=1.0 is required (%v); install one or use sandbox-cli pi-freeflow", nodeErr)
 	}
-	return jsRuntime{}, fmt.Errorf("Node.js >=22.19 or Bun >=1.0 is required (%v); install one or use sandbox-cli start-freeflow-api", bunErr)
+	return jsRuntime{}, fmt.Errorf("Node.js >=22.19 or Bun >=1.0 is required (%v); install one or use sandbox-cli pi-freeflow", bunErr)
 }
 
 func nodeVersionSupported(version string) bool {
