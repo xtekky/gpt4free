@@ -144,7 +144,7 @@ class ChatGPT(AsyncGeneratorProvider, ProviderModelMixin):
                                     } else if (tag === "EM" || tag === "I") {
                                         out += `*${inline(child)}*`;
                                     } else if (tag === "CODE") {
-                                        out += '\\\\`' + child.textContent + '\\\\`';
+                                        out += '\\`' + child.textContent + '\\`';
                                     } else if (tag === "DEL" || tag === "S") {
                                         out += `~~${inline(child)}~~`;
                                     } else {
@@ -188,7 +188,7 @@ class ChatGPT(AsyncGeneratorProvider, ProviderModelMixin):
                                 } else if (tag === "PRE") {
                                     const code = child.querySelector("code");
                                     const language = code ? (code.className.match(/language-([\\w+-]+)/) || [])[1] || "" : "";
-                                    const fence = '\\\\`\\\\`\\\\`';
+                                    const fence = '\\`\\`\\`';
                                     blocks.push(fence + language + '\\n' + (code || child).textContent.replace(/\\n$/, "") + '\\n' + fence);
                                 } else if (tag === "BLOCKQUOTE") {
                                     blocks.push(inline(child).split("\\n").map((line) => `> ${line}`).join("\\n"));

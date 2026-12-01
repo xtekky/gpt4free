@@ -24,7 +24,11 @@ from ...errors import VersionNotFoundError, MissingAuthError
 from ...image.copy_images import copy_media, ensure_media_dir, get_media_dir
 from ...image import get_width_height
 from ...tools.run_tools import iter_run_tools
-from ...providers.base_provider import ProviderModelMixin
+from ...providers.base_provider import (
+    MODEL_CAPABILITY_TAGS,
+    ProviderModelMixin,
+    get_model_tags,
+)
 from ...providers.retry_provider import BaseRetryProvider
 from ...providers.helper import format_media_prompt
 from ...providers.response import *
@@ -75,23 +79,21 @@ class Api:
             provider: ProviderModelMixin, model: str, default: bool = False
         ) -> dict:
             model_id = model.get("id") if isinstance(model, dict) else model
+            tags = get_model_tags(provider, model_id, model)
+            model_data = {
+                key: value
+                for key, value in (model.items() if isinstance(model, dict) else [])
+                if key not in MODEL_CAPABILITY_TAGS
+            }
             return {
                 "id": model_id,
                 "label": model_id,
                 "default": default or model_id == provider.default_model,
-                "vision": model_id in provider.vision_models,
-                "audio": False
-                if provider.audio_models is None
-                else model_id in provider.audio_models,
-                "video": model_id in provider.video_models,
-                "image": model_id in provider.image_models,
                 "count": False
                 if provider.models_count is None
                 else provider.models_count.get(model_id),
-                "tags": []
-                if provider.models_tags is None
-                else provider.models_tags.get(model_id, []),
-                **(model if isinstance(model, dict) else {}),
+                **model_data,
+                "tags": tags,
             }
         try:
             provider = ProviderLoader.from_name(provider)

@@ -1035,9 +1035,9 @@ public final class TerminalView extends View {
     private void drawHandle(Canvas canvas, float x, float y) {
         if (y < 0f) return;
         float left = x - handleRadius;
-        float top = y - handleHalfHeight;
+        float top = y;
         float right = x + handleRadius;
-        float bottom = y + handleHalfHeight;
+        float bottom = y;
         canvas.drawRoundRect(left, top, right, bottom,
                 handleRadius, handleRadius, handlePaint);
         canvas.drawRoundRect(left, top, right, bottom,

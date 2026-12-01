@@ -2,7 +2,7 @@
  * g4f extension — minimal client for the local gpt4free FastAPI server.
  *
  * Endpoints used (see g4f/api/__init__.py):
- *   GET  /v1/models                -> { object: "list", data: [{id, image, vision, provider, ...}] }
+ *   GET  /v1/models                -> { object: "list", data: [{id, tags: ["image", "vision", ...], ...}] }
  *   GET  /v1/providers             -> [{id, url, label, ...}]
  *   POST /v1/chat/completions      -> OpenAI-compatible (stream: SSE `data:` lines)
  *   POST /v1/images/generations    -> { data: [{url | b64_json}], ... }
@@ -55,8 +55,7 @@ export async function listModels(settings) {
   return (data?.data || []).map((m) => ({
     id: m.id,
     label: m.label || m.id,
-    image: !!m.image,
-    vision: !!m.vision,
+    tags: Array.isArray(m.tags) ? m.tags : [],
     provider: !!m.provider,
     owned_by: m.owned_by || "",
   }));

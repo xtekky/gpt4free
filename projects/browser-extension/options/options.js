@@ -170,12 +170,13 @@ async function loadModelOptions() {
     provSel.innerHTML = '<option value="">Auto</option>';
 
     for (const m of res.data) {
+      const tags = Array.isArray(m.tags) ? m.tags : [];
       const opt = document.createElement("option");
       opt.value = m.id;          // full id sent to the server
-      opt.textContent = (m.label || m.id) + (m.image ? " 🖼" : "") + (m.vision ? " 👁" : "");
+      opt.textContent = (m.label || m.id) + (tags.includes("image") ? " 🖼" : "") + (tags.includes("vision") ? " 👁" : "");
       if (m.provider) continue;
       modelSel.appendChild(opt.cloneNode(true));
-      if (m.image) imgSel.appendChild(opt);
+      if (tags.includes("image")) imgSel.appendChild(opt);
     }
 
     try {

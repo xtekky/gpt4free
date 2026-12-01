@@ -171,6 +171,7 @@ class ModelResponseModel(BaseModel):
     object: str = "model"
     created: int
     owned_by: Optional[str]
+    tags: list[str] = Field(default_factory=list)
 
 
 class UploadResponseModel(BaseModel):

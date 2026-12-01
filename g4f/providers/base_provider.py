@@ -449,6 +449,54 @@ class ProviderModelMixin:
         return model
 
 
+MODEL_CAPABILITY_TAGS = ("image", "vision", "audio", "video")
+
+
+def get_model_tags(
+    provider,
+    model_id: str,
+    model: dict = None,
+    extra_tags: list[str] = None,
+) -> list[str]:
+    """
+    Return the capability tags for a model in a provider's model list.
+
+    Capabilities are exposed as tags (image, vision, audio, video) instead
+    of separate boolean fields. Tags from upstream model data, the provider's
+    capability lists and ``models_tags`` are merged without duplicates.
+    """
+    tags: list[str] = []
+
+    def add(tag):
+        if tag and tag not in tags:
+            tags.append(tag)
+
+    for tag in extra_tags or []:
+        add(tag)
+
+    if isinstance(model, dict):
+        upstream_tags = model.get("tags") or []
+        if isinstance(upstream_tags, str):
+            upstream_tags = [upstream_tags]
+        for tag in upstream_tags:
+            add(tag)
+        for tag in MODEL_CAPABILITY_TAGS:
+            if model.get(tag) is True:
+                add(tag)
+            elif model.get("type") == tag:
+                add(tag)
+
+    for tag in MODEL_CAPABILITY_TAGS:
+        capability_models = getattr(provider, f"{tag}_models", None)
+        if capability_models and model_id in capability_models:
+            add(tag)
+
+    for tag in (getattr(provider, "models_tags", None) or {}).get(model_id, []):
+        add(tag)
+
+    return tags
+
+
 class RaiseErrorMixin:
     @staticmethod
     def raise_error(data: dict, status: int = None):

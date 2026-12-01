@@ -52,6 +52,7 @@ class WhatsAppBridge extends EventEmitter {
     this.loadingPercent = null;
     this.authenticatedAt = 0;
     this._lightpandaProcess = null;
+    this._injectionPromise = null;
   }
 
   get isReady() {
@@ -501,6 +502,53 @@ class WhatsAppBridge extends EventEmitter {
   }
 
   /**
+   * whatsapp-web.js keeps its page-side API in window.WWebJS. A WhatsApp Web
+   * reload can clear that global while the Node client still reports ready;
+   * every subsequent send then fails with
+   * "Cannot read properties of undefined (reading 'getChat')". Wait for the
+   * library to re-inject, and re-run injection ourselves if it does not.
+   */
+  async _ensureWWebJS(chatId) {
+    if (!this.client?.pupPage || this.shuttingDown) return;
+    if (this._injectionPromise) return this._injectionPromise;
+
+    this._injectionPromise = (async () => {
+      const page = this.client.pupPage;
+      let injected = false;
+      try {
+        injected = await page.evaluate(() => typeof window.WWebJS !== 'undefined');
+      } catch (err) {
+        this.logger.debug(`[inject] cannot check WhatsApp Web API: ${err.message}`);
+      }
+      if (injected) return;
+
+      this.logger.warn(`[inject] WhatsApp Web API missing before send to ${chatId}; waiting for re-injection`);
+      try {
+        await page.waitForFunction('typeof window.WWebJS !== "undefined"', { timeout: 15_000 });
+        this.logger.info('[inject] WhatsApp Web API restored');
+        return;
+      } catch {
+        // The library's navigation handler may not run, or may miss the reload.
+      }
+
+      this.logger.warn('[inject] re-running whatsapp-web.js injection');
+      try {
+        await this.client.inject();
+        await page.waitForFunction('typeof window.WWebJS !== "undefined"', { timeout: 30_000 });
+      } catch (err) {
+        throw new Error(`WhatsApp Web API injection lost and could not be restored: ${err.message}`);
+      }
+      this.logger.info('[inject] WhatsApp Web API restored after re-inject');
+    })();
+
+    try {
+      return await this._injectionPromise;
+    } finally {
+      this._injectionPromise = null;
+    }
+  }
+
+  /**
    * Format, chunk and send text. Called from inside a chat's send queue, so
    * neither send() nor sendMedia() can deadlock by calling each other.
    */
@@ -509,6 +557,7 @@ class WhatsAppBridge extends EventEmitter {
       ? this.logger.info.bind(this.logger)
       : this.logger.debug.bind(this.logger);
     if (!this.client) throw new Error('WhatsApp client is not initialized');
+    await this._ensureWWebJS(chatId);
     const body = this.config.markdown ? toWhatsAppMarkdown(text) : stripAnsi(text);
     const chunks = chunkText(body, this.config.maxChars);
     if (!chunks.length) return [];
@@ -569,6 +618,7 @@ class WhatsAppBridge extends EventEmitter {
   }
 
   async _getChat(chatId) {
+    await this._ensureWWebJS(chatId);
     if (this._chats.has(chatId)) return this._chats.get(chatId);
     const chat = await this.client.getChatById(chatId);
     this._chats.set(chatId, chat);
@@ -584,6 +634,7 @@ class WhatsAppBridge extends EventEmitter {
         ? this.logger.info.bind(this.logger)
         : this.logger.debug.bind(this.logger);
       if (!this.client) throw new Error('WhatsApp client is not initialized');
+      await this._ensureWWebJS(chatId);
       if (this.config.stt?.enabled && this.config.stt.outgoing && isAudioFile(filePath, options.mimetype)) {
         trace(`[stt] -> ${chatId} transcribing outgoing audio ${filePath}`);
         return this._sendAudioTranscript(chatId, filePath, options);

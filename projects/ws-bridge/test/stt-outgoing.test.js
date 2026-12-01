@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { isAudioEvent } = require('../src/index');
+const { acceptsSelfMessage, isAudioEvent } = require('../src/index');
 const { WhatsAppBridge } = require('../src/whatsapp');
 
 function harness(overrides = {}) {
@@ -101,4 +101,15 @@ test('isAudioEvent recognizes voice notes and audio files', () => {
   assert.equal(isAudioEvent({ hasMedia: true, type: 'chat', mimetype: 'audio/ogg; codecs=opus' }), true);
   assert.equal(isAudioEvent({ hasMedia: true, type: 'chat', mimetype: 'video/mp4' }), false);
   assert.equal(isAudioEvent({ hasMedia: false, type: 'ptt', mimetype: 'audio/ogg' }), false);
+});
+
+test('phone-sent audio is accepted outside control chats, but text is not', () => {
+  const controlChats = new Set(['control@c.us']);
+  const outgoing = { fromMe: true, chatId: 'friend@c.us', hasMedia: true, type: 'ptt' };
+  assert.equal(acceptsSelfMessage(outgoing, controlChats, false), true);
+  assert.equal(acceptsSelfMessage({ ...outgoing, type: 'audio' }, controlChats, false), true);
+  assert.equal(acceptsSelfMessage({ ...outgoing, type: 'chat', mimetype: 'audio/ogg' }, controlChats, false), true);
+  assert.equal(acceptsSelfMessage({ ...outgoing, hasMedia: false, type: 'chat' }, controlChats, false), false);
+  assert.equal(acceptsSelfMessage({ ...outgoing, hasMedia: false, type: 'chat' }, controlChats, true), true);
+  assert.equal(acceptsSelfMessage({ ...outgoing, hasMedia: false, type: 'chat', chatId: 'control@c.us' }, controlChats, false), true);
 });

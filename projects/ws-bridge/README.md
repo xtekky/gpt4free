@@ -419,6 +419,10 @@ Every incoming voice note (`ptt`) and audio file, including audio you send
 yourself, is downloaded, converted to 16 kHz mono with ffmpeg and transcribed
 locally with Whisper. The reply contains **only the transcript**: the audio is
 not forwarded and the transcript is not executed as a command or prompt.
+Audio you send from your phone is transcribed even outside control chats when
+WhatsApp Web delivers the message event; text and commands sent in those chats
+remain ignored. The transcript is posted to the same chat unless a reply chat
+is explicitly configured.
 
 ```text
 Hallo, bitte fasse den Vertrag zusammen.

@@ -29,6 +29,10 @@ function isAudioEvent(event) {
   return isAudioMimetype(event.mimetype);
 }
 
+function acceptsSelfMessage(event, controlChats, selfNote) {
+  return controlChats.has(event.chatId) || selfNote || isAudioEvent(event);
+}
+
 function printCliHelp() {
   process.stdout.write(`ws-bridge ${pkg.version}
 
@@ -513,7 +517,9 @@ async function runBridge() {
     }
 
     if (fromMe) {
-      if (!controlChats.has(chatId) && !selfNote) {
+      // Audio sent from the phone should be transcribed even in chats that
+      // are not control chats; text and commands remain restricted.
+      if (!acceptsSelfMessage(event, controlChats, selfNote)) {
         if (command) {
           logger.warn(
             `ignored self command "${command.name}" in unknown chat ${chatId} ` +
@@ -860,4 +866,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { isAudioEvent, main, runBridge, runCheck };
+module.exports = { acceptsSelfMessage, isAudioEvent, main, runBridge, runCheck };

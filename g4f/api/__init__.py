@@ -102,6 +102,7 @@ from g4f.cookies import read_cookie_files, get_cookies_dir
 from g4f.providers.types import ProviderType
 from g4f.providers.response import AudioResponse
 from g4f.providers.any_provider import AnyProvider, clean_name
+from g4f.providers.base_provider import MODEL_CAPABILITY_TAGS, get_model_tags
 from g4f.providers.any_model_map import (
     model_map,
     vision_models,
@@ -139,6 +140,7 @@ except ImportError:
     has_crypto = False
 
 logger = logging.getLogger(__name__)
+from .. import debug
 
 V1_LANDING_PAGE = """<!doctype html>
 <html lang="en">
@@ -389,10 +391,10 @@ def _save_har_entry(
         with open(path, "w", encoding="utf-8") as f:
             json.dump(har, f, ensure_ascii=False, indent=2)
         entry["_har_path"] = path
-        logger.debug("Saved HAR request log: %s", path)
+        debug.log("Saved HAR request log:", path)
         return path
     except Exception as e:
-        logger.warning("Failed to save HAR request log: %s", e)
+        debug.log("Failed to save HAR request log:", e)
         return None
 
 def _save_request_har(request: Request, entry: dict) -> Optional[str]:
@@ -933,6 +935,21 @@ def update_headers(
     return request
 
 
+def get_registered_model_tags(model_id: str) -> list[str]:
+    """Derive capability tags from the static model registry by model class."""
+    model_info = g4f.models.ModelUtils.convert.get(model_id)
+    return [
+        tag
+        for tag, model_type in (
+            ("image", g4f.models.ImageModel),
+            ("vision", g4f.models.VisionModel),
+            ("audio", g4f.models.AudioModel),
+            ("video", g4f.models.VideoModel),
+        )
+        if isinstance(model_info, model_type)
+    ]
+
+
 class Api:
     def __init__(self, app: FastAPI) -> None:
         self.app = app
@@ -1093,8 +1110,11 @@ class Api:
                         "object": "model",
                         "created": 0,
                         "owned_by": "",
-                        "image": isinstance(model, g4f.models.ImageModel),
-                        "vision": isinstance(model, g4f.models.VisionModel),
+                        "tags": get_model_tags(
+                            AnyProvider,
+                            model,
+                            extra_tags=get_registered_model_tags(model),
+                        ),
                     }
                     for model in models_list
                 ],
@@ -1123,33 +1143,32 @@ class Api:
 
             provider_api_key = credentials.credentials if credentials and len(credentials.credentials) > 7 else None
             models = await ProviderRouter.get_provider_models(provider, provider_api_key, refresh=True)
+
+            def format_model(model) -> dict:
+                model_id = model.get("id") if isinstance(model, dict) else model
+                tags = get_model_tags(provider, model_id, model)
+                model_data = {
+                    key: value
+                    for key, value in (model.items() if isinstance(model, dict) else [])
+                    if key not in MODEL_CAPABILITY_TAGS
+                }
+                return {
+                    "id": model_id,
+                    "object": "model",
+                    "created": 0,
+                    "owned_by": provider.__name__,
+                    "type": "image" if "image" in tags else "chat",
+                    "count": (getattr(provider, "models_count", None) or {}).get(
+                        model_id, 0
+                    ),
+                    **model_data,
+                    "tags": tags,
+                }
+
             return {
                 "object": "list",
                 "data": [
-                    {
-                        "id": model.get("id") if isinstance(model, dict) else model,
-                        "object": "model",
-                        "created": 0,
-                        "owned_by": getattr(provider, "label", provider.__name__),
-                        "image": (model.get("id") if isinstance(model, dict) else model)
-                        in getattr(provider, "image_models", []),
-                        "vision": (
-                            model.get("id") if isinstance(model, dict) else model
-                        )
-                        in getattr(provider, "vision_models", []),
-                        "audio": (model.get("id") if isinstance(model, dict) else model)
-                        in getattr(provider, "audio_models", []),
-                        "video": (model.get("id") if isinstance(model, dict) else model)
-                        in getattr(provider, "video_models", []),
-                        "type": "image"
-                        if (model.get("id") if isinstance(model, dict) else model)
-                        in getattr(provider, "image_models", [])
-                        else "chat",
-                        "count": getattr(provider, "models_count", {}).get(
-                            model.get("id") if isinstance(model, dict) else model, 0
-                        ),
-                        **(model if isinstance(model, dict) else {}),
-                    }
+                    format_model(model)
                     for model in (
                         models.values() if isinstance(models, dict) else models
                     )
@@ -1247,6 +1266,11 @@ class Api:
                         "object": "model",
                         "created": 0,
                         "owned_by": model_info.base_provider,
+                        "tags": get_model_tags(
+                            AnyProvider,
+                            model_name,
+                            extra_tags=get_registered_model_tags(model_name),
+                        ),
                     }
                 )
             return ErrorResponse.from_message(
