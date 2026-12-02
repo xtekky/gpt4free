@@ -944,6 +944,57 @@ class AndroidContainerCatalogTests(unittest.TestCase):
                 self.assertIn(needle, website)
         self.assertIn("g4f-mobile-mcp-auto", bootstrap)
 
+    def test_classic_bootstrap_downloads_pa_providers_in_background(self):
+        # Classic mode calls g4f.gui directly, so it does not pass through the
+        # CLI startup hook. Its bootstrap must trigger the same PA download
+        # without blocking the first paint on a slow or offline network.
+        import importlib.util
+        import sys
+        import threading
+        import time
+        import types
+        from unittest.mock import patch
+
+        path = (ANDROID_PROJECT / "app" / "src" / "main" / "python"
+                / "bootstrap.py")
+        spec = importlib.util.spec_from_file_location(
+            "g4f_android_bootstrap", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        called = threading.Event()
+
+        def auto_download_pa_providers():
+            called.set()
+            return []
+
+        fake = types.ModuleType("g4f.mcp.pa_downloader")
+        fake.auto_download_pa_providers = auto_download_pa_providers
+        fake_g4f = types.ModuleType("g4f")
+        fake_g4f.__path__ = []
+        fake_mcp = types.ModuleType("g4f.mcp")
+        fake_mcp.__path__ = []
+        fake_g4f.mcp = fake_mcp
+        fake_mcp.pa_downloader = fake
+
+        started = time.monotonic()
+        with patch.dict(sys.modules, {
+            "g4f": fake_g4f,
+            "g4f.mcp": fake_mcp,
+            "g4f.mcp.pa_downloader": fake,
+        }):
+            module._start_pa_download()
+            self.assertTrue(called.wait(2), "PA download should start")
+        # Starting the thread must not wait for the network request.
+        self.assertLess(time.monotonic() - started, 1.5)
+
+        source = path.read_text(encoding="utf-8")
+        self.assertIn(
+            "from g4f.mcp.pa_downloader import auto_download_pa_providers",
+            source,
+        )
+        self.assertIn("daemon=True", source)
+
 
 if __name__ == "__main__":
     unittest.main()

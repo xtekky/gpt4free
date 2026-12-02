@@ -132,7 +132,10 @@ create its `/var/lib/dpkg/status-old` backup.
 5. Once the filesystem is ready, **API** is started automatically with
    `g4f-go api --debug`, which mounts the bundled GUI from the installed g4f
    package. With `G4F_VNC_PORT` exported by the launcher, the same server serves
-   the noVNC client at `/desktop/`.
+   the noVNC client at `/desktop/`. Both app modes refresh the PA provider
+   workspace from `gpt4free/pa-providers` on startup (set
+   `G4F_DISABLE_PA_AUTO_DOWNLOAD=1` to opt out). Classic mode runs that download
+   on a daemon thread so an offline phone still paints the chat UI immediately.
 6. Home, Chat, API, Desktop and Store are pinned before the shell tabs. **Home** opens
    the locally served site home page at `http://127.0.0.1:1337/`; **Chat**
    starts the API session if needed and opens its bundled GUI at

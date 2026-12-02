@@ -9,10 +9,34 @@ from __future__ import annotations
 
 import os
 import sys
+import threading
 
 
 def _log(*args):
     print("[g4f-bootstrap]", *args, flush=True)
+
+
+def _start_pa_download() -> None:
+    """Fetch PA providers in the background.
+
+    The download is best effort and must never delay the first paint or break
+    startup when the phone is offline. The registry rescans the workspace, so
+    providers that arrive a moment later are picked up automatically.
+    """
+    def download() -> None:
+        try:
+            from g4f.mcp.pa_downloader import auto_download_pa_providers
+
+            _log("auto-downloading PA providers ...")
+            written = auto_download_pa_providers()
+            _log("PA provider auto-download finished:", len(written), "file(s)")
+        except Exception as e:
+            # auto_download_pa_providers is already best effort; stay defensive.
+            _log("PA provider auto-download skipped:", e)
+
+    threading.Thread(
+        target=download, name="g4f-pa-download", daemon=True
+    ).start()
 
 
 def main(app_root: str, port: int, version: str | None = None) -> None:
@@ -44,6 +68,8 @@ def main(app_root: str, port: int, version: str | None = None) -> None:
 
     _log("importing g4f.gui ...")
     import g4f.gui  # noqa: E402
+
+    _start_pa_download()
 
     _log("creating GUI app ...")
     app = g4f.gui.get_gui_app()
