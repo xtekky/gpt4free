@@ -231,6 +231,12 @@ def run_api_args(args):
         stream_timeout=args.stream_timeout,
     )
 
+    # uvicorn's reloader and multiple workers start fresh interpreter
+    # processes. CLI-only values such as --g4f-api-key must be exported so
+    # those child processes enable authentication too.
+    if args.g4f_api_key:
+        os.environ["G4F_API_KEY"] = args.g4f_api_key
+
     if args.ignored_providers:
         from ..Provider import ProviderLoader
         ProviderLoader.ignored = args.ignored_providers

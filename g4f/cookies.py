@@ -449,11 +449,10 @@ def read_cookie_files(
     Load cookies from .har and .json files in a directory.
     """
     dir_path = dir_path or CookiesConfig.cookies_dir
-    if not os.access(dir_path, os.R_OK):
-        debug.log(f"Read cookies: {dir_path} dir is not readable")
-        return
 
-    # Optionally load environment variables
+    # Environment variables (notably G4F_API_KEY) must also be applied when
+    # the cookie directory is unreadable, for example an unreadable Docker
+    # bind mount. Do not return before loading them.
     try:
         from dotenv import load_dotenv
 
@@ -465,6 +464,10 @@ def read_cookie_files(
 
     AppConfig.load_from_env()
     BrowserConfig.load_from_env()
+
+    if not os.access(dir_path, os.R_OK):
+        debug.log(f"Read cookies: {dir_path} dir is not readable")
+        return
 
     har_files, json_files = [], []
     for root, _, files in os.walk(dir_path):
