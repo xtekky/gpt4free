@@ -247,6 +247,120 @@ class TestKeenable(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data["content"], "# Hi")
 
 
+class TestSpecStream(unittest.IsolatedAsyncioTestCase):
+    def test_specstream_requires_key_in_catalog(self):
+        with patch.dict(os.environ, {"SPECSTREAM_API_KEY": ""}, clear=False):
+            apis = {api["id"]: api for api in list_apis(capability="search")}
+        self.assertIn("specstream", apis)
+        self.assertFalse(apis["specstream"]["available"])
+        self.assertTrue(apis["specstream"]["requires_key"])
+        self.assertIn("fetch", apis["specstream"]["capabilities"])
+
+        with patch.dict(os.environ, {"SPECSTREAM_API_KEY": "ss-test-key"}, clear=False):
+            apis = {api["id"]: api for api in list_apis(capability="search")}
+        self.assertTrue(apis["specstream"]["available"])
+        self.assertTrue(apis["specstream"]["credential_set"])
+        self.assertNotIn("ss-test-key", json.dumps(apis["specstream"]))
+
+    async def test_search_request_and_data_envelope(self):
+        from g4f.browsing.browse import _search_specstream
+
+        session = _FakeSession({"data": {"query": "q", "sources": [
+            {"url": "https://a.example", "title": "A", "snippet": "snip", "published": "2026-11-30"},
+            {"title": "no url", "snippet": "skipped"},
+            {"url": "https://b.example", "title": "B", "snippet": "", "highlights": ["one", "two"], "published": None},
+        ]}})
+        with patch.dict(os.environ, {"SPECSTREAM_API_KEY": "ss-test-key"}, clear=False):
+            rows = await _search_specstream(session, "q", 5)
+        method, url, kwargs = session.calls[0]
+        self.assertEqual((method, url), ("GET", "https://api.specstream.ai/v1/web-search"))
+        self.assertEqual(kwargs["headers"]["Authorization"], "Bearer ss-test-key")
+        self.assertEqual(kwargs["params"], {"q": "q", "num": 5, "speed": "fast"})
+        self.assertEqual([row["url"] for row in rows], ["https://a.example", "https://b.example"])
+        self.assertEqual(rows[0]["api"], "specstream")
+        self.assertEqual(rows[0]["snippet"], "snip")
+        self.assertEqual(rows[0]["published"], "2026-11-30")
+        self.assertEqual(rows[1]["snippet"], "one two")
+        self.assertEqual(rows[1]["published"], "")
+
+    async def test_search_error_message_is_surfaced(self):
+        from g4f.browsing.browse import _search_specstream
+
+        session = _FakeSession({"error": {"code": "unauthorized", "message": "Invalid API key."}}, status=401)
+        with patch.dict(os.environ, {"SPECSTREAM_API_KEY": "ss-test-key"}, clear=False):
+            with self.assertRaises(ValueError) as ctx:
+                await _search_specstream(session, "q", 3)
+        self.assertIn("401", str(ctx.exception))
+        self.assertIn("Invalid API key.", str(ctx.exception))
+
+    async def test_missing_key_raises_without_request(self):
+        from g4f.browsing.browse import _fetch_specstream, _search_specstream
+
+        session = _FakeSession({"data": {}})
+        with patch.dict(os.environ, {"SPECSTREAM_API_KEY": ""}, clear=False):
+            with self.assertRaises(ValueError) as ctx:
+                await _search_specstream(session, "q", 3)
+            self.assertEqual(str(ctx.exception), "SPECSTREAM_API_KEY is not configured")
+            with self.assertRaises(ValueError):
+                await _fetch_specstream(session, ["https://example.com"])
+        self.assertEqual(session.calls, [])
+
+    async def test_extract_request_keeps_only_ok_results(self):
+        from g4f.browsing.browse import _fetch_specstream
+
+        session = _FakeSession({"data": {"results": [
+            {"url": "https://example.com", "status": "ok", "title": "Example", "text": "# Hi", "final_url": "https://example.com/"},
+            {"url": "https://bad.example", "status": "failed", "reason": "timeout", "text": ""},
+        ]}})
+        with patch.dict(os.environ, {"SPECSTREAM_API_KEY": "ss-test-key"}, clear=False):
+            pages = await _fetch_specstream(session, ["https://example.com", "https://bad.example"])
+        method, url, kwargs = session.calls[0]
+        self.assertEqual((method, url), ("POST", "https://api.specstream.ai/v1/extract"))
+        self.assertEqual(kwargs["headers"]["Authorization"], "Bearer ss-test-key")
+        self.assertEqual(kwargs["json"], {"urls": ["https://example.com", "https://bad.example"], "format": "markdown"})
+        self.assertEqual([page["url"] for page in pages], ["https://example.com"])
+
+        session = _FakeSession({"data": {"results": [
+            {"url": "https://bad.example", "status": "blocked", "reason": "robots", "text": ""},
+        ]}})
+        with patch.dict(os.environ, {"SPECSTREAM_API_KEY": "ss-test-key"}, clear=False):
+            with self.assertRaises(ValueError) as ctx:
+                await _fetch_specstream(session, ["https://bad.example"])
+        self.assertIn("robots", str(ctx.exception))
+
+    def test_not_in_default_search_set(self):
+        from g4f.browsing import resolve_apis
+
+        with patch.dict(os.environ, {"SPECSTREAM_API_KEY": "ss-test-key", "G4F_SEARCH_APIS": ""}, clear=False):
+            ids = [spec["id"] for spec in resolve_apis(None)]
+            self.assertNotIn("specstream", ids)
+            self.assertEqual([spec["id"] for spec in resolve_apis(["specstream"])], ["specstream"])
+
+    async def test_execute_api_fetch_maps_extract_result(self):
+        import importlib
+        browse_mod = importlib.import_module("g4f.browsing.browse")
+
+        fetch = AsyncMock(return_value=[
+            {"url": "https://example.com", "status": "ok", "title": "Example", "text": "# Hi", "final_url": "https://example.com/"},
+        ])
+        with patch.dict(os.environ, {"SPECSTREAM_API_KEY": "ss-test-key"}, clear=False), \
+                patch.object(browse_mod, "_fetch_specstream", fetch):
+            data = await browse_mod.execute_api("specstream", {"url": "https://example.com"})
+        self.assertEqual(fetch.await_args.args[1], ["https://example.com"])
+        self.assertEqual(data, {
+            "api": "specstream",
+            "url": "https://example.com/",
+            "title": "Example",
+            "content": "# Hi",
+        })
+
+        fetch = AsyncMock(return_value=[])
+        with patch.dict(os.environ, {"SPECSTREAM_API_KEY": "ss-test-key"}, clear=False), \
+                patch.object(browse_mod, "_fetch_specstream", fetch):
+            with self.assertRaises(ValueError):
+                await browse_mod.execute_api("specstream", {"url": "https://example.com"})
+
+
 class TestTriggers(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
