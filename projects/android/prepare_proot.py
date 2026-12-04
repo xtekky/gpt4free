@@ -21,6 +21,7 @@ import json
 import os
 import sys
 import tarfile
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -55,6 +56,23 @@ def download(url: str, destination: Path, expected_sha256: str) -> bytes:
         raise ValueError(f"checksum mismatch for {url}: expected {expected_sha256}, got {actual}")
     destination.write_bytes(data)
     return data
+
+
+TERMUX_REPO = "https://packages.termux.dev/apt/termux-main"
+TERMUX_ARCH = {"arm64-v8a": "aarch64", "x86_64": "x86_64"}
+
+
+def latest_termux_package(name: str, abi: str) -> tuple[str, str]:
+    """Return (url, sha256) of the current Termux package; the pool keeps only the newest build."""
+    index_url = f"{TERMUX_REPO}/dists/stable/main/binary-{TERMUX_ARCH[abi]}/Packages"
+    request = urllib.request.Request(index_url, headers={"User-Agent": "g4f-android-build/2.0"})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        text = response.read().decode("utf-8", "replace")
+    for entry in text.split("\n\n"):
+        fields = dict(line.split(": ", 1) for line in entry.splitlines() if ": " in line)
+        if fields.get("Package") == name and "Filename" in fields and "SHA256" in fields:
+            return f"{TERMUX_REPO}/{fields['Filename']}", fields["SHA256"]
+    raise ValueError(f"{name} not found in {index_url}")
 
 
 def ar_members(data: bytes):
@@ -102,8 +120,16 @@ def write_executable(destination: Path, data: bytes) -> None:
 
 
 def prepare(abi: str, asset: dict, jni_libs: Path, cache: Path) -> None:
-    filename = asset["url"].rsplit("/", 1)[-1]
-    package = download(asset["url"], cache / abi / filename, asset["sha256"])
+    url, expected = asset["url"], asset["sha256"]
+    try:
+        package = download(url, cache / abi / url.rsplit("/", 1)[-1], expected)
+    except urllib.error.HTTPError as error:
+        if error.code != 404:
+            raise
+        url, expected = latest_termux_package("proot", abi)
+        print(f"pinned PRoot package is gone, using {url}")
+        package = download(url, cache / abi / url.rsplit("/", 1)[-1], expected)
+    filename = url.rsplit("/", 1)[-1]
     with tarfile.open(fileobj=io.BytesIO(data_tar(package)), mode="r:*") as archive:
         members = {normalize_member(member.name): member for member in archive.getmembers()
                    if member.isfile()}
