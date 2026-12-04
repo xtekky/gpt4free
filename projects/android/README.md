@@ -315,7 +315,7 @@ downloads and verifies these exact artifacts:
 | Component | Source | License |
 | --- | --- | --- |
 | Debian 12 rootfs | debuerreotype/docker-debian-artifacts (pinned commit) | Debian free software licenses |
-| PRoot 5.1.107.102 | Termux package repository | GPL-2.0-or-later |
+| PRoot 5.1.107.104 | Termux package repository | GPL-2.0-or-later |
 | libtalloc 2.5.0 | Termux package repository | GPL-3.0-or-later |
 | libandroid-shmem 0.7 | Termux package repository | BSD-3-Clause |
 | curl 8.23.0 (static musl) | stunnel/static-curl release | curl (MIT-like) |
