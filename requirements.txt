@@ -25,3 +25,4 @@ pystray
 aiohttp_socks
 markitdown[all]
 lxml==6.2.0
+pythonmonkey
