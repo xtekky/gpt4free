@@ -185,12 +185,16 @@ def _image_block(data: bytes, name: str = None) -> dict:
             + (mime or "unknown")
             + " (use PNG, JPEG, WebP or GIF)"
         )
+    if len(data) == 0:
+        raise RuntimeError("DuckDuckGo: image file is empty")
     if len(data) > 10 * 1024 * 1024:
         raise RuntimeError("DuckDuckGo: image exceeds the 10 MB upstream limit")
+    try:
+        from PIL import Image
+    except ImportError:
+        Image = None
     if mime in ("image/jpeg", "image/gif"):
-        try:
-            from PIL import Image
-        except ImportError:
+        if Image is None:
             raise RuntimeError(
                 "DuckDuckGo: sending JPEG or GIF images requires pillow "
                 "(pip install pillow); PNG and WebP work without it"
@@ -200,6 +204,14 @@ def _image_block(data: bytes, name: str = None) -> dict:
             image.save(buffer, "PNG")
         data = buffer.getvalue()
         mime = "image/png"
+    elif Image is not None:
+        try:
+            with Image.open(io.BytesIO(data)) as image:
+                image.verify()
+        except Exception:
+            raise RuntimeError(
+                "DuckDuckGo: image file is corrupt or not a valid image"
+            )
     return {
         "type": "image",
         "mimeType": mime,
