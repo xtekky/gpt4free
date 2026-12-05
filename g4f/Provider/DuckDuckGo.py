@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import io
 import json
+import mimetypes
 import re
 import threading
 import time
@@ -10,9 +12,11 @@ import uuid
 from curl_cffi import requests as sync_requests
 from curl_cffi.requests import AsyncSession
 
-from ..typing import AsyncResult, Messages
+from ..typing import AsyncResult, MediaListType, Messages
 from .base_provider import AsyncGeneratorProvider, ProviderModelMixin
-from ..providers.response import FinishReason
+from ..providers.response import FinishReason, ImageResponse, Sources
+from ..tools.media import merge_media
+from ..image import to_bytes
 
 BASE = "https://duck.ai"
 STATUS_URL = BASE + "/duckchat/v1/status"
@@ -152,6 +156,139 @@ def _convert_messages(messages: Messages) -> list:
     return converted
 
 
+_IMAGE_TYPES = ("image/png", "image/jpeg", "image/webp", "image/gif")
+
+
+def _sniff_mime(data: bytes, name: str = None) -> str:
+    if name:
+        guessed, _ = mimetypes.guess_type(name)
+        if guessed:
+            return guessed
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data[:5] == b"%PDF-":
+        return "application/pdf"
+    return ""
+
+
+def _image_block(data: bytes, name: str = None) -> dict:
+    mime = _sniff_mime(data, name)
+    if mime not in _IMAGE_TYPES:
+        raise RuntimeError(
+            "DuckDuckGo: unsupported image type "
+            + (mime or "unknown")
+            + " (use PNG, JPEG, WebP or GIF)"
+        )
+    if len(data) > 10 * 1024 * 1024:
+        raise RuntimeError("DuckDuckGo: image exceeds the 10 MB upstream limit")
+    if mime in ("image/jpeg", "image/gif"):
+        try:
+            from PIL import Image
+        except ImportError:
+            raise RuntimeError(
+                "DuckDuckGo: sending JPEG or GIF images requires pillow "
+                "(pip install pillow); PNG and WebP work without it"
+            )
+        buffer = io.BytesIO()
+        with Image.open(io.BytesIO(data)) as image:
+            image.save(buffer, "PNG")
+        data = buffer.getvalue()
+        mime = "image/png"
+    return {
+        "type": "image",
+        "mimeType": mime,
+        "image": "data:" + mime + ";base64," + base64.b64encode(data).decode(),
+    }
+
+
+def _media_blocks(items) -> list:
+    blocks = []
+    images = 0
+    files = 0
+    for data, name in items:
+        raw = to_bytes(data)
+        mime = _sniff_mime(raw, name)
+        if mime == "application/pdf":
+            files += 1
+            if files > 3:
+                raise RuntimeError(
+                    "DuckDuckGo: at most 3 PDF files per conversation "
+                    "(upstream limit)"
+                )
+            if len(raw) > 5 * 1024 * 1024:
+                raise RuntimeError(
+                    "DuckDuckGo: PDF exceeds the 5 MB upstream limit"
+                )
+            blocks.append(
+                {
+                    "type": "file",
+                    "content": base64.b64encode(raw).decode(),
+                    "encoding": "base64",
+                    "mimeType": "application/pdf",
+                    "filename": name or "document.pdf",
+                }
+            )
+        elif mime.startswith("image/") or mime == "":
+            images += 1
+            if images > 3:
+                raise RuntimeError(
+                    "DuckDuckGo: at most 3 images per message (upstream limit)"
+                )
+            blocks.append(_image_block(raw, name))
+        else:
+            raise RuntimeError(
+                "DuckDuckGo: unsupported attachment type "
+                + mime
+                + " (images and PDF files only)"
+            )
+    return blocks
+
+
+class _CitationFilter:
+    """Strips the upstream's inline <citation> markers from streamed text."""
+
+    _marker = re.compile(r'<citation src="[\d,]+"></citation>')
+
+    def __init__(self):
+        self.pending = ""
+
+    def feed(self, delta: str) -> str:
+        self.pending += delta
+        hold = 0
+        index = self.pending.rfind("<citation")
+        if index >= 0 and "</citation>" not in self.pending[index:]:
+            hold = len(self.pending) - index
+        else:
+            for k in range(min(len(self.pending), len("<citation") - 1), 0, -1):
+                if "<citation".startswith(self.pending[-k:]):
+                    hold = k
+                    break
+        if hold:
+            emit, self.pending = self.pending[:-hold], self.pending[-hold:]
+        else:
+            emit, self.pending = self.pending, ""
+        return self._marker.sub("", emit)
+
+    def flush(self) -> str:
+        out = self._marker.sub("", self.pending)
+        index = out.rfind("<citation")
+        if index >= 0:
+            out = out[:index]
+        else:
+            for k in range(min(len(out), len("<citation") - 1), 1, -1):
+                if "<citation".startswith(out[-k:]):
+                    out = out[:-k]
+                    break
+        self.pending = ""
+        return out
+
+
 class _Client:
     def __init__(self, proxy: str = None):
         self.proxy = proxy
@@ -165,6 +302,7 @@ class _Client:
         self.sandbox = ""
         self.journey_ms = None
         self.solve_ms = 30
+        self.citations = []
 
     def _headers(self, extra: dict = None) -> dict:
         headers = {
@@ -294,8 +432,11 @@ class _Client:
             json.dumps(payload, separators=(",", ":")).encode()
         ).decode()
 
-    async def chat(self, model: str, messages: list, reasoning_effort: str = "none"):
+    async def chat(
+        self, model: str, messages: list, reasoning_effort: str = "none", alt: str = ""
+    ):
         self.journey_ms = None
+        self.citations = []
         await self._warmup()
         await self._refresh()
         body = {
@@ -335,6 +476,8 @@ class _Client:
             headers = _order_headers(headers)
 
             yielded = False
+            self.citations = []
+            citation_filter = _CitationFilter()
             try:
                 response = await self.session.post(
                     CHAT_URL,
@@ -386,6 +529,31 @@ class _Client:
                         continue
                     if not isinstance(obj, dict):
                         continue
+                    if (
+                        obj.get("role") == "tool-invocation"
+                        and obj.get("state") == "result"
+                    ):
+                        data = obj.get("data")
+                        if isinstance(data, dict):
+                            for item in data.get("citations") or []:
+                                if isinstance(item, dict) and item.get("url"):
+                                    self.citations.append(
+                                        {
+                                            "url": item["url"],
+                                            "title": item.get("title") or "",
+                                        }
+                                    )
+                    if (
+                        obj.get("role") == "ui-component"
+                        and obj.get("name") == "generate-image"
+                    ):
+                        data = obj.get("data")
+                        if isinstance(data, dict) and data.get("b64Image"):
+                            yielded = True
+                            yield ImageResponse(
+                                "data:image/jpeg;base64," + data["b64Image"],
+                                alt or "Generated image",
+                            )
                     message = obj.get("message") or obj.get("content") or ""
                     if isinstance(message, list):
                         message = "".join(
@@ -395,8 +563,14 @@ class _Client:
                             for block in message
                         )
                     if message:
-                        yielded = True
-                        yield str(message)
+                        message = citation_filter.feed(str(message))
+                        if message:
+                            yielded = True
+                            yield message
+                tail = citation_filter.flush()
+                if tail:
+                    yielded = True
+                    yield tail
             except Exception:
                 if not yielded and attempt == 0:
                     self.hash1 = None
@@ -433,6 +607,16 @@ class DuckDuckGo(AsyncGeneratorProvider, ProviderModelMixin):
         "tinfoil/gpt-oss-120b",
         "tinfoil/gemma4-31b",
     ]
+    vision_models = [
+        "gpt-6.1-terra",
+        "gpt-6-luna",
+        "gpt-5.4-mini",
+        "gpt-6.2-sol",
+        "claude-sonnet-5-5",
+        "claude-haiku-5-5",
+        "claude-opus-5-5",
+        "tinfoil/gemma4-31b",
+    ]
 
     _live_models: list = None
 
@@ -466,6 +650,7 @@ class DuckDuckGo(AsyncGeneratorProvider, ProviderModelMixin):
         cls,
         model: str,
         messages: Messages,
+        media: MediaListType = None,
         proxy: str = None,
         reasoning_effort: str = None,
         **kwargs,
@@ -476,12 +661,42 @@ class DuckDuckGo(AsyncGeneratorProvider, ProviderModelMixin):
             effort = "low"
         elif reasoning_effort == "none":
             effort = "none"
+        converted = _convert_messages(messages)
+        items = list(merge_media(media, messages))
+        if items:
+            blocks = _media_blocks(items)
+            if (
+                any(block["type"] == "image" for block in blocks)
+                and model not in cls.vision_models
+            ):
+                raise RuntimeError(
+                    f"DuckDuckGo: {model} does not accept image uploads"
+                )
+            for entry in reversed(converted):
+                if entry["role"] == "user":
+                    entry["content"] = entry["content"] + blocks
+                    break
+            else:
+                converted.append({"role": "user", "content": blocks})
+        alt = ""
+        for message in reversed(messages):
+            if message.get("role") == "user":
+                content = message.get("content", "")
+                if isinstance(content, str):
+                    alt = content
+                break
         client = _Client(proxy=proxy)
         try:
-            async for chunk in client.chat(
-                model, _convert_messages(messages), effort
-            ):
+            async for chunk in client.chat(model, converted, effort, alt):
                 yield chunk
+            if client.citations:
+                sources = []
+                seen = set()
+                for item in client.citations:
+                    if item["url"] not in seen:
+                        seen.add(item["url"])
+                        sources.append(item)
+                yield Sources(sources)
             yield FinishReason("stop")
         finally:
             await client.close()
