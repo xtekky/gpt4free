@@ -25,44 +25,28 @@ class Anthropic(OpenaiTemplate):
     supports_stream = True
     supports_system_message = True
     supports_message_history = True
-    default_model = "claude-sonnet-4-20250514"
+    default_model = "claude-sonnet-4-6"
 
-    # Updated Claude 4 models with current versions<!--citation:1--><!--citation:2--><!--citation:3--><!--citation:4--><!--citation:5-->
     models = [
-        # Claude 4 models
-        "claude-opus-4-1-20250805",
-        "claude-sonnet-4-20250514",
-        "claude-opus-4-20250522",
-        # Claude 3.7 model
-        "claude-3-7-sonnet-20250219",
-        # Claude 3.5 models
-        "claude-3-5-sonnet-20241022",
-        "claude-3-5-haiku-20241022",
-        # Legacy Claude 3 models (still supported)
-        "claude-3-opus-20240229",
-        "claude-3-sonnet-20240229",
-        "claude-3-haiku-20240307",
+        "claude-opus-4-6",
+        "claude-sonnet-4-6",
+        "claude-opus-4-5-20251101",
+        "claude-sonnet-4-5-20250929",
+        "claude-haiku-4-5-20251001",
         # Latest aliases
-        "claude-opus-4-1-latest",
-        "claude-sonnet-4-latest",
-        "claude-3-5-sonnet-latest",
-        "claude-3-5-haiku-latest",
-        "claude-3-opus-latest",
+        "claude-opus-4-5",
+        "claude-sonnet-4-5",
+        "claude-haiku-4-5",
     ]
 
     models_aliases = {
-        # Claude 4 aliases
-        "claude-4-opus": "claude-opus-4-1-20250805",
-        "claude-4.1-opus": "claude-opus-4-1-20250805",
-        "claude-4-sonnet": "claude-sonnet-4-20250514",
-        "claude-opus-4": "claude-opus-4-20250522",
-        # Claude 3.x aliases
-        "claude-3.7-sonnet": "claude-3-7-sonnet-20250219",
-        "claude-3.5-sonnet": "claude-3-5-sonnet-20241022",
-        "claude-3.5-haiku": "claude-3-5-haiku-20241022",
-        "claude-3-opus": "claude-3-opus-20240229",
-        "claude-3-sonnet": "claude-3-sonnet-20240229",
-        "claude-3-haiku": "claude-3-haiku-20240307",
+        "claude-4.6-opus": "claude-opus-4-6",
+        "claude-4.6-sonnet": "claude-sonnet-4-6",
+        "claude-4.5-opus": "claude-opus-4-5-20251101",
+        "claude-4.5-sonnet": "claude-sonnet-4-5-20250929",
+        "claude-4.5-haiku": "claude-haiku-4-5-20251001",
+        "claude-4-sonnet": "claude-sonnet-4-6",
+        "claude-4-opus": "claude-opus-4-6",
     }
 
     @classmethod
