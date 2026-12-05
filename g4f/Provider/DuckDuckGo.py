@@ -160,10 +160,6 @@ _IMAGE_TYPES = ("image/png", "image/jpeg", "image/webp", "image/gif")
 
 
 def _sniff_mime(data: bytes, name: str = None) -> str:
-    if name:
-        guessed, _ = mimetypes.guess_type(name)
-        if guessed:
-            return guessed
     if data[:8] == b"\x89PNG\r\n\x1a\n":
         return "image/png"
     if data[:3] == b"\xff\xd8\xff":
@@ -174,6 +170,10 @@ def _sniff_mime(data: bytes, name: str = None) -> str:
         return "image/webp"
     if data[:5] == b"%PDF-":
         return "application/pdf"
+    if name:
+        guessed, _ = mimetypes.guess_type(name)
+        if guessed:
+            return guessed
     return ""
 
 
