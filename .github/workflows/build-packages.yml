@@ -83,55 +83,67 @@ jobs:
           name: pypi-sdist
           path: dist/*.tar.gz
 
-  # Rust CLI (g4f-rs) - cross-compiled native binaries
+  # Rust CLI (g4f-rs) - cross-compiled native binaries on one runner
   build-g4f-rs:
-    name: Build g4f-rs (${{ matrix.target }})
-    runs-on: ${{ matrix.os }}
+    name: Build g4f-rs (cross-compile)
+    runs-on: ubuntu-latest
     needs: prepare
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, ext: "", archive: tar.gz }
-          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, ext: "", archive: tar.gz }
-          - { os: macos-13, target: x86_64-apple-darwin, ext: "", archive: tar.gz }
-          - { os: macos-latest, target: aarch64-apple-darwin, ext: "", archive: tar.gz }
-          - { os: windows-latest, target: x86_64-pc-windows-msvc, ext: ".exe", archive: zip }
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: x86_64-unknown-linux-gnu,aarch64-unknown-linux-gnu,x86_64-apple-darwin,aarch64-apple-darwin,x86_64-pc-windows-gnu
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
-      - name: Build g4f-rs
+      - name: Install cross-compilation tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu mingw-w64 zip
+          python3 -m pip install --upgrade pip
+          python3 -m pip install ziglang
+          cargo install cargo-zigbuild --locked
+      - name: Build g4f-rs (all targets)
         working-directory: rust
-        run: cargo build --release --target ${{ matrix.target }} -p g4f-cli
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo zigbuild --release --target x86_64-unknown-linux-gnu -p g4f-cli
+          cargo zigbuild --release --target aarch64-unknown-linux-gnu -p g4f-cli
+          cargo zigbuild --release --target x86_64-apple-darwin -p g4f-cli
+          cargo zigbuild --release --target aarch64-apple-darwin -p g4f-cli
+          cargo zigbuild --release --target x86_64-pc-windows-gnu -p g4f-cli
       - name: Package g4f-rs
         shell: bash
         env:
           G4F_VERSION: ${{ needs.prepare.outputs.version }}
-          TARGET: ${{ matrix.target }}
-          EXT: ${{ matrix.ext }}
-          ARCHIVE: ${{ matrix.archive }}
         run: |
           set -euo pipefail
           mkdir -p dist-g4f-rs
-          bin="rust/target/${TARGET}/release/g4f${EXT}"
-          outbin="g4f-rs${EXT}"
-          cp "$bin" "dist-g4f-rs/${outbin}"
-          if [ "$ARCHIVE" = "zip" ]; then
-            (cd dist-g4f-rs && 7z a "../dist-g4f-rs/g4f-rs-${G4F_VERSION}-${TARGET}.zip" "${outbin}")
-          else
-            tar -C dist-g4f-rs -czf "dist-g4f-rs/g4f-rs-${G4F_VERSION}-${TARGET}.tar.gz" "${outbin}"
-          fi
-          rm -f "dist-g4f-rs/${outbin}"
+          package() {
+            local target="$1" ext="$2" archive="$3"
+            local bin="rust/target/${target}/release/g4f${ext}"
+            local outbin="g4f-rs${ext}"
+            local stage="dist-g4f-rs/.stage-${target}"
+            mkdir -p "$stage"
+            cp "$bin" "$stage/${outbin}"
+            if [ "$archive" = "zip" ]; then
+              (cd "$stage" && zip -q "../g4f-rs-${G4F_VERSION}-${target}.zip" "${outbin}")
+            else
+              tar -C "$stage" -czf "dist-g4f-rs/g4f-rs-${G4F_VERSION}-${target}.tar.gz" "${outbin}"
+            fi
+            rm -rf "$stage"
+          }
+          package x86_64-unknown-linux-gnu "" tar.gz
+          package aarch64-unknown-linux-gnu "" tar.gz
+          package x86_64-apple-darwin "" tar.gz
+          package aarch64-apple-darwin "" tar.gz
+          package x86_64-pc-windows-gnu ".exe" zip
           ls -la dist-g4f-rs/
       - name: Upload g4f-rs artifact
         uses: actions/upload-artifact@v4
         with:
-          name: g4f-rs-${{ matrix.target }}
+          name: g4f-rs
           path: dist-g4f-rs/*
           if-no-files-found: error
 
@@ -163,11 +175,13 @@ jobs:
           workspaces: rust/apps/g4f-app/src-tauri
       - name: Install Tauri CLI
         run: cargo install tauri-cli --version "^2" --locked
-      - name: Generate Android project
+      - name: Generate Android project and icons
         working-directory: rust/apps/g4f-app/src-tauri
         run: |
-          cargo tauri icon icons/icon.png
           cargo tauri android init --ci
+          # Generate the launcher icons after `android init` so Tauri writes them
+          # into gen/android; the desktop bundle icons come from the same g4f.svg.
+          cargo tauri icon icons/g4f-icon.json
       - name: Build APK
         working-directory: rust/apps/g4f-app/src-tauri
         run: cargo tauri android build --apk --target aarch64 armv7 x86_64
@@ -616,9 +630,8 @@ jobs:
       - name: Download g4f-rs artifacts
         uses: actions/download-artifact@v4
         with:
+          name: g4f-rs
           path: ./release/g4f-rs
-          pattern: g4f-rs-*
-          merge-multiple: true
       - name: Download Android APK artifacts
         uses: actions/download-artifact@v4
         with:
@@ -665,7 +678,7 @@ jobs:
             - Linux ARM64: `g4f-rs-${{ needs.prepare.outputs.version }}-aarch64-unknown-linux-gnu.tar.gz`
             - macOS x64: `g4f-rs-${{ needs.prepare.outputs.version }}-x86_64-apple-darwin.tar.gz`
             - macOS ARM64: `g4f-rs-${{ needs.prepare.outputs.version }}-aarch64-apple-darwin.tar.gz`
-            - Windows x64: `g4f-rs-${{ needs.prepare.outputs.version }}-x86_64-pc-windows-msvc.zip`
+            - Windows x64: `g4f-rs-${{ needs.prepare.outputs.version }}-x86_64-pc-windows-gnu.zip`
 
             **Executables (g4f-go, self-contained with embedded Python):**
             - Windows amd64: `g4f-go-${{ needs.prepare.outputs.version }}-windows-amd64.zip`

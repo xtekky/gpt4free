@@ -185,10 +185,15 @@ existing G4F container app or a remote instance. Set the server under
 ```bash
 cargo install tauri-cli --version "^2"
 cd rust/apps/g4f-app/src-tauri
-cargo tauri dev                       # desktop
-cargo tauri icon icons/icon.png && cargo tauri android init
-cargo tauri android build --apk       # needs the Android SDK and NDK (NDK_HOME)
+cargo tauri icon icons/g4f-icon.json   # desktop/bundle icons from ui/g4f.svg
+cargo tauri dev                        # desktop
+cargo tauri android init
+cargo tauri icon icons/g4f-icon.json   # also writes the launcher icons into gen/android
+cargo tauri android build --apk        # needs the Android SDK and NDK (NDK_HOME)
 ```
+
+The icon source is `ui/g4f.svg`; `icons/g4f-icon.json` adds the padded Android
+adaptive-icon foreground so the same mark is not clipped by the launcher mask.
 
 CI (`.github/workflows/rust.yml`) builds and signs the APK and uploads it as the
 `g4f-app-android` artifact. Set `ANDROID_KEYSTORE_BASE64`,

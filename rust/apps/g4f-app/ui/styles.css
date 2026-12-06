@@ -85,10 +85,8 @@ code { font-family: ui-monospace, "JetBrains Mono", SFMono-Regular, Menlo, monos
 .drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 0 4px; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 17px; }
 .logo, .hero-logo {
-  display: grid; place-items: center; font-weight: 800; letter-spacing: -.5px; color: #fff;
-  background: conic-gradient(from 200deg, var(--accent), var(--accent-2), #ff6cb5, var(--accent));
-  border-radius: 12px; width: 34px; height: 34px; font-size: 13px;
-  box-shadow: 0 6px 24px -6px var(--accent);
+  display: block; width: 34px; height: 34px; object-fit: contain;
+  border-radius: 50%; box-shadow: 0 6px 24px -6px var(--accent);
 }
 .chat-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding: 2px; margin: 0 -2px; }
 .chat-item {
@@ -138,7 +136,7 @@ code { font-family: ui-monospace, "JetBrains Mono", SFMono-Regular, Menlo, monos
 .messages > * { width: 100%; max-width: 760px; margin-inline: auto; }
 
 .empty { margin-block: auto; text-align: center; animation: rise .7s var(--ease) both; }
-.hero-logo { width: 64px; height: 64px; border-radius: 22px; font-size: 22px; margin: 0 auto 18px; animation: breathe 4s ease-in-out infinite; }
+.hero-logo { width: 64px; height: 64px; border-radius: 50%; margin: 0 auto 18px; animation: breathe 4s ease-in-out infinite; }
 .empty h1 { font-size: 26px; margin: 0 0 6px; letter-spacing: -.02em; }
 .suggestions { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 26px; }
 .suggestions button {

@@ -39,7 +39,13 @@
       saveSettings: async (s) => localStorage.setItem("g4f.settings", JSON.stringify(s)),
       loadChats: async () => JSON.parse(localStorage.getItem("g4f.chats") || "null"),
       saveChats: async (d) => localStorage.setItem("g4f.chats", JSON.stringify(d)),
-      models: async (s) => (await (await fetch(base(s) + "/v1/models", { headers: headers(s) })).json()).data.map((m) => m.id),
+      models: async (s) => {
+        const provider = (s.provider || "").trim();
+        const path = provider ? "/api/" + encodeURIComponent(provider) + "/models" : "/v1/models";
+        const r = await fetch(base(s) + path, { headers: headers(s) });
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return ((await r.json()).data || []).map((m) => m.id);
+      },
       providers: async (s) => await (await fetch(base(s) + "/v1/providers", { headers: headers(s) })).json(),
       check: async (s) => { const r = await fetch(base(s) + "/v1/models", { headers: headers(s) }); if (!r.ok) throw new Error("HTTP " + r.status); return { ok: true }; },
       async chat(id, s, messages, onEvent) {
@@ -79,6 +85,8 @@
   let activeId = null;
   let running = null; // { requestId, chatId, msg }
   let models = [];
+  let modelsKey = null;
+  let modelsRequest = 0;
 
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const active = () => chats.find((c) => c.id === activeId);
@@ -430,19 +438,34 @@
     if (!all.length) list.innerHTML = '<p class="muted small">No models found.</p>';
   }
   function updateModelLabel() { el.modelLabel.textContent = settings.model || "auto"; }
-  $("#model-chip").addEventListener("click", () => {
+  const modelKey = (s) => (s.server_url || "") + "\u0000" + (s.provider || "");
+  $("#model-chip").addEventListener("click", async () => {
     openSheet($("#model-sheet")); renderModels();
-    if (!models.length) refreshModels().then(renderModels);
+    if (modelsKey !== modelKey(settings)) {
+      await refreshModels();
+      renderModels();
+    }
   });
   $("#model-search").addEventListener("input", renderModels);
 
-  async function refreshModels() {
+  async function refreshModels(force, source) {
+    const snapshot = Object.assign({}, source || settings);
+    const key = modelKey(snapshot);
+    if (!force && key === modelsKey) return models;
+    const request = ++modelsRequest;
     try {
-      models = await backend.models(settings);
+      const list = await backend.models(snapshot);
+      if (request !== modelsRequest) return models;
+      models = list;
+      modelsKey = key;
       el.dot.className = "dot ok";
     } catch (e) {
+      if (request !== modelsRequest) return models;
+      models = [];
+      modelsKey = null;
       el.dot.className = "dot err";
     }
+    return models;
   }
 
   // settings
@@ -472,6 +495,10 @@
   $("#open-settings").addEventListener("click", openSettings);
   $("#open-settings-2").addEventListener("click", openSettings);
   document.querySelectorAll("#theme button").forEach((b) => b.addEventListener("click", () => { settings.theme = b.dataset.theme; applyTheme(); }));
+  $("#provider").addEventListener("change", async () => {
+    await refreshModels(true, readForm());
+    renderModels();
+  });
   $("#test-server").addEventListener("click", async () => {
     const status = $("#server-status");
     status.textContent = "Connecting...";
@@ -479,13 +506,21 @@
     catch (e) { status.textContent = "Failed: " + (e && e.message ? e.message : e); el.dot.className = "dot err"; }
   });
   $("#save-settings").addEventListener("click", async () => {
-    const before = settings.server_url;
+    const before = { server_url: settings.server_url, provider: settings.provider };
     settings = readForm();
     await backend.saveSettings(settings).catch(() => {});
     closeSheet($("#settings-sheet"));
     renderMessages();
     toast("Saved");
-    if (before !== settings.server_url) { models = []; refreshModels(); }
+    if (before.server_url !== settings.server_url || before.provider !== settings.provider) {
+      const list = await refreshModels(true);
+      if (settings.model && list.length && !list.includes(settings.model)) {
+        settings.model = "";
+        updateModelLabel();
+        await backend.saveSettings(settings).catch(() => {});
+      }
+      renderModels();
+    }
   });
 
   // ----------------------------------------------------------------- init

@@ -6,6 +6,7 @@
   <meta name="color-scheme" content="dark light" />
   <meta name="theme-color" content="#0b0d14" />
   <title>G4F</title>
+  <link rel="icon" type="image/svg+xml" href="g4f.svg" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -15,7 +16,7 @@
     <!-- Drawer with conversations -->
     <aside id="drawer" class="drawer" aria-label="Conversations">
       <div class="drawer-head">
-        <div class="brand"><div class="logo">g4f</div><span>Chats</span></div>
+        <div class="brand"><img class="logo" src="g4f.svg" alt="" aria-hidden="true" /><span>Chats</span></div>
         <button class="icon-btn" id="new-chat" title="New chat" aria-label="New chat">
           <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
         </button>
@@ -49,7 +50,7 @@
 
       <section id="messages" class="messages" aria-live="polite">
         <div id="empty" class="empty">
-          <div class="hero-logo">g4f</div>
+          <img class="hero-logo" src="g4f.svg" alt="G4F" />
           <h1>What can I help with?</h1>
           <p class="muted">Free AI models through gpt4free - now powered by Rust.</p>
           <div class="suggestions" id="suggestions">

@@ -1,0 +1,5 @@
+{
+  "default": "../../ui/g4f.svg",
+  "bg_color": "#0b0d14",
+  "android_fg": "g4f-android-fg.svg"
+}

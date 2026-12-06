@@ -104,11 +104,11 @@ jobs:
   #         workspaces: rust/apps/g4f-app/src-tauri
   #     - name: Install Tauri CLI
   #       run: cargo install tauri-cli --version "^2" --locked
-  #     - name: Generate Android project
+  #     - name: Generate Android project and icons
   #       working-directory: rust/apps/g4f-app/src-tauri
   #       run: |
-  #         cargo tauri icon icons/icon.png
   #         cargo tauri android init --ci
+  #         cargo tauri icon icons/g4f-icon.json
   #     - name: Build APK
   #       working-directory: rust/apps/g4f-app/src-tauri
   #       run: cargo tauri android build --apk --target aarch64 armv7 x86_64

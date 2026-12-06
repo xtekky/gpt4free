@@ -114,7 +114,14 @@ fn save_conversations(app: AppHandle, data: Value) -> Result<(), String> {
 
 #[tauri::command]
 async fn list_models(settings: Settings) -> Result<Vec<String>, String> {
-    settings.client()?.models().await.map_err(|e| e.to_string())
+    let client = settings.client()?;
+    let provider = settings.provider.trim();
+    let result = if provider.is_empty() {
+        client.models().await
+    } else {
+        client.models_for(provider).await
+    };
+    result.map_err(|e| e.to_string())
 }
 
 #[tauri::command]

@@ -109,8 +109,18 @@ impl Client {
     }
 
     pub async fn models(&self) -> Result<Vec<String>, ClientError> {
+        self.model_ids("/v1/models").await
+    }
+
+    /// Models exposed by one provider (the server refreshes this list on demand).
+    pub async fn models_for(&self, provider: &str) -> Result<Vec<String>, ClientError> {
+        let path = format!("/api/{}/models", provider.trim());
+        self.model_ids(&path).await
+    }
+
+    async fn model_ids(&self, path: &str) -> Result<Vec<String>, ClientError> {
         let resp = Self::check(
-            self.auth(self.http.get(self.url("/v1/models")))
+            self.auth(self.http.get(self.url(path)))
                 .send()
                 .await?,
         )
