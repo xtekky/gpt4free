@@ -3154,6 +3154,17 @@ class Api:
                     "Request body too large", HTTP_413_CONTENT_TOO_LARGE
                 )
             target_url = f"{path}?{request.url.query}" if request.url.query else path
+            parsed_target = urlsplit(target_url)
+            target_host = (parsed_target.hostname or "").lower()
+            allowed_hosts = {
+                host.strip().lower()
+                for host in os.environ.get("G4F_PROXY_ALLOWED_HOSTS", "").split(",")
+                if host.strip()
+            }
+            if not target_host or not allowed_hosts or target_host not in allowed_hosts:
+                return ErrorResponse.from_message(
+                    "Invalid or disallowed proxy URL", HTTP_400_BAD_REQUEST
+                )
             headers = {
                 key: value
                 for key, value in request.headers.items()
