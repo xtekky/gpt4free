@@ -617,6 +617,13 @@ from ..proxy.constants import (
     _PROXY_JSON_CONTENT_TYPES,
 )
 
+PROXY_ALLOWED_HOSTS = {
+    "api.kilo.ai",
+    "api.openai.com",
+    "generativelanguage.googleapis.com",
+}
+
+
 def create_app():
     app = FastAPI(
         lifespan=lifespan,
@@ -3156,12 +3163,12 @@ class Api:
             target_url = f"{path}?{request.url.query}" if request.url.query else path
             parsed_target = urlsplit(target_url)
             target_host = (parsed_target.hostname or "").lower()
-            allowed_hosts = {
+            allowed_hosts = PROXY_ALLOWED_HOSTS | {
                 host.strip().lower()
                 for host in os.environ.get("G4F_PROXY_ALLOWED_HOSTS", "").split(",")
                 if host.strip()
             }
-            if not target_host or not allowed_hosts or target_host not in allowed_hosts:
+            if not target_host or target_host not in allowed_hosts:
                 return ErrorResponse.from_message(
                     "Invalid or disallowed proxy URL", HTTP_400_BAD_REQUEST
                 )
