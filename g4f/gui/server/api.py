@@ -38,6 +38,7 @@ from ...providers.cache import FileStorage
 from ...config import AppConfig
 from ...version import utils as version_utils
 from ...Provider import ProviderLoader
+from ...files import secure_filename
 from ... import Provider
 from ... import debug
 
@@ -337,7 +338,10 @@ class Api:
 
     def serve_images(self, name):
         ensure_media_dir()
-        return send_from_directory(os.path.abspath(get_media_dir()), name)
+        filename = secure_filename(os.path.basename(name))
+        if not filename:
+            return "Not found", 404
+        return send_from_directory(os.path.abspath(get_media_dir()), filename)
 
     def _prepare_conversation_kwargs(self, json_data: dict):
         kwargs = {**json_data}

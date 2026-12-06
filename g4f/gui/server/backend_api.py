@@ -900,6 +900,8 @@ class Backend_Api(Api):
                     if response.startswith("/media/"):
                         media_dir = os.path.realpath(get_media_dir())
                         filename = secure_filename(os.path.basename(response.split("?")[0]))
+                        if not filename:
+                            return jsonify({"error": {"message": "Invalid file"}}), 400
                         target_file = os.path.realpath(os.path.join(media_dir, filename))
                         if not target_file.startswith(media_dir + os.sep):
                             return jsonify({"error": {"message": "Invalid file"}}), 400
@@ -1077,15 +1079,18 @@ class Backend_Api(Api):
         def get_media(bucket_id, file_type: str, filename, dirname: str = None):
             if file_type not in ["media", "thumbnail"]:
                 return jsonify({"error": {"message": "Invalid file type"}}), 400
+            safe_filename = secure_filename(os.path.basename(filename))
+            if not safe_filename:
+                return jsonify({"error": {"message": "Invalid file name"}}), 400
             if file_type == "thumbnail":
                 media_dir = get_bucket_dir(dirname, bucket_id, "thumbnail")
                 try:
-                    return send_from_directory(os.path.abspath(media_dir), filename)
+                    return send_from_directory(os.path.abspath(media_dir), safe_filename)
                 except NotFound:
                     pass
             media_dir = get_bucket_dir(dirname, bucket_id, "media")
             try:
-                return send_from_directory(os.path.abspath(media_dir), filename)
+                return send_from_directory(os.path.abspath(media_dir), safe_filename)
             except NotFound:
                 raise
 

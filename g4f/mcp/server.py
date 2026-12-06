@@ -551,7 +551,7 @@ class MCPServer:
             headers = {
                 "cache-control": "public, max-age=31536000",
                 "last-modified": formatdate(get_timestamp(filename), usegmt=True),
-                "etag": f'"{hashlib.md5(filename.encode()).hexdigest()}"',
+                "etag": f'"{hashlib.md5(filename.encode(), usedforsecurity=False).hexdigest()}"',
                 "content-length": str(stat_result.st_size),
                 "content-type": mime_type,
                 "access-control-allow-origin": "*",

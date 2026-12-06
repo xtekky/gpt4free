@@ -122,7 +122,7 @@ def render(filename="home", download_url: str = GITHUB_URL):
     cache_dir = os.path.join(get_cookies_dir(), ".gui_cache", today)
     qs_suffix = ""
     if not request.args.get("g4f_session") and request.query_string:
-        qs_suffix = "_" + hashlib.md5(request.query_string).hexdigest()[:8]
+        qs_suffix = "_" + hashlib.md5(request.query_string, usedforsecurity=False).hexdigest()[:8]
     safe_filename = secure_filename(os.path.basename(filename))
     safe_prefix = secure_filename(f"{version.utils.current_version}-{latest_version}")
     cache_file_name = f"{safe_prefix}{qs_suffix}.{safe_filename}"

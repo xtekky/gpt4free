@@ -2929,7 +2929,7 @@ class Api:
             headers = {
                 "cache-control": "public, max-age=31536000",
                 "last-modified": formatdate(stat_result.st_mtime, usegmt=True),
-                "etag": f'"{hashlib.md5(clean_filename.encode()).hexdigest()}"',
+                "etag": f'"{hashlib.md5(clean_filename.encode(), usedforsecurity=False).hexdigest()}"',
                 **(
                     {
                         "content-length": str(stat_result.st_size),
