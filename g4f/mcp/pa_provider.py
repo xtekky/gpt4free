@@ -174,7 +174,16 @@ def resolve_workspace_path(
     contains it (used for containment checks).
     """
     def _resolve_in_workspace(workspace_root: Path, candidate_rel_path: str) -> Path:
-        candidate = (workspace_root / candidate_rel_path).resolve()
+        normalized_rel = (candidate_rel_path or "").strip()
+        rel_obj = Path(normalized_rel)
+
+        # Pre-validate untrusted path input: must stay a relative path fragment.
+        if rel_obj.is_absolute() or any(part == ".." for part in rel_obj.parts):
+            raise ValueError("Path traversal is not allowed")
+        if getattr(rel_obj, "drive", "") or (getattr(rel_obj, "root", "") and rel_obj.root not in ("", ".")):
+            raise ValueError("Path traversal is not allowed")
+
+        candidate = (workspace_root / rel_obj).resolve()
         try:
             candidate.relative_to(workspace_root)
         except ValueError as exc:
