@@ -64,3 +64,17 @@ models:
         condition: "error_count < 3"
       - provider: "DeepInfra"
         model: "meta-llama/Llama-3.3-70B-Instruct"
+
+# ---------------------------------------------------------------------------
+# Coding-agent harness routing (see docs/harnesses.md)
+# ---------------------------------------------------------------------------
+# Claude Code tiers: any requested model containing fable/opus/sonnet/haiku is
+# routed to the target ("Provider:model", "model", or {provider, model}).
+claude_code:
+  opus: "GeminiCLI:gemini-2.5-pro"
+  sonnet: { provider: "Pollinations", model: "openai" }
+  haiku: "llama-fast"
+
+# Exact model-name aliases for any harness.
+model_aliases:
+  gpt-5-codex: "Ollama:qwen3-coder"
