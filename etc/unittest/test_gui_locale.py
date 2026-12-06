@@ -5,7 +5,7 @@ import requests
 from flask import Response
 
 from g4f.gui import get_gui_app
-from g4f.gui.server.locale import normalize_text, translate_text
+from g4f.gui.server.locale import _protected_blocks, _translate_nodes, normalize_text, translate_text
 
 
 DOCUMENT = '''<!DOCTYPE html><html lang="en"><head><title>Original</title>
@@ -146,6 +146,34 @@ class TestGuiLocale(unittest.TestCase):
             translate_text("https://example.com", {"https://example.com": "x"}),
             "https://example.com",
         )
+
+    def test_protected_blocks_keep_their_contents(self):
+        html = (
+            '<p>Hello</p><SCRIPT>">Hello<"</SCRIPT foo="bar">'
+            '<style>">Hello<"</style ignored><!-- >Hello< --!>'
+            '<!-- >Hello< --><p>Hello</p>'
+        )
+        self.assertEqual(
+            _translate_nodes(html, {"Hello": "Hola"}),
+            html.replace("<p>Hello</p>", "<p>Hola</p>"),
+        )
+
+    def test_incomplete_blocks_do_not_hide_later_complete_blocks(self):
+        html = '<script><p>Hello</p><!-- >Hello< --!><p>Hello</p>'
+        self.assertEqual(
+            _translate_nodes(html, {"Hello": "Hola"}),
+            html.replace("<p>Hello</p>", "<p>Hola</p>"),
+        )
+
+    def test_comment_end_cannot_overlap_its_opening(self):
+        html = "<!--><!-- >Hello< -->"
+        self.assertEqual(list(_protected_blocks(html)), [(0, len(html))])
+        self.assertEqual(list(_protected_blocks("<!-->")), [])
+
+    def test_many_unterminated_protected_blocks(self):
+        for opening in ("<!--", "<script>", "<style>", "</script "):
+            with self.subTest(opening=opening):
+                self.assertEqual(list(_protected_blocks(opening * 20000)), [])
 
 
 if __name__ == "__main__":
