@@ -638,8 +638,9 @@ class OpenaiAccount(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixi
             # the profile button only exists for authenticated sessions.
             deadline = time.time() + 300
             while not await session.evaluate_js(
-                "!!document.querySelector('button[data-color=\"primary\"]')"
+                "!!document.querySelector('nav[role=\"navigation\"]')"
             ):
+                debug.log("OpenaiAccount: Waiting for login...")
                 if time.time() > deadline:
                     raise MissingAuthError(
                         "OpenaiAccount: login was not completed in the browser window in time"
@@ -657,6 +658,8 @@ class OpenaiAccount(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixi
                     deadline = time.time() + 60
                     debug.log("OpenaiAccount: composer not found — reloading the page")
                     await session.navigate(cls.url)
+                else:
+                    debug.log("OpenaiAccount: Waiting for the chat composer...")
                 await asyncio.sleep(1)
             # Wrap fetch to retain the headers used by the browser's own
             # conversation request without interrupting the request.

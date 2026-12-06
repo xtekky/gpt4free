@@ -337,10 +337,13 @@ def _save_har_entry(
     body back from disk without keeping every body in memory.
     """
     try:
+        method = str(entry.get('method', 'GET')).lower()
+        if method != "post":
+            return None
         now = time.time()
         day_dir = _get_har_log_dir()
         ts = time.strftime("%H-%M-%S", time.gmtime(now)) + f"-{int((now % 1) * 1000):03d}"
-        base = f"{ts}_{str(entry.get('method', 'GET')).lower()}_{entry.get('status')}"
+        base = f"{ts}_{method}_{entry.get('status')}"
         path = os.path.join(day_dir, f"{base}.har")
         suffix = 1
         while os.path.exists(path):
