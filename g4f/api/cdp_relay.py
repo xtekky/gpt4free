@@ -1181,8 +1181,10 @@ def register_cdp_relay(app) -> None:
         if not page:
             raise HTTPException(status_code=404, detail="No HTML copy available")
         nonce = secrets.token_urlsafe(16)
+        target_id_attr = html.escape(target_id, quote=True)
         script = (
-            f'<script nonce="{nonce}">const T={json.dumps(target_id)},N={json.dumps(nonce)};'
+            f'<meta id="g4f-target" data-target-id="{target_id_attr}">'
+            f'<script nonce="{nonce}">const T=(document.getElementById("g4f-target")||{{dataset:{{targetId:""}}}}).dataset.targetId,N={json.dumps(nonce)};'
             f'{_STUDIO_SCRIPT}\n{_COPY_SCRIPT}</script>'
         )
         page = page.replace("</body>", script + "</body>", 1) if "</body>" in page else page + script
