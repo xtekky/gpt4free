@@ -29,6 +29,7 @@ from urllib.parse import unquote_plus
 
 from ..debug import enable_logging
 from ..cookies import read_cookie_files
+from ..files import secure_filename
 from ..image import EXTENSIONS_MAP
 from ..image.copy_images import get_media_dir, copy_media, get_source_url
 

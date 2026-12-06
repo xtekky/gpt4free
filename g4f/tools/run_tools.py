@@ -293,7 +293,7 @@ async def perform_web_search(
             messages[-1]["content"], search_query
         )
     except Exception as e:
-        debug.error(f"Couldn't do web search:", e)
+        debug.error("Couldn't do web search:", e)
 
     return messages, sources
 
@@ -512,7 +512,7 @@ async def async_iter_run_tools(
                 else 0
             )
             debug.log(
-                f"Saved tokens:",
+                "Saved tokens:",
                 (
                     f"{int(saved_tokens/1000)}k"
                     if saved_tokens >= 1000
@@ -525,7 +525,7 @@ async def async_iter_run_tools(
         ) if usage_dict.get("prompt_tokens_details") else 0
         if cached_tokens > 0:
             debug.log(
-                f"Cached tokens:",
+                "Cached tokens:",
                 (
                     f"{int(cached_tokens/1000)}k"
                     if cached_tokens >= 1000
@@ -647,7 +647,7 @@ def iter_run_tools(
                 do_search(messages[-1]["content"], search_query)
             )
         except Exception as e:
-            debug.error(f"Couldn't do web search:", e)
+            debug.error("Couldn't do web search:", e)
 
     # Get API key if needed
     if (

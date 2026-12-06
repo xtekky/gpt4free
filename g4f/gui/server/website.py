@@ -366,7 +366,7 @@ class Website:
             cards_html = _providers_cards_cache
 
         result = _CONTENT_PATTERN.sub(f"<!-- CONTENT_START -->{cards_html}<!-- CONTENT_END -->", html)
-        return seo_document(result, "providers", "en")
+        return result
 
     def _provider_detail(self, name: str = ""):
         from html import escape
@@ -663,6 +663,8 @@ class Website:
 
     def _chat(self, filename="", locale="en"):
         filename = f"chat/{filename}" if filename else "chat/index.html"
+        if locale and not re.fullmatch(r"[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})?", locale):
+            abort(404)
         if locale and locale != "en":
             filename = f"{locale}/{filename}"
         return with_mobile_mcp_bootstrap(render(filename, STATIC_URL), filename)

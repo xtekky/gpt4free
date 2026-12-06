@@ -15,7 +15,7 @@ from ..providers.types import ProviderType, BaseProvider
 from ..providers.response import *
 from ..errors import NoMediaResponseError
 from ..providers.retry_provider import IterListProvider
-from ..providers.asyncio import to_sync_generator
+from ..providers.asyncio import to_sync_generator, to_async_iterator
 
 from .stubs import (
     ChatCompletion,
@@ -839,7 +839,7 @@ class AsyncCompletions:
                     else:
                         chunks.append(chunk)
                 if not started:
-                    for chunk in fallback(chunks):
+                    async for chunk in fallback(to_async_iterator(chunks)):
                         yield chunk
 
             if stream:

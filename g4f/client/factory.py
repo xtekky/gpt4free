@@ -159,7 +159,7 @@ class AbstractClientFactory:
                     Path(get_cache_dir())
                     / ".models"
                     / datetime.today().strftime("%Y-%m-%d")
-                    / f"providers.json"
+                    / "providers.json"
                 )
                 path.parent.mkdir(parents=True, exist_ok=True)
                 cls._live_providers = cls._load_live_providers(path)

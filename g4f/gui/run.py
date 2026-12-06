@@ -15,7 +15,11 @@ def run_gui_args(args):
     host = args.host
     port = args.port
     debug = args.debug
-    g4f.cookies.BROWSERS = [g4f.cookies[browser] for browser in args.cookie_browsers]
+    if args.cookie_browsers:
+        g4f.cookies.BROWSERS = [
+            browser for browser in g4f.cookies.BROWSERS
+            if browser.__name__ in args.cookie_browsers
+        ]
     if args.ignored_providers:
         ProviderLoader.ignored = args.ignored_providers
 

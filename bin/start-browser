@@ -40,7 +40,7 @@ BROWSER_FLAGS=(
     --user-data-dir="$HOME/.config/g4f-nodriver"
     --disable-features=IsolateOrigins,site-per-process
     --remote-debugging-host=127.0.0.1
-    --remote-debugging-port=$DEBUG_PORT
+    "--remote-debugging-port=$DEBUG_PORT"
 )
 
 # Chrome refuses to run its sandbox as root, so only disable it when requested,
