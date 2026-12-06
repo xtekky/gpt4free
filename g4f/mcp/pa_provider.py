@@ -146,10 +146,9 @@ def get_secret_workspace_dir(user_id: str) -> Path:
     ``~/.g4f/secret/``) so they are never synced or exposed alongside
     workspace files — similar to how cookies live under ``~/.g4f/cookies/``.
     """
-    normalized_user_id = (user_id or "").strip()
-    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", normalized_user_id):
-        raise ValueError("Invalid user_id")
-    safe_id = normalized_user_id
+    if not user_id:
+        return get_workspace_dir()
+    safe_id = re.sub(r"[^a-zA-Z0-9_\-]+", "_", user_id).strip("_") or "anonymous"
     secret_workspace = SECRET_DIR / safe_id
     # Migrate any existing data from the old workspace-relative location
     old_location = get_workspace_dir() / "secret" / safe_id
@@ -175,37 +174,20 @@ def resolve_workspace_path(
     contains it (used for containment checks).
     """
     def _resolve_in_workspace(workspace_root: Path, candidate_rel_path: str) -> Path:
-        workspace_root_resolved = workspace_root.resolve()
-        normalized_rel = (candidate_rel_path or "").strip().replace("\\", "/")
-
-        # Pre-validate untrusted path input: must stay a relative path fragment.
-        if (
-            not normalized_rel
-            or "\x00" in normalized_rel
-            or normalized_rel.startswith("/")
-            or normalized_rel.startswith("//")
-            or re.match(r"^[A-Za-z]:", normalized_rel)
-        ):
+        candidate_str = _os.path.realpath(workspace_root / candidate_rel_path)
+        root_str = str(workspace_root)
+        if not (candidate_str == root_str or candidate_str.startswith(_os.path.join(root_str, ""))):
             raise ValueError("Path traversal is not allowed")
-
-        parts = normalized_rel.split("/")
-        if any(part in ("", ".", "..") for part in parts):
-            raise ValueError("Path traversal is not allowed")
-
-        rel_obj = Path(*parts)
-        candidate = (workspace_root_resolved / rel_obj).resolve()
+        candidate = Path(candidate_str)
         try:
-            candidate.relative_to(workspace_root_resolved)
+            candidate.relative_to(workspace_root)
         except ValueError as exc:
             raise ValueError("Path traversal is not allowed") from exc
         return candidate
 
     root = get_workspace_dir().resolve()
-    if workspace_secret:
-        normalized_user_id = (user_id or "").strip()
-        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", normalized_user_id):
-            raise ValueError("Invalid user_id")
-        user_ws = get_secret_workspace_dir(normalized_user_id).resolve()
+    if workspace_secret and user_id:
+        user_ws = Path(_os.path.realpath(get_secret_workspace_dir(user_id)))
         target = _resolve_in_workspace(user_ws, rel_path)
         if for_write:
             return target, user_ws
