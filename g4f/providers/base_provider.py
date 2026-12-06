@@ -4,6 +4,7 @@ import asyncio
 import random
 from abc import abstractmethod
 import json
+import re
 from inspect import signature, Parameter, iscoroutinefunction
 import threading
 from typing import Optional, _GenericAlias, AsyncIterator
@@ -538,12 +539,18 @@ class RaiseErrorMixin:
 
 
 class AuthFileMixin:
+    @staticmethod
+    def _safe_cache_name(value: object) -> str:
+        name = str(value) if value is not None else ""
+        name = name.replace("/", "_").replace("\\", "_").replace("..", "_")
+        name = re.sub(r"[^A-Za-z0-9._-]", "_", name).strip("._")
+        return name or "provider"
+
     @classmethod
     def get_cache_file(cls) -> Path:
-        return (
-            Path(get_cookies_dir())
-            / f"auth_{cls.parent if hasattr(cls, 'parent') else cls.__name__}.json"
-        )
+        raw_name = cls.parent if hasattr(cls, "parent") else cls.__name__
+        safe_name = cls._safe_cache_name(raw_name)
+        return Path(get_cookies_dir()) / f"auth_{safe_name}.json"
 
     @classmethod
     def delete_cache_file(cls):
