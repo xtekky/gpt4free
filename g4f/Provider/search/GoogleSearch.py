@@ -17,7 +17,6 @@ class GoogleSearch(AsyncGeneratorProvider, ProviderModelMixin):
     screenshot_url = f"{url}/search?q=Hello"
     working = True
     active_by_default = True
-    supports_native_tools = True
     default_model = "search"
     models = [default_model]
 

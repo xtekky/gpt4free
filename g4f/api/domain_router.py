@@ -189,6 +189,14 @@ def routes() -> Dict[str, DomainRoute]:
                 "OPEN_WEBUI_BASE_URL", "OPEN_WEBUI_HOST", "OPEN_WEBUI_PORT", 8603
             ),
         ),
+        "tubehaus": DomainRoute(
+            "tubehaus",
+            "TubeHaus",
+            port=8604,
+            root_url=_local_root_url(
+                "TUBEHAUS_BASE_URL", "TUBEHAUS_HOST", "TUBEHAUS_PORT", 8604
+            ),
+        ),
         "code-server": DomainRoute(
             "code-server",
             "code-server",

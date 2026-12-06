@@ -62,6 +62,7 @@ _TOOLS = frozenset(
         "sillytavern",
         "cptr",
         "open-webui",
+        "tubehaus",
         "code-server",
         "opencode-server",
         "assistant-ui",

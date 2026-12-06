@@ -177,6 +177,10 @@ ICONS: dict[str, list[str]] = {
         "https://raw.githubusercontent.com/getopenscreen/openscreen/main/public/openscreen.png",
         github("getopenscreen"),
     ],
+    "tubehaus": [
+        "https://raw.githubusercontent.com/biolend83/tubehaus/main/docs/icon.svg",
+        github("biolend83"),
+    ],
     # Agent skills
     "ecc": [github("affaan-m")],
     "superpowers": [github("obra")],

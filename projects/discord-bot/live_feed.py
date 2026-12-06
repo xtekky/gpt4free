@@ -10,6 +10,7 @@ interesting events to a designated Discord channel:
 - ⚡  Heavy token usage completions
 - 🚨  Server errors (5xx)
 - 👋  New g4f.dev users
+- ⬆️  Member tier upgrades (new → free → pro/sponsor)
 - 🆕  New models on https://g4f.space/v1
 - 📊  Periodic activity summaries
 
@@ -63,6 +64,7 @@ COLORS = {
     "heavy": 0xFF8C00,
     "new_user": 0x28A745,
     "new_model": 0x17A2B8,
+    "tier_upgrade": 0xFFD700,
     "error": 0xDC3545,
     "summary": 0x6E48AA,
 }
@@ -317,6 +319,17 @@ def _parse_iso_timestamp(value: str) -> Optional[datetime]:
         return None
 
 
+def _tier_upgrade_key(upgrade: dict) -> str:
+    """Return a stable key for a tier-upgrade event."""
+    event_id = upgrade.get("event_id")
+    if event_id:
+        return str(event_id)
+    return ":".join(
+        str(upgrade.get(field) or "")
+        for field in ("user_id", "previous_tier", "tier", "upgraded_at")
+    )
+
+
 # ---------------------------------------------------------------------------
 # LiveFeed cog
 # ---------------------------------------------------------------------------
@@ -362,6 +375,8 @@ class LiveFeed(commands.Cog):
         self._initialized: bool = False
         self._user_initialized: bool = False
         self._seen_user_keys: Set[str] = set()
+        self._upgrade_initialized: bool = False
+        self._seen_upgrade_keys: Set[str] = set()
         self._seen_api_error_ids: Set[int] = set()
         self._initialized_api_errors: bool = False
         self._seen_model_ids: Set[str] = set()
@@ -378,6 +393,7 @@ class LiveFeed(commands.Cog):
             "errors": 0,
             "new_users": 0,
             "new_models": 0,
+            "tier_upgrades": 0,
         }
         self._models: Counter = Counter()
         self._providers: Counter = Counter()
@@ -427,6 +443,11 @@ class LiveFeed(commands.Cog):
                 await self._poll_new_users()
             except Exception:
                 log.exception("New users poll failed")
+
+            try:
+                await self._poll_tier_upgrades()
+            except Exception:
+                log.exception("Tier upgrades poll failed")
 
         if self.errors_url:
             try:
@@ -538,6 +559,66 @@ class LiveFeed(commands.Cog):
             self._seen_user_keys.add(key)
             self._stats["new_users"] += 1
             await self._post_new_user(user)
+
+    # ------------------------------------------------------------------
+    # Tier upgrades polling
+    # ------------------------------------------------------------------
+
+    async def _poll_tier_upgrades(self) -> None:
+        if not self.members_base:
+            return
+        session = self._get_session()
+        url = f"{self.members_base}/members/api/recent-upgrades?limit=20"
+        try:
+            async with session.get(url) as resp:
+                log.debug("%s -> %s", url, resp.status)
+                if resp.status != 200:
+                    return
+                data = await resp.json()
+        except (aiohttp.ClientError, asyncio.TimeoutError):
+            return
+
+        upgrades = data.get("upgrades", []) if isinstance(data, dict) else []
+        if not upgrades:
+            return
+
+        # Ignore old events so a stale upstream snapshot cannot flood the
+        # channel with backfilled upgrades after a restart.
+        now = datetime.now(timezone.utc)
+        cutoff = now - timedelta(hours=48)
+        upgrades = [
+            u for u in upgrades
+            if isinstance(u, dict)
+            and (
+                (ts := _parse_iso_timestamp(u.get("upgraded_at", ""))) is None
+                or ts >= cutoff
+            )
+        ]
+        if not upgrades:
+            return
+
+        if not self._upgrade_initialized:
+            self._upgrade_initialized = True
+            for u in upgrades:
+                self._seen_upgrade_keys.add(_tier_upgrade_key(u))
+            log.info(
+                "LiveFeed initialized tier upgrades with %d entries",
+                len(self._seen_upgrade_keys),
+            )
+            return
+
+        # Announce oldest first so the feed follows the real order.
+        upgrades.sort(key=lambda u: str(u.get("upgraded_at", "")))
+        for upgrade in upgrades:
+            key = _tier_upgrade_key(upgrade)
+            if key in self._seen_upgrade_keys:
+                continue
+            self._seen_upgrade_keys.add(key)
+            self._stats["tier_upgrades"] += 1
+            await self._post_tier_upgrade(upgrade)
+
+        if len(self._seen_upgrade_keys) > 2000:
+            self._seen_upgrade_keys = set(sorted(self._seen_upgrade_keys)[-1000:])
 
     # ------------------------------------------------------------------
     # API errors polling
@@ -928,6 +1009,36 @@ class LiveFeed(commands.Cog):
 
         await self._send(embed)
 
+    async def _post_tier_upgrade(self, upgrade: dict) -> None:
+        """Post a tier upgrade announcement."""
+        username = upgrade.get("username") or "unknown"
+        provider = upgrade.get("provider") or "unknown"
+        previous_tier = upgrade.get("previous_tier") or "unknown"
+        tier = upgrade.get("tier") or "unknown"
+        avatar = upgrade.get("avatar")
+        upgraded_at = upgrade.get("upgraded_at", "")
+        source = upgrade.get("source")
+
+        embed = discord.Embed(
+            title="⬆️ Tier Upgrade",
+            color=COLORS["tier_upgrade"],
+        )
+        embed.add_field(name="Username", value=f"**{username}**", inline=True)
+        embed.add_field(name="Provider", value=provider, inline=True)
+        embed.add_field(
+            name="Tier",
+            value=f"`{previous_tier}` → `{tier}`",
+            inline=True,
+        )
+        if source:
+            embed.add_field(name="Trigger", value=str(source), inline=True)
+        if upgraded_at:
+            embed.add_field(name="Upgraded", value=str(upgraded_at), inline=False)
+        if avatar and isinstance(avatar, str) and avatar.startswith("http"):
+            embed.set_thumbnail(url=avatar)
+
+        await self._send(embed)
+
     async def _post_new_model(self, model: dict) -> None:
         """Post a new model announcement from the g4f.space models endpoint."""
         model_id = str(model.get("id", "unknown"))
@@ -952,7 +1063,12 @@ class LiveFeed(commands.Cog):
     async def _post_summary(self) -> None:
         """Post a periodic activity summary."""
         s = self._stats
-        if s["requests"] == 0 and s["new_users"] == 0 and s["new_models"] == 0:
+        if (
+            s["requests"] == 0
+            and s["new_users"] == 0
+            and s["new_models"] == 0
+            and s["tier_upgrades"] == 0
+        ):
             return  # nothing happened
 
         embed = discord.Embed(
@@ -969,6 +1085,7 @@ class LiveFeed(commands.Cog):
         embed.add_field(name="Errors", value=str(s["errors"]), inline=True)
         embed.add_field(name="New users", value=str(s["new_users"]), inline=True)
         embed.add_field(name="New models", value=str(s["new_models"]), inline=True)
+        embed.add_field(name="Tier upgrades", value=str(s["tier_upgrades"]), inline=True)
 
         top_models = self._models.most_common(3)
         if top_models:

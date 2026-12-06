@@ -135,6 +135,7 @@ installs the newest Node.js "Current" release from NodeSource, with npm.
 | VoiceStudio | `voicestudio` | GitHub release AppImage (x64) | `voicestudio` |
 | HyperFrames | `hyperframes` | npm `hyperframes`         | `hyperframes`  |
 | OpenScreen | `openscreen` | GitHub release AppImage     | `openscreen`   |
+| TubeHaus | `tubehaus` | git clone + Docker Compose home stack on port 8604 | `docker` |
 | DeepTutor | `deeptutor` | pip `deeptutor[full]`       | `deeptutor`    |
 | nanobot   | `nanobot`   | pip `nanobot-ai`            | `nanobot`      |
 | Agent Reach | `agent-reach` | uv tool install (GitHub release zip) | `agent-reach` |
@@ -410,7 +411,7 @@ Each `.desktop` file carries `Categories=X-G4F-Sandbox;X-G4F-<Cat>;` instead of
 | **Local AI**     | `X-G4F-LocalAI`   | `ollama`, `llamacpp`, `lmstudio`, `jan` |
 | **Chat UIs**     | `X-G4F-ChatUI`    | `librechat`, `lobechat`, `msty`, `sillytavern`, `open-webui`, `dsh`, `assistant-ui`, `odysseus` |
 | **Writing**      | `X-G4F-Writing`   | `humanizer`, `ai-detect`, `aidetect` |
-| **Media**        | `X-G4F-Media`     | `polli`, `voicestudio`, `hyperframes`, `openscreen` |
+| **Media**        | `X-G4F-Media`     | `polli`, `voicestudio`, `hyperframes`, `openscreen`, `tubehaus` |
 | **Sandboxes**    | `X-G4F-Sandboxes` | `polli-sandbox`                                |
 | **Assistants**   | `X-G4F-Assistant` | `cptr`, `dsh`, `openclaw`, `fabric`, `sgpt`, `gptme`, `llm`, `huggingface`, `deeptutor`, `nanobot`, `agent-reach`, `nectarlink` |
 

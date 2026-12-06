@@ -61,8 +61,8 @@ MAX_TOOL_LOOPS = int(os.getenv("G4F_MAX_TOOL_LOOPS", "4"))  # safety cap
 # ---------------------------------------------------------------------------
 # When set, the bot posts a live activity feed to this Discord channel:
 # image thumbnails, tool calls, file edits, heavy token usage, server
-# errors, new g4f.dev users, new models on g4f.space, and periodic
-# summaries.
+# errors, new g4f.dev users, member tier upgrades, new models on
+# g4f.space, and periodic summaries.
 LIVE_FEED_CHANNEL = int(os.getenv("G4F_LIVE_FEED_CHANNEL", "0") or "0")
 API_BASE = os.getenv("G4F_API_BASE", "http://localhost:8080")
 PUBLIC_BASE = os.getenv("G4F_PUBLIC_BASE", API_BASE)

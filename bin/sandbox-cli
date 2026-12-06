@@ -138,6 +138,13 @@ NECTARLINK_INSTALLER="https://github.com/thtbee/nectarlink/releases/latest/downl
 ODYSSEUS_REPO="https://github.com/odysseus-dev/odysseus.git"
 ODYSSEUS_DIR_NAME=".odysseus"
 ODYSSEUS_PORT="${ODYSSEUS_PORT:-7011}"
+# TubeHaus is a private, self-hosted YouTube client. Its home Compose file uses
+# prebuilt web and server images, one HTTP port, no WARP and no extra
+# capabilities; the checkout supplies that file and the data lives in the
+# `tubehaus` Docker volume. The port is also the host-router port.
+TUBEHAUS_REPO="https://github.com/biolend83/tubehaus.git"
+TUBEHAUS_DIR_NAME=".tubehaus"
+TUBEHAUS_PORT="${TUBEHAUS_PORT:-8604}"
 # DevToys 2 is published as a prerelease, so /releases/latest still points at
 # the Windows-only 1.x build. Pin the tag that carries the Linux .deb files.
 DEVTOYS_DEB_BASE="https://github.com/DevToys-app/DevToys/releases/download/v2.0.9.0"
@@ -1857,14 +1864,14 @@ ensure_openhuman() {
     ensure_script "$OPENHUMAN_INSTALLER" openhuman "OpenHuman"
 }
 
-# Odysseus is the only menu entry that needs a Docker daemon. Install the
-# engine and Compose plugin on first click, and try to start dockerd when the
-# sandbox image has not already published a socket.
+# Odysseus and TubeHaus are the menu entries that need a Docker daemon. Install
+# the engine and Compose plugin on first click, and try to start dockerd when
+# the sandbox image has not already published a socket.
 ensure_docker() {
     if have docker && docker compose version >/dev/null 2>&1; then
         return 0
     fi
-    log "installing Docker and the Compose plugin (needed by Odysseus)..."
+    log "installing Docker and the Compose plugin (needed by the Docker apps)..."
     as_root env DEBIAN_FRONTEND=noninteractive apt-get update -qq \
         || die "apt-get update failed"
     as_root env DEBIAN_FRONTEND=noninteractive \
@@ -1874,14 +1881,14 @@ ensure_docker() {
         || die "docker compose is not available after installing Docker"
     if ! docker info >/dev/null 2>&1; then
         log "starting dockerd (no Docker daemon was running)..."
-        as_root nohup dockerd >/tmp/odysseus-dockerd.log 2>&1 &
+        as_root nohup dockerd >/tmp/dockerd.log 2>&1 &
         local i
         for i in 1 2 3 4 5 6 7 8 9 10; do
             docker info >/dev/null 2>&1 && break
             sleep 1
         done
         docker info >/dev/null 2>&1 \
-            || die "Docker daemon did not start; see /tmp/odysseus-dockerd.log"
+            || die "Docker daemon did not start; see /tmp/dockerd.log"
     fi
 }
 
@@ -1904,6 +1911,27 @@ ensure_odysseus() {
     set_env_var "$dir/.env" APP_PORT "$ODYSSEUS_PORT"
     set_env_var "$dir/.env" APP_DATA_DIR "$dir/data"
     set_env_var "$dir/.env" APP_LOGS_DIR "$dir/logs"
+}
+
+# TubeHaus' home Compose file is the app-store shape: prebuilt images, one HTTP
+# port and no WARP or extra capabilities. Keep the checkout under the HOME saved
+# in Sandbox Settings and point the published port at the sandbox host.
+ensure_tubehaus() {
+    ensure_docker
+    local dir="$HOME/$TUBEHAUS_DIR_NAME"
+    if [ ! -d "$dir/.git" ]; then
+        ensure_git
+        log "cloning TubeHaus into $dir..."
+        rm -rf "$dir"
+        git clone --depth 1 "$TUBEHAUS_REPO" "$dir" \
+            || die "could not clone TubeHaus"
+    fi
+    [ -f "$dir/.env" ] || cp "$dir/.env.example" "$dir/.env" \
+        || die "could not create the TubeHaus .env"
+    [ -f "$dir/deploy/docker-compose.home.yml" ] \
+        || die "the TubeHaus checkout has no deploy/docker-compose.home.yml"
+    set_env_var "$dir/.env" TUBEHAUS_PORT "$TUBEHAUS_PORT"
+    set_env_var "$dir/.env" TUBEHAUS_URL "http://127.0.0.1:$TUBEHAUS_PORT"
 }
 
 ensure_hyperframes() {
@@ -2894,6 +2922,7 @@ public_urls() {
         "http://open-webui.g4f.local/ (also http://8603.g4f.local/)" \
         "http://cptr.g4f.local/ (also http://8000.g4f.local/)" \
         "http://code-server.g4f.local/ (also http://8602.g4f.local/)" \
+        "http://tubehaus.g4f.local/ (also http://8604.g4f.local/)" \
         "http://opencode.g4f.local/ (also http://$OPENCODE_PORT.g4f.local/)" \
         "http://assistant-ui.g4f.local/ (also http://$ASSISTANT_UI_PORT.g4f.local/)" \
         "http://llamacpp.g4f.local/ (also http://11435.g4f.local/)" \
@@ -2919,12 +2948,12 @@ print('\n'.join(hosts_entries()))
         "g4f.$suffix" "omniroute.$suffix" "ollama.$suffix" "litellm.$suffix" \
         "librechat.$suffix" "sillytavern.$suffix" "open-webui.$suffix" \
         "cptr.$suffix" "code-server.$suffix" "opencode.$suffix" \
-        "assistant-ui.$suffix" \
+        "assistant-ui.$suffix" "tubehaus.$suffix" \
         "llamacpp.$suffix" "lmstudio.$suffix" \
         "remote-desktop.$suffix" "desktop.$suffix" "pi-freeflow.$suffix" \
         "1234.$suffix" "$ASSISTANT_UI_PORT.$suffix" "3080.$suffix" "4000.$suffix" \
         "4096.$suffix" "8000.$suffix" "8080.$suffix" "8601.$suffix" \
-        "8602.$suffix" "8603.$suffix" "8765.$suffix" "11434.$suffix" \
+        "8602.$suffix" "8603.$suffix" "8604.$suffix" "8765.$suffix" "11434.$suffix" \
         "11435.$suffix" "20128.$suffix" "28180.$suffix"
 }
 
@@ -3389,6 +3418,24 @@ run_tool() {
             log "first admin password: docker compose --env-file $odysseus_dir/.env -f $odysseus_dir/docker-compose.yml logs odysseus"
             as_root docker compose --env-file "$odysseus_dir/.env" \
                 -f "$odysseus_dir/docker-compose.yml" logs -f odysseus "${@:2}" ;;
+        tubehaus)
+            ensure_tubehaus
+            if [ "$INSTALL_ONLY" = 1 ]; then
+                log "TubeHaus is installed and ready (run: sandbox-cli tubehaus)"
+                exit 0
+            fi
+            local tubehaus_dir="$HOME/$TUBEHAUS_DIR_NAME"
+            local tubehaus_compose="$tubehaus_dir/deploy/docker-compose.home.yml"
+            log "starting TubeHaus on http://127.0.0.1:$TUBEHAUS_PORT (Ctrl-C stops the log, not the app)"
+            as_root docker compose --project-name tubehaus \
+                --env-file "$tubehaus_dir/.env" -f "$tubehaus_compose" up -d \
+                || die "could not start TubeHaus"
+            # The first start asks how the server is used; its setup code is in
+            # the tubehaus log that this terminal now follows.
+            log "first-run setup code: shown in the tubehaus log below"
+            as_root docker compose --project-name tubehaus \
+                --env-file "$tubehaus_dir/.env" -f "$tubehaus_compose" \
+                logs -f tubehaus "${@:2}" ;;
         pi-freeflow|start-freeflow-api|freeflow-api)
             ensure_freeflow_api
             if [ "$INSTALL_ONLY" = 1 ]; then
@@ -4617,7 +4664,8 @@ list_tools() {
         polli       "Pollinations CLI (text, image, audio, video, 3D)" \
         voicestudio "VoiceStudio voice cloning and TTS app" \
         hyperframes "HyperFrames HTML-to-video renderer" \
-        openscreen  "OpenScreen screen recorder and demo editor"
+        openscreen  "OpenScreen screen recorder and demo editor" \
+        tubehaus    "TubeHaus private YouTube client web UI"
     printf '%s\n' "Sandboxes"
     printf '  %-15s %s\n' \
         polli-sandbox "create, connect to and manage hosted Polli (E2B) sandboxes"

@@ -32,6 +32,7 @@ from ..providers.response import (
 )
 from .optimize_request import optimize_request
 from .token_optimizer import optimize_messages
+from .headroom import optimize_messages as headroom_optimize_messages
 from ..providers.types import ProviderType
 from ..providers.base_provider import (
     get_async_provider_method,
@@ -354,6 +355,13 @@ async def async_iter_run_tools(
         saved_tokens += to_saved
         debug.log(f"Token Optimizer plugin: saved ~{to_saved} tokens")
 
+    # Optional Headroom integration: compress prompt messages when the
+    # `headroom-ai` package is installed. Fail-open and cache-safe.
+    hr_saved, _hr_logs = headroom_optimize_messages(messages, model=model, tools=tools_ref)
+    if hr_saved:
+        saved_tokens += hr_saved
+        debug.log(f"Headroom: saved ~{hr_saved} tokens")
+
     # Kimi K3 tool messages need a resolvable tool name. Resolve it from the
     # assistant tool_calls instead of using the raw tool_call_id (OpenAI ids
     # such as "call_123" are not function names and break other providers).
@@ -568,6 +576,13 @@ def iter_run_tools(
     if to_saved:
         saved_tokens += to_saved
         debug.log(f"Token Optimizer plugin: saved ~{to_saved} tokens")
+
+    # Optional Headroom integration: compress prompt messages when the
+    # `headroom-ai` package is installed. Fail-open and cache-safe.
+    hr_saved, _hr_logs = headroom_optimize_messages(messages, model=model, tools=tools_ref)
+    if hr_saved:
+        saved_tokens += hr_saved
+        debug.log(f"Headroom: saved ~{hr_saved} tokens")
 
     tool_emulation = kwargs.pop("tool_emulation", None)
     if tool_emulation is None:

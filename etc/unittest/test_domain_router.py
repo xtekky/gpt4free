@@ -317,6 +317,8 @@ class TestHostsEntries(unittest.TestCase):
         entries = hosts_entries()
         self.assertIn("127.0.0.1 omniroute.g4f.local", entries)
         self.assertIn("127.0.0.1 20128.g4f.local", entries)
+        self.assertIn("127.0.0.1 tubehaus.g4f.local", entries)
+        self.assertIn("127.0.0.1 8604.g4f.local", entries)
         self.assertIn("127.0.0.1 desktop.g4f.local", entries)
         self.assertIn("127.0.0.1 8080.g4f.local", entries)
 

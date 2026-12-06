@@ -12,7 +12,7 @@ A Discord bot powered by [gpt4free (g4f)](https://github.com/xtekky/gpt4free) th
 - 🛠️ **MCP tool-calling** — the AI can autonomously call tools (web search, web scraping, image generation, text-to-audio, and more) via g4f's built-in MCP server. The bot executes the tool, feeds the result back, and loops until the AI has a final answer.
 - ⚡ **Streaming responses** — edits the message in-place for a live "typing" effect
 - 🔒 Per-user history isolation with configurable length
-- 📡 **Live activity feed** — an optional channel that mirrors g4f activity in real time: image thumbnails, tool calls, file edits, heavy token usage, server errors, new g4f.dev users, and periodic summaries.
+- 📡 **Live activity feed** — an optional channel that mirrors g4f activity in real time: image thumbnails, tool calls, file edits, heavy token usage, server errors, new g4f.dev users, member tier upgrades, and periodic summaries.
 
 ## Setup
 
@@ -153,16 +153,18 @@ The bot can mirror g4f activity into a dedicated Discord channel in real time. E
 | ⚡ Heavy Token Usage | A completion using ≥ `G4F_HEAVY_TOKEN_THRESHOLD` tokens | Shows prompt/completion/total token counts |
 | 🚨 Server Error | Any request returning a `5xx` status | Path, status, duration |
 | 👋 New g4f.dev User | A new user appears in `/members/api/recent-users` | Username, provider, tier, avatar |
+| ⬆️ Tier Upgrade | A member appears in `/members/api/recent-upgrades` with a higher tier | Username, provider, old → new tier, trigger |
 | 🆕 New Model Available | A new model id appears in `G4F_MODELS_URL` (`https://g4f.space/v1/models`) | Model id, owner, server, request count |
 | 📊 Activity Summary | Every `G4F_FEED_SUMMARY_INTERVAL` seconds | Rolling counts + top models/providers |
 
 ### How it works
 
-The `LiveFeed` cog (in `live_feed.py`) polls three sources on a configurable interval (default 15 s):
+The `LiveFeed` cog (in `live_feed.py`) polls four sources on a configurable interval (default 15 s):
 
 1. **`{G4F_API_BASE}/api/logs`** — the g4f API server's request log. The cog remembers the last seen log id and only processes new entries. Image URLs pointing at `/media/` or `/images/` are rewritten to `/thumbnail/` (using `G4F_PUBLIC_BASE`) so Discord can fetch compact previews.
 2. **`{G4F_MEMBERS_BASE}/members/api/recent-users`** — a public endpoint on the g4f.dev members worker (default `https://auth.g4f.space`) that returns the most recently created users. The cog tracks seen `provider:username` keys and announces new ones. Users with a `created_at` older than 48 hours are skipped, so a stale upstream snapshot can't flood the channel with old accounts.
-3. **`G4F_MODELS_URL`** (`https://g4f.space/v1/models`) — the public model list of the g4f.space live channel. The cog tracks seen model ids and announces 🆕 whenever a model id shows up for the first time.
+3. **`{G4F_MEMBERS_BASE}/members/api/recent-upgrades`** — the members worker's newest-first feed of tier upgrades (`new → free`, `free → pro`, `new → free` via Discord verification, etc.). The cog tracks a stable `event_id` per upgrade and posts an ⬆️ embed. Events older than 48 hours are skipped, so restarts do not backfill old upgrades.
+4. **`G4F_MODELS_URL`** (`https://g4f.space/v1/models`) — the public model list of the g4f.space live channel. The cog tracks seen model ids and announces 🆕 whenever a model id shows up for the first time.
 
 To keep the channel readable, at most `G4F_FEED_MAX_POSTS_PER_CYCLE` embeds are posted per poll cycle (additional events are still counted toward the periodic summary).
 
@@ -205,7 +207,7 @@ G4F_MEMBERS_BASE=https://auth.g4f.space      # set empty to disable new-user pos
 projects/discord-bot/
 ├── bot.py            # Main bot logic (commands, tool-calling loop, announcements)
 ├── buffer_client.py  # Async Buffer.com GraphQL client for announcements sync
-├── live_feed.py      # Live activity feed cog (image/tool/token/new-user events)
+├── live_feed.py      # Live activity feed cog (image/tool/token/user/tier events)
 ├── mcp_tools.py      # MCP tool manager (definitions, execution, display)
 ├── .env.example      # Template environment file
 └── README.md         # This file
