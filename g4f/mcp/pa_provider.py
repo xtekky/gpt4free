@@ -176,7 +176,9 @@ def resolve_workspace_path(
     def _resolve_in_workspace(workspace_root: Path, candidate_rel_path: str) -> Path:
         candidate_str = _os.path.realpath(workspace_root / candidate_rel_path)
         root_str = str(workspace_root)
-        if not (candidate_str == root_str or candidate_str.startswith(_os.path.join(root_str, ""))):
+        candidate_key = _os.path.normcase(candidate_str)
+        root_key = _os.path.normcase(root_str)
+        if not (candidate_key == root_key or candidate_key.startswith(_os.path.join(root_key, ""))):
             raise ValueError("Path traversal is not allowed")
         candidate = Path(candidate_str)
         try:

@@ -73,6 +73,12 @@ class TestResolveWorkspacePath(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(resolve(path), ((self.root / path).resolve(), self.root))
 
+    @unittest.skipUnless(os.name == "nt", "Windows paths are case-insensitive")
+    def test_contained_absolute_path_with_different_case(self):
+        target, workspace = self.provider.resolve_workspace_path(str(self.root).swapcase() + "\\file.txt")
+        self.assertEqual(target, self.root / "file.txt")
+        self.assertEqual(workspace, self.root)
+
     def test_escape_rejected_on_every_branch(self):
         resolve = self.provider.resolve_workspace_path
         outside = self.base / "workspace-other"
