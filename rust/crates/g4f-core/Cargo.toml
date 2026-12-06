@@ -1,0 +1,12 @@
+[package]
+name = "g4f-core"
+description = "Core types and response formatting for gpt4free (Rust)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+rand.workspace = true

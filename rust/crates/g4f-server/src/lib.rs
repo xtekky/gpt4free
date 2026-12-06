@@ -1,0 +1,334 @@
+//! gpt4free HTTP server in Rust.
+//!
+//! Routes ported from g4f/api (FastAPI) and g4f/gui/server (Flask):
+//!
+//! | Route | Notes |
+//! | --- | --- |
+//! | GET /v1/models, /api/{provider}/models | cached for 5 minutes |
+//! | GET /v1/providers, /v1/providers/{id} | |
+//! | POST /v1/chat/completions (+ /api/{provider}/..., /raw/..., /custom/...) | SSE streaming |
+//! | POST /v1/images/generations (+ /v1/images/generate, /v1/media/generate) | |
+//! | GET/POST /backend-api/v2/* (models, providers, version, conversation) | web GUI backend |
+//! | GET /media/*, /thumbnail/* | generated media |
+//! | GET /, /chat/*, /dist/*, /*.html | web GUI (site itself is not rewritten) |
+//! | everything else | optional proxy to a legacy Python server (--legacy-upstream) |
+
+pub mod config;
+pub mod error;
+mod routes;
+mod web;
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use axum::extract::{DefaultBodyLimit, Request, State};
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::Router;
+use g4f_bridge::Bridge;
+use serde_json::Value;
+use tokio::sync::Mutex;
+use tower_http::cors::CorsLayer;
+use tower_http::trace::TraceLayer;
+
+pub use config::ServerConfig;
+
+/// Small TTL cache for expensive provider calls.
+#[derive(Default)]
+pub(crate) struct TtlCache {
+    entries: Mutex<HashMap<String, (Instant, Value)>>,
+}
+
+impl TtlCache {
+    pub async fn get(&self, key: &str, ttl: Duration) -> Option<Value> {
+        let map = self.entries.lock().await;
+        map.get(key)
+            .filter(|(at, _)| at.elapsed() < ttl)
+            .map(|(_, v)| v.clone())
+    }
+
+    pub async fn put(&self, key: &str, value: Value) {
+        let mut map = self.entries.lock().await;
+        if map.len() > 512 {
+            map.retain(|_, (at, _)| at.elapsed() < Duration::from_secs(600));
+        }
+        map.insert(key.to_string(), (Instant::now(), value));
+    }
+}
+
+/// Conversation state kept for clients that send conversation_id instead of
+/// the full conversation object (bounded, oldest entries are evicted).
+type ConversationMap = HashMap<String, HashMap<String, Value>>;
+
+#[derive(Default)]
+pub(crate) struct ConversationStore {
+    inner: Mutex<(ConversationMap, std::collections::VecDeque<String>)>,
+}
+
+impl ConversationStore {
+    const MAX: usize = 2048;
+
+    pub async fn get(&self, id: &str, provider: &str) -> Option<Value> {
+        self.inner
+            .lock()
+            .await
+            .0
+            .get(id)
+            .and_then(|m| m.get(provider))
+            .cloned()
+    }
+
+    pub async fn put(&self, id: &str, provider: &str, value: Value) {
+        let mut guard = self.inner.lock().await;
+        let (map, order) = &mut *guard;
+        if !map.contains_key(id) {
+            order.push_back(id.to_string());
+            while order.len() > Self::MAX {
+                if let Some(old) = order.pop_front() {
+                    map.remove(&old);
+                }
+            }
+        }
+        map.entry(id.to_string())
+            .or_default()
+            .insert(provider.to_string(), value);
+    }
+}
+
+pub struct AppState {
+    pub cfg: ServerConfig,
+    pub bridge: Bridge,
+    pub http: reqwest::Client,
+    pub(crate) cache: TtlCache,
+    pub(crate) conversations: ConversationStore,
+    pub(crate) media_dir: tokio::sync::OnceCell<std::path::PathBuf>,
+}
+
+pub type SharedState = Arc<AppState>;
+
+impl AppState {
+    pub fn new(cfg: ServerConfig, bridge: Bridge) -> SharedState {
+        let http = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(120))
+            .user_agent(concat!("g4f-rs/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .expect("http client");
+        Arc::new(Self {
+            cfg,
+            bridge,
+            http,
+            cache: TtlCache::default(),
+            conversations: ConversationStore::default(),
+            media_dir: tokio::sync::OnceCell::new(),
+        })
+    }
+
+    /// Directory with generated media (asks the Python side once).
+    pub(crate) async fn media_dir(&self) -> std::path::PathBuf {
+        if let Some(dir) = &self.cfg.media_dir {
+            return dir.clone();
+        }
+        self.media_dir
+            .get_or_init(|| async {
+                match self.bridge.call("media_dir", Value::Null).await {
+                    Ok(v) => v["media_dir"]
+                        .as_str()
+                        .map(std::path::PathBuf::from)
+                        .unwrap_or_else(|| config::config_dir().join("media")),
+                    Err(_) => config::config_dir().join("media"),
+                }
+            })
+            .await
+            .clone()
+    }
+}
+
+/// Constant-time string comparison for API keys.
+fn secure_eq(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    let mut diff = (a.len() ^ b.len()) as u8;
+    for i in 0..a.len().max(b.len()) {
+        diff |= a.get(i).copied().unwrap_or(0) ^ b.get(i).copied().unwrap_or(0);
+    }
+    diff == 0
+}
+
+/// Bearer token from Authorization or x-api-key / g4f-api-key headers.
+pub(crate) fn request_token(headers: &HeaderMap) -> Option<String> {
+    if let Some(v) = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+    {
+        let v = v.trim();
+        let token = v
+            .strip_prefix("Bearer ")
+            .or_else(|| v.strip_prefix("bearer "))
+            .unwrap_or(v)
+            .trim();
+        if !token.is_empty() {
+            return Some(token.to_string());
+        }
+    }
+    ["x-api-key", "g4f-api-key"]
+        .iter()
+        .find_map(|h| {
+            headers
+                .get(*h)
+                .and_then(|v| v.to_str().ok())
+                .map(|s| s.trim().to_string())
+        })
+        .filter(|s| !s.is_empty())
+}
+
+async fn auth(State(st): State<SharedState>, req: Request, next: Next) -> Response {
+    if let Some(key) = &st.cfg.api_key {
+        let path = req.uri().path();
+        let protected = path.starts_with("/v1/")
+            || path.starts_with("/api/")
+            || path.starts_with("/raw/")
+            || path.starts_with("/custom/");
+        if protected && req.method() != axum::http::Method::OPTIONS {
+            match request_token(req.headers()) {
+                Some(token) if secure_eq(&token, key) => {}
+                Some(_) => return error::ApiError::new(403, "Invalid G4F API key").into_response(),
+                None => return error::ApiError::new(401, "G4F API key required").into_response(),
+            }
+        }
+    }
+    next.run(req).await
+}
+
+async fn health(State(st): State<SharedState>) -> impl IntoResponse {
+    let alive = st.bridge.is_alive().await;
+    axum::Json(serde_json::json!({
+        "status": "ok",
+        "server": concat!("g4f-rs/", env!("CARGO_PKG_VERSION")),
+        "provider_worker": if alive { "running" } else { "idle" },
+        "worker": st.bridge.info(),
+    }))
+}
+
+/// Build the full router.
+pub fn router(st: SharedState) -> Router {
+    let api = Router::new()
+        .route("/v1", get(routes::v1_landing))
+        .route("/v1/models", get(routes::models))
+        .route("/api/{provider}/models", get(routes::provider_models))
+        .route("/v1/providers", get(routes::providers))
+        .route("/v1/providers/{provider}", get(routes::provider_detail))
+        .route("/v1/chat/completions", post(routes::chat))
+        .route(
+            "/api/{provider}/chat/completions",
+            post(routes::chat_provider),
+        )
+        .route(
+            "/api/{provider}/{model}/chat/completions",
+            post(routes::chat_provider_model),
+        )
+        .route("/raw/{provider}/chat/completions", post(routes::chat_raw))
+        .route(
+            "/custom/{provider}/chat/completions",
+            post(routes::chat_custom),
+        )
+        .route("/v1/images/generations", post(routes::images))
+        .route("/v1/images/generate", post(routes::images))
+        .route("/v1/media/generate", post(routes::images))
+        .route(
+            "/api/{provider}/images/generations",
+            post(routes::images_provider),
+        )
+        .route("/backend-api/v2/version", get(routes::gui_version))
+        .route("/backend-api/v2/models", get(routes::gui_models))
+        .route(
+            "/backend-api/v2/models/{provider}",
+            get(routes::gui_provider_models),
+        )
+        .route("/backend-api/v2/providers", get(routes::gui_providers))
+        .route(
+            "/backend-api/v2/conversation",
+            post(routes::gui_conversation),
+        )
+        .route("/media/{*name}", get(routes::media))
+        .route("/thumbnail/{*name}", get(routes::media))
+        .route("/health", get(health))
+        .route("/healthz", get(health));
+
+    let api = if st.cfg.gui {
+        api.merge(web::router())
+    } else {
+        api.route("/", get(routes::v1_landing))
+    };
+
+    api.fallback(routes::fallback)
+        .layer(middleware::from_fn_with_state(st.clone(), auth))
+        .layer(DefaultBodyLimit::max(st.cfg.max_body_bytes))
+        .layer(CorsLayer::permissive())
+        .layer(TraceLayer::new_for_http())
+        .with_state(st)
+}
+
+/// Run the server until Ctrl-C / SIGTERM.
+pub async fn serve(cfg: ServerConfig, bridge: Bridge) -> anyhow::Result<()> {
+    let bind = cfg.bind;
+    let st = AppState::new(cfg, bridge.clone());
+    // Warm up the Python worker in the background so the first request is fast.
+    tokio::spawn(async move {
+        if let Err(e) = bridge.start().await {
+            tracing::error!("provider worker failed to start: {e}");
+        }
+    });
+    let app = router(st);
+    let listener = tokio::net::TcpListener::bind(bind).await?;
+    tracing::info!("g4f-rs listening on http://{}", listener.local_addr()?);
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal())
+        .await?;
+    Ok(())
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let term = async {
+        if let Ok(mut s) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        {
+            s.recv().await;
+        }
+    };
+    #[cfg(not(unix))]
+    let term = std::future::pending::<()>();
+    tokio::select! { _ = ctrl_c => {}, _ = term => {} }
+}
+
+pub(crate) fn status(code: u16) -> StatusCode {
+    StatusCode::from_u16(code).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn constant_time_eq() {
+        assert!(secure_eq("abc", "abc"));
+        assert!(!secure_eq("abc", "abd"));
+        assert!(!secure_eq("abc", "abcd"));
+        assert!(!secure_eq("", "a"));
+    }
+
+    #[test]
+    fn token_extraction() {
+        let mut h = HeaderMap::new();
+        h.insert(header::AUTHORIZATION, "Bearer  secret ".parse().unwrap());
+        assert_eq!(request_token(&h).as_deref(), Some("secret"));
+        let mut h = HeaderMap::new();
+        h.insert("x-api-key", "k".parse().unwrap());
+        assert_eq!(request_token(&h).as_deref(), Some("k"));
+    }
+}
