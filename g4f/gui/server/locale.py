@@ -97,7 +97,10 @@ COMMON_COPY = {
 }
 
 _LOCALE_PREFIX = re.compile(r"^/([A-Za-z]{2})(?=/|$)")
-_PROTECTED_BLOCKS = re.compile(r"(<script\b.*?</script\s*>|<style\b.*?</style\s*>|<!--.*?-->)", re.I | re.S)
+_PROTECTED_BLOCKS = re.compile(
+    r"(<script\b.*?</script(?:\s+[^>]*)?\s*>|<style\b.*?</style(?:\s+[^>]*)?\s*>|<!--.*?--(?:!?)>)",
+    re.I | re.S,
+)
 _TEXT_NODE = re.compile(r">([^<]+)<", re.S)
 _TAG = re.compile(r"<[a-zA-Z][^>]*>", re.S)
 _URL_ATTR = re.compile(r'(\s(?:href|src|action|poster)\s*=\s*)(["\'])(.*?)\2', re.I | re.S)
