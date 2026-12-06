@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import json
 import logging
 
 from typing import AsyncIterator, Iterator, AsyncGenerator, Optional
@@ -88,3 +89,52 @@ async def safe_aclose(generator: AsyncGenerator) -> None:
             await generator.aclose()
     except Exception as e:
         logging.warning(f"Error while closing generator: {e}")
+
+
+def merge_tool_calls(existing: Optional[list], new: Optional[list]) -> list:
+    """Merge streamed tool-call fragments into complete tool calls.
+
+    Providers yield OpenAI style deltas: the first fragment of a call carries
+    ``id``/``function.name``, later fragments only carry an ``index`` and more
+    ``function.arguments``.  A fragment that repeats a known ``id`` together
+    with a name replaces the call (cumulative providers); any other fragment
+    with a new id or index starts a new call.
+    """
+    result = list(existing or [])
+    for fragment in new or []:
+        if not isinstance(fragment, dict):
+            continue
+        fragment = dict(fragment)
+        function = dict(fragment.get("function") or {})
+        arguments = function.get("arguments")
+        if arguments is not None and not isinstance(arguments, str):
+            try:
+                arguments = json.dumps(arguments)
+            except (TypeError, ValueError):
+                arguments = str(arguments)
+        index, call_id, name = fragment.get("index"), fragment.get("id"), function.get("name")
+        target = None
+        for call in reversed(result):
+            same_index = index is not None and call.get("index") == index
+            same_id = call_id is not None and call.get("id") == call_id
+            if same_id or (same_index and not call_id):
+                target = call
+                break
+        if target is None or (call_id and name and target.get("id") == call_id
+                              and (target.get("function") or {}).get("name")):
+            function["arguments"] = arguments or ""
+            fragment["function"] = function
+            if target is not None:
+                result[result.index(target)] = fragment
+            else:
+                result.append(fragment)
+            continue
+        target_function = dict(target.get("function") or {})
+        if name and not target_function.get("name"):
+            target_function["name"] = name
+        if arguments:
+            target_function["arguments"] = (target_function.get("arguments") or "") + arguments
+        target["function"] = target_function
+        if call_id and not target.get("id"):
+            target["id"] = call_id
+    return result

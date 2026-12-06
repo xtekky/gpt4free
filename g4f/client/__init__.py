@@ -30,7 +30,7 @@ from .models import ClientModels
 from .types import IterResponse, Client as BaseClient
 from .factory import AbstractClientFactory, create_custom_provider
 from .service import convert_to_provider
-from .helper import find_stop, filter_json, filter_none, safe_aclose
+from .helper import find_stop, filter_json, filter_none, safe_aclose, merge_tool_calls
 from .. import debug
 
 ChatCompletionResponseType = Iterator[
@@ -57,6 +57,21 @@ def add_chunk(content, chunk):
     elif not isinstance(chunk, (Reasoning, ToolCalls)):
         content = str(content) + str(chunk)
     return content
+
+
+def _is_empty_reasoning(chunk) -> bool:
+    """True for bare end-of-thinking markers, i.e. Reasoning(status="").
+
+    They carry no text; rendering them would inject a stray newline into the
+    reasoning stream of API clients.
+    """
+    return (
+        isinstance(chunk, Reasoning)
+        and chunk.token is None
+        and chunk.is_thinking is None
+        and chunk.label is None
+        and not chunk.status
+    )
 
 
 def resolve_media(kwargs: dict, image=None, image_name: str = None) -> None:
@@ -103,6 +118,8 @@ def iter_response(
         response = to_sync_generator(response)
 
     for chunk in response:
+        if _is_empty_reasoning(chunk):
+            continue
         if isinstance(chunk, FinishReason):
             finish_reason = chunk.reason
             continue
@@ -111,7 +128,7 @@ def iter_response(
             continue
         elif isinstance(chunk, ToolCalls):
             if not stream:
-                tool_calls = chunk.get_list()
+                tool_calls = merge_tool_calls(tool_calls, chunk.get_list())
                 continue
         elif isinstance(chunk, Usage):
             usage = chunk
@@ -221,6 +238,8 @@ async def async_iter_response(
 
     try:
         async for chunk in response:
+            if _is_empty_reasoning(chunk):
+                continue
             if isinstance(chunk, FinishReason):
                 finish_reason = chunk.reason
                 continue
@@ -229,7 +248,7 @@ async def async_iter_response(
                 continue
             elif isinstance(chunk, ToolCalls):
                 if not stream:
-                    tool_calls = chunk.get_list()
+                    tool_calls = merge_tool_calls(tool_calls, chunk.get_list())
                     continue
             elif isinstance(chunk, Usage):
                 usage = chunk
