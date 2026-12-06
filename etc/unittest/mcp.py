@@ -37,6 +37,68 @@ except ImportError:
 _TOOL_COUNT = len(MCPServer().tools)
 
 
+class TestResolveWorkspacePath(unittest.TestCase):
+    def setUp(self):
+        from g4f.mcp import pa_provider
+
+        self.provider = pa_provider
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.base = Path(self.temp.name)
+        self.root = self.base / "workspace"
+        self.secret = self.base / "secret" / "user"
+        self.root.mkdir()
+        self.secret.mkdir(parents=True)
+        self.patches = (
+            mock.patch.object(pa_provider, "get_workspace_dir", return_value=self.root),
+            mock.patch.object(pa_provider, "get_secret_workspace_dir", return_value=self.secret),
+        )
+        for patch in self.patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_root_and_secret_read_write_and_fallback(self):
+        resolve = self.provider.resolve_workspace_path
+        (self.root / "file.txt").write_text("root")
+        self.assertEqual(resolve("file.txt"), (self.root / "file.txt", self.root))
+        self.assertEqual(resolve("file.txt", "user", "secret"), (self.root / "file.txt", self.root))
+        self.assertEqual(resolve("file.txt", "user", "secret", True), (self.secret / "file.txt", self.secret))
+        (self.secret / "file.txt").write_text("secret")
+        self.assertEqual(resolve("file.txt", "user", "secret"), (self.secret / "file.txt", self.secret))
+        self.assertEqual(resolve("file.txt", workspace_secret="secret"), (self.root / "file.txt", self.root))
+
+    def test_contained_paths_keep_original_resolution(self):
+        resolve = self.provider.resolve_workspace_path
+        for path in ("", ".", "sub/../file.txt", " file.txt ", str(self.root / "file.txt")):
+            with self.subTest(path=path):
+                self.assertEqual(resolve(path), ((self.root / path).resolve(), self.root))
+
+    @unittest.skipUnless(os.name == "nt", "Windows paths are case-insensitive")
+    def test_contained_absolute_path_with_different_case(self):
+        target, workspace = self.provider.resolve_workspace_path(str(self.root).swapcase() + "\\file.txt")
+        self.assertEqual(target, self.root / "file.txt")
+        self.assertEqual(workspace, self.root)
+
+    def test_escape_rejected_on_every_branch(self):
+        resolve = self.provider.resolve_workspace_path
+        outside = self.base / "workspace-other"
+        outside.mkdir()
+        (self.root / "link").symlink_to(outside, target_is_directory=True)
+        (self.secret / "link").symlink_to(outside, target_is_directory=True)
+        for path in ("../workspace-other/file.txt", str(outside / "file.txt"), "link/file.txt"):
+            for user, secret, write in ((None, None, False), ("user", "secret", False), ("user", "secret", True)):
+                with self.subTest(path=path, user=user, write=write):
+                    with self.assertRaisesRegex(ValueError, "Path traversal is not allowed"):
+                        resolve(path, user, secret, write)
+
+    def test_secret_read_fallback_rejects_root_symlink_escape(self):
+        outside = self.base / "outside"
+        outside.mkdir()
+        (self.root / "link").symlink_to(outside, target_is_directory=True)
+        with self.assertRaisesRegex(ValueError, "Path traversal is not allowed"):
+            self.provider.resolve_workspace_path("link/file.txt", "user", "secret")
+
+
 class TestMobileMcpChatBootstrap(unittest.TestCase):
     """The chat page learns about the native server only on Android hosts."""
 

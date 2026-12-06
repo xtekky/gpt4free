@@ -173,19 +173,33 @@ def resolve_workspace_path(
     resolved path to use and *workspace_root* is the workspace root that
     contains it (used for containment checks).
     """
+    def _resolve_in_workspace(workspace_root: Path, candidate_rel_path: str) -> Path:
+        candidate_str = _os.path.realpath(workspace_root / candidate_rel_path)
+        root_str = str(workspace_root)
+        candidate_key = _os.path.normcase(candidate_str)
+        root_key = _os.path.normcase(root_str)
+        if not (candidate_key == root_key or candidate_key.startswith(_os.path.join(root_key, ""))):
+            raise ValueError("Path traversal is not allowed")
+        candidate = Path(candidate_str)
+        try:
+            candidate.relative_to(workspace_root)
+        except ValueError as exc:
+            raise ValueError("Path traversal is not allowed") from exc
+        return candidate
+
     root = get_workspace_dir().resolve()
     if workspace_secret and user_id:
-        user_ws = get_secret_workspace_dir(user_id).resolve()
-        target = (user_ws / rel_path).resolve()
+        user_ws = Path(_os.path.realpath(get_secret_workspace_dir(user_id)))
+        target = _resolve_in_workspace(user_ws, rel_path)
         if for_write:
             return target, user_ws
         # Read: check secret workspace first, fall back to root
         if target.exists():
             return target, user_ws
         # Fall back to root workspace
-        target = (root / rel_path).resolve()
+        target = _resolve_in_workspace(root, rel_path)
         return target, root
-    target = (root / rel_path).resolve()
+    target = _resolve_in_workspace(root, rel_path)
     return target, root
 
 
