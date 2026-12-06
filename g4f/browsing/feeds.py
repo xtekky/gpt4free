@@ -20,7 +20,6 @@ from typing import Dict, Iterable, List, Optional
 from urllib.parse import urlparse
 
 _MAX_FEED_BYTES = 4 * 1024 * 1024
-_TAG_RE = re.compile(r"<[^>]+>")
 _WS_RE = re.compile(r"\s+")
 
 
@@ -55,7 +54,20 @@ def clean_text(value: Optional[str]) -> str:
     if not value:
         return ""
     text = html.unescape(str(value))
-    text = _TAG_RE.sub(" ", text)
+    parts = []
+    pos = 0
+    while True:
+        start = text.find("<", pos)
+        if start < 0:
+            break
+        end = text.find(">", start + 1)
+        if end < 0:
+            break
+        parts.append(text[pos:start])
+        parts.append("<>" if end == start + 1 else " ")
+        pos = end + 1
+    parts.append(text[pos:])
+    text = "".join(parts)
     return _WS_RE.sub(" ", text).strip()
 
 

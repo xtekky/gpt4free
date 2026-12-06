@@ -17,6 +17,7 @@ from g4f.browsing import (
 from g4f.browsing import triggers as trigger_module
 from g4f.browsing.browse import extract_text, parse_exa_text
 from g4f.browsing.browse import _parse_mcp_response
+from g4f.browsing.feeds import clean_text
 
 RSS = """<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0">
@@ -83,6 +84,25 @@ class TestCatalog(unittest.TestCase):
 
 
 class TestFeeds(unittest.TestCase):
+    def test_clean_text_markup_and_malformed_delimiters(self):
+        cases = (
+            (None, ""),
+            ("  &lt;p&gt;Hello &amp; goodbye&lt;/p&gt;  ", "Hello & goodbye"),
+            ("one<b>two</b><br>three", "one two three"),
+            ("before <> after <unfinished", "before <> after <unfinished"),
+            ("before <<tag> after", "before after"),
+            ("2 < 3 and 4 > 1", "2 1"),
+            ('<a title="a > b">text</a>', 'b">text'),
+        )
+        for value, expected in cases:
+            with self.subTest(value=value):
+                self.assertEqual(clean_text(value), expected)
+
+    def test_clean_text_many_unterminated_opening_delimiters(self):
+        value = "<" * 200_000
+        self.assertEqual(clean_text(value), value)
+        self.assertEqual(clean_text(value + ">tail"), "tail")
+
     def test_parse_rss_and_normalise_items(self):
         feed = parse_feed(RSS, "https://example.com/feed.xml")
         self.assertEqual(feed["title"], "Example News")
