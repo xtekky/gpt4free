@@ -18,7 +18,7 @@ from flask import Flask, Response, redirect, request, jsonify, send_from_directo
 from werkzeug.exceptions import NotFound
 from typing import Generator
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qsl, urlencode, urlunsplit
 
 from ...proxy.constants import (
     _PROXY_DROP_REQUEST_HEADERS,
@@ -1250,8 +1250,13 @@ class Backend_Api(Api):
             body = request.get_data()
             if len(body) > _PROXY_MAX_BODY_SIZE:
                 return jsonify({"error": {"message": "Request body too large"}}), 413
-            query_string = request.query_string.decode("latin1")
-            target_url = f"{url}?{query_string}" if query_string else url
+            path = parsed.path or "/"
+            if not path.startswith("/"):
+                path = f"/{path}"
+            upstream_query = parse_qsl(parsed.query, keep_blank_values=True)
+            request_query = parse_qsl(request.query_string.decode("latin1"), keep_blank_values=True)
+            merged_query = urlencode(upstream_query + request_query, doseq=True)
+            target_url = urlunsplit(("https", host, path, merged_query, ""))
             headers = {
                 key: value
                 for key, value in request.headers.items()
