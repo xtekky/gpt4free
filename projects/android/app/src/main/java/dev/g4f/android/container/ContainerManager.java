@@ -559,6 +559,7 @@ public final class ContainerManager {
     }
 
     private void extractTar(InputStream in, File destination, String stripPrefix) throws IOException {
+        File destinationRoot = destination.getCanonicalFile();
         try (TarArchiveInputStream tar = new TarArchiveInputStream(in)) {
             TarArchiveEntry entry;
             while ((entry = tar.getNextTarEntry()) != null) {
@@ -574,7 +575,13 @@ public final class ContainerManager {
                     Log.w("g4f-container", "Skipping unsafe tar entry: " + entry.getName());
                     continue;
                 }
-                File target = new File(destination, name);
+                final File target;
+                try {
+                    target = resolveSafeChild(destinationRoot, name);
+                } catch (IOException e) {
+                    Log.w("g4f-container", "Skipping path-escaping tar entry: " + entry.getName());
+                    continue;
+                }
                 if (entry.isDirectory()) {
                     // A stale symlink here must not redirect mkdirs() outside the rootfs.
                     target.delete();
@@ -598,7 +605,13 @@ public final class ContainerManager {
                     if (!isSafeRelativePath(linkName)) continue;
                     target.getParentFile().mkdirs();
                     target.delete();
-                    File linkTarget = new File(destination, linkName);
+                    final File linkTarget;
+                    try {
+                        linkTarget = resolveSafeChild(destinationRoot, linkName);
+                    } catch (IOException e) {
+                        Log.w("g4f-container", "Skipping path-escaping hardlink target: " + entry.getLinkName());
+                        continue;
+                    }
                     try {
                         Os.link(linkTarget.getAbsolutePath(), target.getAbsolutePath());
                     } catch (Exception ignored) {
@@ -643,6 +656,14 @@ public final class ContainerManager {
             if (part.equals("..")) return false;
         }
         return true;
+    }
+
+    private static File resolveSafeChild(File destinationRoot, String relativeName) throws IOException {
+        File candidate = new File(destinationRoot, relativeName).getCanonicalFile();
+        if (!candidate.toPath().startsWith(destinationRoot.toPath())) {
+            throw new IOException("Archive entry escapes destination: " + relativeName);
+        }
+        return candidate;
     }
 
     /** Split a path into safe segments, resolving "." and ".." lexically. */
