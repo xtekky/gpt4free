@@ -179,15 +179,23 @@ def resolve_workspace_path(
     """
     def _resolve_in_workspace(workspace_root: Path, candidate_rel_path: str) -> Path:
         workspace_root_resolved = workspace_root.resolve()
-        normalized_rel = (candidate_rel_path or "").strip()
-        rel_obj = Path(normalized_rel)
+        normalized_rel = (candidate_rel_path or "").strip().replace("\\", "/")
 
         # Pre-validate untrusted path input: must stay a relative path fragment.
-        if rel_obj.is_absolute() or any(part == ".." for part in rel_obj.parts):
-            raise ValueError("Path traversal is not allowed")
-        if getattr(rel_obj, "drive", "") or (getattr(rel_obj, "root", "") and rel_obj.root not in ("", ".")):
+        if (
+            not normalized_rel
+            or "\x00" in normalized_rel
+            or normalized_rel.startswith("/")
+            or normalized_rel.startswith("//")
+            or re.match(r"^[A-Za-z]:", normalized_rel)
+        ):
             raise ValueError("Path traversal is not allowed")
 
+        parts = normalized_rel.split("/")
+        if any(part in ("", ".", "..") for part in parts):
+            raise ValueError("Path traversal is not allowed")
+
+        rel_obj = Path(*parts)
         candidate = (workspace_root_resolved / rel_obj).resolve()
         try:
             candidate.relative_to(workspace_root_resolved)
