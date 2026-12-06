@@ -51,6 +51,60 @@ class TestSandboxCliNodejs(unittest.TestCase):
         result = self.run_cli("help")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("sandbox-cli nodejs", result.stdout)
+        self.assertIn("sandbox-cli ensure_nodejs", result.stdout)
+
+    def test_freeflow_gets_a_version_aware_nodejs_installer(self):
+        source = CLI.read_text(encoding="utf-8")
+        self.assertIn("nodejs_is_freeflow_ready()", source)
+        self.assertIn("ensure_nodejs()", source)
+        self.assertIn('Node.js >=22.19 and npm are required by freeflow', source)
+        # freeflow needs type stripping (>=22.19), so the npm-only ensure_node
+        # check is not enough when Debian ships an older nodejs.
+        freeflow = source[source.index("ensure_freeflow_api() {"):]
+        freeflow = freeflow[:freeflow.index("show_freeflow_access()")]
+        self.assertIn("ensure_nodejs", freeflow)
+        self.assertNotIn("    ensure_node\n", freeflow)
+        start = source[source.index("start_freeflow_api() {"):]
+        start = start[:start.index("\n}\n", start.index("start_freeflow_api() {"))]
+        self.assertIn("ensure_nodejs", start)
+        self.assertIn("ensure_nodejs|ensure-nodejs)", source)
+
+    def test_freeflow_ready_version_matches_type_stripping_support(self):
+        source = CLI.read_text(encoding="utf-8")
+        function = source[
+            source.index("nodejs_is_freeflow_ready()"):
+            source.index("\n}\n", source.index("nodejs_is_freeflow_ready()"))
+        ] + "\n}\n"
+        script = (
+            'have() { command -v "$1" >/dev/null 2>&1; }\n'
+            + function
+            + "nodejs_is_freeflow_ready\n"
+        )
+        cases = {
+            "v22.19.0": 0,
+            "v24.0.0": 0,
+            "v22.18.9": 1,
+            "v20.11.1": 1,
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            bindir = Path(directory)
+            for version, expected in cases.items():
+                (bindir / "node").write_text(
+                    "#!/bin/sh\necho %s\n" % version, encoding="utf-8")
+                (bindir / "npm").write_text(
+                    "#!/bin/sh\necho 10.0.0\n", encoding="utf-8")
+                (bindir / "node").chmod(0o755)
+                (bindir / "npm").chmod(0o755)
+                env = os.environ.copy()
+                env["PATH"] = "%s:%s" % (bindir, env.get("PATH", ""))
+                result = subprocess.run(
+                    ["bash", "-c", script], env=env, capture_output=True,
+                    text=True, timeout=10,
+                )
+                self.assertEqual(
+                    result.returncode, expected,
+                    "%s: %s" % (version, result.stderr),
+                )
 
     def test_installer_uses_current_release_with_apt_fallback(self):
         source = CLI.read_text(encoding="utf-8")

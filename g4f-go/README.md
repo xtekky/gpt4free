@@ -296,7 +296,8 @@ prints the bearer token from `~/.pi/agent/token`. The daemon stays in the
 foreground until Ctrl-C, and logs to `~/.pi/agent/pi-freeflow.log`. Existing
 OMP/Pi installs are reused when present; otherwise the package is installed
 with `npm` or Bun. Node.js >= 22.19 is preferred; Bun >= 1.0 runs the
-TypeScript daemon when Node.js is unavailable or too old. Set
+TypeScript daemon when Node.js is unavailable or too old. In the sandbox,
+`sandbox-cli ensure_nodejs` installs a supported Node.js and npm. Set
 `G4F_FREEFLOW_HOME` to move the private install, or
 `PI_FREEFLOW_DATA_DIR`/`PI_FREEFLOW_PORT` to match the extension's own settings.
 

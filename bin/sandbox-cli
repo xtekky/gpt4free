@@ -13,6 +13,7 @@
 #   sandbox-cli uninstall       remove g4f-go and its managed data
 #   sandbox-cli list            list the tools the desktop menu knows about
 #   sandbox-cli nodejs          install the newest Node.js (Current) + npm
+#   sandbox-cli ensure_nodejs   install Node.js >=22.19 + npm (freeflow runtime)
 #   sandbox-cli urls            print the public URLs served by the g4f API
 #   sandbox-cli hosts           print the /etc/hosts entries for the app domains
 #   sandbox-cli harness         run a coding agent on the g4f API and models
@@ -1017,6 +1018,37 @@ ensure_node() {
     have npm || die "npm not found after installing nodejs/npm"
 }
 
+# Node runs pi-freeflow's TypeScript daemon through --experimental-strip-types,
+# which is only complete from 22.19 on. Debian's nodejs can be much older, so
+# freeflow gets its own check instead of the npm-only ensure_node above.
+nodejs_is_freeflow_ready() {
+    local version major minor
+    have node && have npm || return 1
+    version="$(node --version 2>/dev/null)" || return 1
+    version="${version#v}"
+    [ "$version" != "${version#*.}" ] || return 1
+    major="${version%%.*}"
+    minor="${version#*.}"
+    minor="${minor%%.*}"
+    case "$major" in ''|*[!0-9]*) return 1 ;; esac
+    case "$minor" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$major" -gt 22 ] || { [ "$major" -eq 22 ] && [ "$minor" -ge 19 ]; }
+}
+
+# Ensure the Node.js version freeflow needs, upgrading a too-old system package
+# (or an npm-less install) with the same NodeSource path as `sandbox-cli nodejs`.
+ensure_nodejs() {
+    nodejs_is_freeflow_ready && return 0
+    log "installing Node.js >=22.19 + npm (needed by freeflow)..."
+    if ! install_nodejs_latest; then
+        log "falling back to Debian's nodejs/npm packages"
+        as_root apt-get update -qq || die "apt-get update failed"
+        as_root apt-get install -y -qq nodejs npm || die "could not install nodejs/npm"
+    fi
+    nodejs_is_freeflow_ready \
+        || die "Node.js >=22.19 and npm are required by freeflow (found $(node --version 2>/dev/null || echo none))"
+}
+
 # Some vendor installers (Kiro CLI) unpack a .zip; the image ships zip but not
 # unzip, so pull it in on demand.
 ensure_unzip() {
@@ -1382,6 +1414,7 @@ pi_freeflow_package_dir() {
 # any existing install (g4f-go, OMP plugin or Pi package). Otherwise install the
 # npm package standalone, without requiring Pi or OMP.
 ensure_freeflow_api() {
+    ensure_nodejs
     pi_freeflow_package_dir >/dev/null && return 0
     local root="${G4F_FREEFLOW_HOME:-$HOME/.g4f/freeflow}"
     if have g4f-go; then
@@ -1389,7 +1422,6 @@ ensure_freeflow_api() {
         g4f-go freeflow install || die "g4f-go freeflow install failed"
         pi_freeflow_package_dir >/dev/null && return 0
     fi
-    ensure_node
     mkdir -p "$root" || die "cannot create $root"
     log "installing pi-freeflow (npm, no Pi/OMP required)..."
     npm install --prefix "$root" --no-audit --no-fund "$PI_FREEFLOW_PLUGIN@latest" \
@@ -1437,6 +1469,7 @@ hold_freeflow_lease() {
 # lease-less grace window is stretched: this entry *is* the client of record.
 start_freeflow_api() {
     local src dir token_file pid i
+    ensure_nodejs
     src="$(pi_freeflow_package_dir)" \
         || die "pi-freeflow is not installed; run: sandbox-cli install pi-freeflow"
     dir="$HOME/.local/share/pi-freeflow-daemon"
@@ -4540,6 +4573,7 @@ usage: sandbox-cli <tool> [args...]   install (first click) and run a desktop to
        sandbox-cli uninstall          remove g4f-go and its managed data
        sandbox-cli list               list the tools behind the desktop menu
        sandbox-cli nodejs             install the newest Node.js (Current) + npm
+       sandbox-cli ensure_nodejs      install Node.js >=22.19 + npm (freeflow runtime)
        sandbox-cli urls               print the public URLs served by the g4f API
        sandbox-cli hosts              print the /etc/hosts entries for the app domains
        sandbox-cli harness            run a coding agent on the g4f API and models
@@ -4761,6 +4795,9 @@ list_bin_tools() {
 case "${1:-}" in
     ""|help|-h|--help)
         usage ;;
+    ensure_nodejs|ensure-nodejs)
+        ensure_nodejs
+        log "Node.js $(node --version) and npm $(npm --version) are ready for freeflow" ;;
     harness)
         shift
         harness_dispatch "$@" ;;

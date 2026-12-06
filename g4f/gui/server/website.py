@@ -6,13 +6,9 @@ import requests
 import re
 import time
 import hashlib
-import ipaddress
 from datetime import datetime
 from urllib.parse import quote_plus
 from flask import jsonify, send_from_directory, redirect, request, Response, abort
-from html import escape
-
-from .locale import BASE_URL, COPY, LOCALES, PAGES, page_path, seo_document
 
 from ...files import secure_filename
 from ...cookies import get_cookies_dir
@@ -42,10 +38,6 @@ _LATEST_VERSION_TTL: float = 300.0
 # tools and min-requirement unit tests can use it without installing the GUI
 # extras. Re-exported here to keep the website API unchanged.
 from .mobile_bootstrap import (
-    _MOBILE_MCP_BOOTSTRAP,
-    inject_mobile_mcp_bootstrap,
-    mobile_mcp_enabled,
-    mobile_mcp_origin,
     with_mobile_mcp_bootstrap,
 )
 
@@ -199,6 +191,8 @@ class Website:
         self.routes = {
             "/": {"function": self._index, "methods": ["GET", "POST"]},
             "/chat/": {"function": self._chat, "methods": ["GET", "POST"]},
+            "/<locale>/chat/": {"function": self._chat, "methods": ["GET", "POST"]},
+            "/<locale>/chat/<filename>": {"function": self._chat, "methods": ["GET", "POST"]},
             "/<filename>.html": {"function": self._index, "methods": ["GET", "POST"]},
             "/chat/<filename>": {"function": self._chat, "methods": ["GET", "POST"]},
             "/v<version>": {"function": self._versioned, "methods": ["GET"]},
@@ -235,10 +229,6 @@ class Website:
             "/providers/": {"function": self._providers, "methods": ["GET"]},
             "/providers.html": {"function": self._providers, "methods": ["GET"]},
             "/providers/<name>": {"function": self._provider_detail, "methods": ["GET"]},
-            "/headers": {"function": self._headers, "methods": ["GET"]},
-            "/country-ip": {"function": self._country_ip, "methods": ["GET"]},
-            "/meta": {"function": self._meta, "methods": ["GET"]},
-            "/sitemap.xml": {"function": self._sitemap, "methods": ["GET"]},
         }
 
     def _headers(self):
@@ -250,84 +240,12 @@ class Website:
         response.headers["Cache-Control"] = "no-store"
         return response
 
-    def _country_ip(self):
-        # remote_addr is set by the web server; never trust client-supplied X-Forwarded-For.
-        ip = request.remote_addr
-        try:
-            ip = str(ipaddress.ip_address(ip))
-        except (ValueError, TypeError):
-            ip = None
-        # This header is meaningful only when a trusted edge strips incoming
-        # copies and supplies its own country code.
-        country = request.headers.get("CF-IPCountry", "").upper()
-        if not re.fullmatch(r"[A-Z]{2}", country):
-            country = None
-        response = jsonify({"ip": ip, "country": country})
-        response.headers["Cache-Control"] = "no-store"
-        return response
-
-    def _meta(self, locale="en"):
-        locale = request.environ.get("g4f.locale", locale)
-        if locale not in LOCALES:
-            locale = "en"
-        response = jsonify({
-            "locale": locale,
-            "routes": {
-                page: {
-                    "url": BASE_URL + page_path(page, locale),
-                    "title": COPY[locale][page][0],
-                    "description": COPY[locale][page][1],
-                    "alternates": {lang: BASE_URL + page_path(page, lang) for lang in LOCALES},
-                }
-                for page in PAGES
-            },
-        })
-        response.headers["Content-Language"] = locale
-        return response
-
-    def _sitemap(self):
-        entries = []
-        for page in PAGES:
-            for locale in LOCALES:
-                url = BASE_URL + page_path(page, locale)
-                alternates = "".join(
-                    f'<xhtml:link rel="alternate" hreflang="{lang}" href="{escape(BASE_URL + page_path(page, lang), quote=True)}"/>'
-                    for lang in LOCALES
-                )
-                entries.append(f"<url><loc>{escape(url)}</loc>{alternates}</url>")
-        xml = ('<?xml version="1.0" encoding="UTF-8"?>'
-               '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" '
-               'xmlns:xhtml="http://www.w3.org/1999/xhtml">'
-               + "".join(entries) + "</urlset>")
-        return Response(xml, mimetype="application/xml")
-
     def _index(self, filename="home"):
         try:
             result = render(filename)
         except requests.RequestException:
             abort(404)
-        if request.method != "GET" or filename not in PAGES:
-            return result
-        # render() returns a prepared Response when the page is served from
-        # the local dist directory or from the download cache, and a plain
-        # HTML string when it was just fetched. seo_document() only accepts
-        # markup, so decorating a Response raised a TypeError (HTTP 500) on
-        # every cached request (e.g. the Android app polling "/").
-        if isinstance(result, Response):
-            if result.status_code != 200:
-                return result
-            if not (result.mimetype or "").startswith("text/html"):
-                return result
-            # send_from_directory() responses are in direct passthrough
-            # mode; materialise the body so it can be decorated.
-            result.direct_passthrough = False
-            decorated = seo_document(result.get_data(as_text=True), filename, "en")
-            response = Response(decorated, mimetype="text/html")
-            if "Cache-Control" in result.headers:
-                response.headers["Cache-Control"] = result.headers["Cache-Control"]
-            response.set_etag(hashlib.sha256(decorated.encode("utf-8")).hexdigest()[:32])
-            return response.make_conditional(request)
-        return seo_document(result, filename, "en")
+        return result
 
     def _agent(self):
         return render("agent")
@@ -743,12 +661,14 @@ class Website:
             response.headers["X-G4F-Gui-Commit"] = commit
         return response
 
-    def _chat(self, filename=""):
-        filename = f"chat/{filename}" if filename else "chat/index"
-        return with_mobile_mcp_bootstrap(render(filename), filename)
+    def _chat(self, filename="", locale="en"):
+        filename = f"chat/{filename}" if filename else "chat/index.html"
+        if locale and locale != "en":
+            filename = f"{locale}/{filename}"
+        return with_mobile_mcp_bootstrap(render(filename, STATIC_URL), filename)
 
     def _private(self, filename=""):
-        filename = f"private/{filename}" if filename else "private/index"
+        filename = f"private/{filename}" if filename else "private/index.html"
         return render(filename)
 
     def _dist(self, name: str):
