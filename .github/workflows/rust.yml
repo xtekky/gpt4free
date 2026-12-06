@@ -47,104 +47,104 @@ jobs:
           curl -sf http://127.0.0.1:1337/v1/providers | head -c 300
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:1337/v1/chat/completions -d '{}')" = "422"
 
-  binaries:
-    name: Build g4f (${{ matrix.target }})
-    needs: test
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, ext: "" }
-          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, ext: "" }
-          - { os: macos-latest, target: aarch64-apple-darwin, ext: "" }
-          - { os: windows-latest, target: x86_64-pc-windows-msvc, ext: ".exe" }
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: rust
-      - name: Build
-        working-directory: rust
-        run: cargo build --release --target ${{ matrix.target }} -p g4f-cli
-      - uses: actions/upload-artifact@v4
-        with:
-          name: g4f-${{ matrix.target }}
-          path: rust/target/${{ matrix.target }}/release/g4f${{ matrix.ext }}
+  # binaries:
+  #   name: Build g4f (${{ matrix.target }})
+  #   needs: test
+  #   strategy:
+  #     fail-fast: false
+  #     matrix:
+  #       include:
+  #         - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, ext: "" }
+  #         - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, ext: "" }
+  #         - { os: macos-latest, target: aarch64-apple-darwin, ext: "" }
+  #         - { os: windows-latest, target: x86_64-pc-windows-msvc, ext: ".exe" }
+  #   runs-on: ${{ matrix.os }}
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - uses: dtolnay/rust-toolchain@stable
+  #       with:
+  #         targets: ${{ matrix.target }}
+  #     - uses: Swatinem/rust-cache@v2
+  #       with:
+  #         workspaces: rust
+  #     - name: Build
+  #       working-directory: rust
+  #       run: cargo build --release --target ${{ matrix.target }} -p g4f-cli
+  #     - uses: actions/upload-artifact@v4
+  #       with:
+  #         name: g4f-${{ matrix.target }}
+  #         path: rust/target/${{ matrix.target }}/release/g4f${{ matrix.ext }}
 
-  android:
-    name: Android APK (Tauri)
-    needs: test
-    runs-on: ubuntu-latest
-    env:
-      NDK_VERSION: "27.2.12479018"
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-      - uses: android-actions/setup-android@v3
-        with:
-          # The legacy "tools" package no longer exists in the SDK repository;
-          # the action's default ("tools platform-tools") fails to resolve it.
-          packages: "platform-tools"
-      - name: Install NDK
-        run: |
-          sdkmanager --install "ndk;${NDK_VERSION}" "build-tools;34.0.0" "platforms;android-34"
-          echo "NDK_HOME=${ANDROID_HOME}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: rust/apps/g4f-app/src-tauri
-      - name: Install Tauri CLI
-        run: cargo install tauri-cli --version "^2" --locked
-      - name: Generate Android project
-        working-directory: rust/apps/g4f-app/src-tauri
-        run: |
-          cargo tauri icon icons/icon.png
-          cargo tauri android init --ci
-      - name: Build APK
-        working-directory: rust/apps/g4f-app/src-tauri
-        run: cargo tauri android build --apk --target aarch64 armv7 x86_64
-      - name: Sign APK
-        env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          BT="${ANDROID_HOME}/build-tools/34.0.0"
-          APK=$(find rust/apps/g4f-app/src-tauri/gen/android -name "*-unsigned.apk" | head -n1)
-          if [ -n "$KEYSTORE_B64" ]; then
-            printf '%s' "$KEYSTORE_B64" | tr -d '\r\n \t' | base64 -d > release.jks
-            KEYSTORE_PASSWORD="$(printf '%s' "${KEYSTORE_PASSWORD:-}" | tr -d '\r\n')"
-            KEY_ALIAS="$(printf '%s' "${KEY_ALIAS:-}" | tr -d '\r\n')"
-            KEY_PASSWORD="$(printf '%s' "${KEY_PASSWORD:-}" | tr -d '\r\n')"
-            if [ -z "$KEY_ALIAS" ]; then
-              KEY_ALIAS="$(keytool -list -keystore release.jks -storepass "$KEYSTORE_PASSWORD" 2>/dev/null | sed -n 's/^\([^,]*\),.*PrivateKeyEntry.*/\1/p' | head -n1)"
-              KEY_ALIAS="${KEY_ALIAS:-g4f}"
-            fi
-            if [ -z "$KEY_PASSWORD" ]; then
-              KEY_PASSWORD="$KEYSTORE_PASSWORD"
-            fi
-          else
-            # No signing secret configured: use a throw-away key so the APK is installable.
-            KEYSTORE_PASSWORD=android
-            KEY_ALIAS=g4f
-            KEY_PASSWORD=android
-            keytool -genkeypair -keystore release.jks -storepass "$KEYSTORE_PASSWORD" -keypass "$KEY_PASSWORD" \
-              -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=G4F CI"
-          fi
-          "$BT/zipalign" -f -p 4 "$APK" aligned.apk
-          "$BT/apksigner" sign --ks release.jks --ks-pass "pass:$KEYSTORE_PASSWORD" --ks-key-alias "$KEY_ALIAS" --key-pass "pass:$KEY_PASSWORD" --out g4f-app.apk aligned.apk
-          "$BT/apksigner" verify g4f-app.apk
-      - uses: actions/upload-artifact@v4
-        with:
-          name: g4f-app-android
-          path: g4f-app.apk
+  # android:
+  #   name: Android APK (Tauri)
+  #   needs: test
+  #   runs-on: ubuntu-latest
+  #   env:
+  #     NDK_VERSION: "27.2.12479018"
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - uses: actions/setup-java@v4
+  #       with:
+  #         distribution: temurin
+  #         java-version: "17"
+  #     - uses: android-actions/setup-android@v3
+  #       with:
+  #         # The legacy "tools" package no longer exists in the SDK repository;
+  #         # the action's default ("tools platform-tools") fails to resolve it.
+  #         packages: "platform-tools"
+  #     - name: Install NDK
+  #       run: |
+  #         sdkmanager --install "ndk;${NDK_VERSION}" "build-tools;34.0.0" "platforms;android-34"
+  #         echo "NDK_HOME=${ANDROID_HOME}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+  #     - uses: dtolnay/rust-toolchain@stable
+  #       with:
+  #         targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
+  #     - uses: Swatinem/rust-cache@v2
+  #       with:
+  #         workspaces: rust/apps/g4f-app/src-tauri
+  #     - name: Install Tauri CLI
+  #       run: cargo install tauri-cli --version "^2" --locked
+  #     - name: Generate Android project
+  #       working-directory: rust/apps/g4f-app/src-tauri
+  #       run: |
+  #         cargo tauri icon icons/icon.png
+  #         cargo tauri android init --ci
+  #     - name: Build APK
+  #       working-directory: rust/apps/g4f-app/src-tauri
+  #       run: cargo tauri android build --apk --target aarch64 armv7 x86_64
+  #     - name: Sign APK
+  #       env:
+  #         KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+  #         KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+  #         KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+  #         KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+  #       run: |
+  #         BT="${ANDROID_HOME}/build-tools/34.0.0"
+  #         APK=$(find rust/apps/g4f-app/src-tauri/gen/android -name "*-unsigned.apk" | head -n1)
+  #         if [ -n "$KEYSTORE_B64" ]; then
+  #           printf '%s' "$KEYSTORE_B64" | tr -d '\r\n \t' | base64 -d > release.jks
+  #           KEYSTORE_PASSWORD="$(printf '%s' "${KEYSTORE_PASSWORD:-}" | tr -d '\r\n')"
+  #           KEY_ALIAS="$(printf '%s' "${KEY_ALIAS:-}" | tr -d '\r\n')"
+  #           KEY_PASSWORD="$(printf '%s' "${KEY_PASSWORD:-}" | tr -d '\r\n')"
+  #           if [ -z "$KEY_ALIAS" ]; then
+  #             KEY_ALIAS="$(keytool -list -keystore release.jks -storepass "$KEYSTORE_PASSWORD" 2>/dev/null | sed -n 's/^\([^,]*\),.*PrivateKeyEntry.*/\1/p' | head -n1)"
+  #             KEY_ALIAS="${KEY_ALIAS:-g4f}"
+  #           fi
+  #           if [ -z "$KEY_PASSWORD" ]; then
+  #             KEY_PASSWORD="$KEYSTORE_PASSWORD"
+  #           fi
+  #         else
+  #           # No signing secret configured: use a throw-away key so the APK is installable.
+  #           KEYSTORE_PASSWORD=android
+  #           KEY_ALIAS=g4f
+  #           KEY_PASSWORD=android
+  #           keytool -genkeypair -keystore release.jks -storepass "$KEYSTORE_PASSWORD" -keypass "$KEY_PASSWORD" \
+  #             -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=G4F CI"
+  #         fi
+  #         "$BT/zipalign" -f -p 4 "$APK" aligned.apk
+  #         "$BT/apksigner" sign --ks release.jks --ks-pass "pass:$KEYSTORE_PASSWORD" --ks-key-alias "$KEY_ALIAS" --key-pass "pass:$KEY_PASSWORD" --out g4f-app.apk aligned.apk
+  #         "$BT/apksigner" verify g4f-app.apk
+  #     - uses: actions/upload-artifact@v4
+  #       with:
+  #         name: g4f-app-android
+  #         path: g4f-app.apk

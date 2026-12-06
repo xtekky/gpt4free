@@ -83,6 +83,138 @@ jobs:
           name: pypi-sdist
           path: dist/*.tar.gz
 
+  # Rust CLI (g4f-rs) - cross-compiled native binaries
+  build-g4f-rs:
+    name: Build g4f-rs (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, ext: "", archive: tar.gz }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, ext: "", archive: tar.gz }
+          - { os: macos-13, target: x86_64-apple-darwin, ext: "", archive: tar.gz }
+          - { os: macos-latest, target: aarch64-apple-darwin, ext: "", archive: tar.gz }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, ext: ".exe", archive: zip }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: Build g4f-rs
+        working-directory: rust
+        run: cargo build --release --target ${{ matrix.target }} -p g4f-cli
+      - name: Package g4f-rs
+        shell: bash
+        env:
+          G4F_VERSION: ${{ needs.prepare.outputs.version }}
+          TARGET: ${{ matrix.target }}
+          EXT: ${{ matrix.ext }}
+          ARCHIVE: ${{ matrix.archive }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist-g4f-rs
+          bin="rust/target/${TARGET}/release/g4f${EXT}"
+          outbin="g4f-rs${EXT}"
+          cp "$bin" "dist-g4f-rs/${outbin}"
+          if [ "$ARCHIVE" = "zip" ]; then
+            (cd dist-g4f-rs && 7z a "../dist-g4f-rs/g4f-rs-${G4F_VERSION}-${TARGET}.zip" "${outbin}")
+          else
+            tar -C dist-g4f-rs -czf "dist-g4f-rs/g4f-rs-${G4F_VERSION}-${TARGET}.tar.gz" "${outbin}"
+          fi
+          rm -f "dist-g4f-rs/${outbin}"
+          ls -la dist-g4f-rs/
+      - name: Upload g4f-rs artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: g4f-rs-${{ matrix.target }}
+          path: dist-g4f-rs/*
+          if-no-files-found: error
+
+  # Tauri Rust app (Android APK)
+  build-g4f-app-android:
+    name: Build g4f-app (Android APK)
+    runs-on: ubuntu-latest
+    needs: prepare
+    env:
+      NDK_VERSION: "27.2.12479018"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v4.0.4
+        with:
+          packages: "platform-tools"
+      - name: Install NDK
+        run: |
+          sdkmanager --install "ndk;${NDK_VERSION}" "build-tools;34.0.0" "platforms;android-34"
+          echo "NDK_HOME=${ANDROID_HOME}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust/apps/g4f-app/src-tauri
+      - name: Install Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
+      - name: Generate Android project
+        working-directory: rust/apps/g4f-app/src-tauri
+        run: |
+          cargo tauri icon icons/icon.png
+          cargo tauri android init --ci
+      - name: Build APK
+        working-directory: rust/apps/g4f-app/src-tauri
+        run: cargo tauri android build --apk --target aarch64 armv7 x86_64
+      - name: Sign APK
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          BT="${ANDROID_HOME}/build-tools/34.0.0"
+          APK=$(find rust/apps/g4f-app/src-tauri/gen/android -name "*-unsigned.apk" | head -n1)
+          if [ -z "$APK" ]; then
+            APK=$(find rust/apps/g4f-app/src-tauri/gen/android -name "*.apk" | head -n1)
+          fi
+          test -n "$APK"
+          if [ -n "${KEYSTORE_B64:-}" ]; then
+            printf '%s' "$KEYSTORE_B64" | tr -d '\r\n \t' | base64 -d > release.jks
+            KEYSTORE_PASSWORD="$(printf '%s' "${KEYSTORE_PASSWORD:-}" | tr -d '\r\n')"
+            KEY_ALIAS="$(printf '%s' "${KEY_ALIAS:-}" | tr -d '\r\n')"
+            KEY_PASSWORD="$(printf '%s' "${KEY_PASSWORD:-}" | tr -d '\r\n')"
+            if [ -z "$KEY_ALIAS" ]; then
+              KEY_ALIAS="$(keytool -list -keystore release.jks -storepass "$KEYSTORE_PASSWORD" 2>/dev/null | sed -n 's/^\([^,]*\),.*PrivateKeyEntry.*/\1/p' | head -n1)"
+              KEY_ALIAS="${KEY_ALIAS:-g4f}"
+            fi
+            if [ -z "$KEY_PASSWORD" ]; then
+              KEY_PASSWORD="$KEYSTORE_PASSWORD"
+            fi
+          else
+            # No signing secret configured: use a throw-away key so the APK is installable.
+            KEYSTORE_PASSWORD=android
+            KEY_ALIAS=g4f
+            KEY_PASSWORD=android
+            keytool -genkeypair -keystore release.jks -storepass "$KEYSTORE_PASSWORD" -keypass "$KEY_PASSWORD" \
+              -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=G4F CI"
+          fi
+          "$BT/zipalign" -f -p 4 "$APK" aligned.apk
+          "$BT/apksigner" sign --ks release.jks --ks-pass "pass:$KEYSTORE_PASSWORD" --ks-key-alias "$KEY_ALIAS" --key-pass "pass:$KEY_PASSWORD" --out g4f-app.apk aligned.apk
+          "$BT/apksigner" verify g4f-app.apk
+      - name: Upload g4f-app Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: g4f-app-android-apk
+          path: g4f-app.apk
+          if-no-files-found: error
+
   # Executables (built with g4f-go, no Nuitka)
   # Cross-compiles the Go launcher on ubuntu-latest for every OS/arch.
   # The embedded CPython runtime zips are generated by fetch-python.sh
@@ -459,7 +591,7 @@ jobs:
   # Release Creation
   create-release:
     runs-on: ubuntu-latest
-    needs: [prepare, build-pypi, build-g4f-go, build-android, build-extension]
+    needs: [prepare, build-pypi, build-g4f-rs, build-g4f-go, build-android, build-g4f-app-android, build-extension]
     if: needs.prepare.outputs.is_release == 'true'
     permissions:
       contents: write
@@ -481,11 +613,22 @@ jobs:
           path: ./release/g4f-go/individual
           pattern: g4f-go-*
           merge-multiple: true
+      - name: Download g4f-rs artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: ./release/g4f-rs
+          pattern: g4f-rs-*
+          merge-multiple: true
       - name: Download Android APK artifacts
         uses: actions/download-artifact@v4
         with:
           name: g4f-android-apk
           path: ./release/android
+      - name: Download g4f-app Android APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: g4f-app-android-apk
+          path: ./release/g4f-app-android
       - name: Download browser extension artifact
         uses: actions/download-artifact@v4
         with:
@@ -499,7 +642,9 @@ jobs:
           cp -v ./release/g4f-go/*.zip ./release/flat/ 2>/dev/null || true
           cp -v ./release/g4f-go/dist/*.zip ./release/flat/ 2>/dev/null || true
           cp -v ./release/g4f-go/individual/* ./release/flat/ 2>/dev/null || true
+          cp -v ./release/g4f-rs/* ./release/flat/ 2>/dev/null || true
           cp -v ./release/android/* ./release/flat/ 2>/dev/null || true
+          cp -v ./release/g4f-app-android/* ./release/flat/g4f-app-${{ needs.prepare.outputs.version }}.apk 2>/dev/null || true
           cp -v ./release/extension/* ./release/flat/ 2>/dev/null || true
           echo "--- Final release assets ---"
           find ./release/flat -type f | sort
@@ -515,6 +660,13 @@ jobs:
             **Python Package:**
             - PyPI: `pip install g4f==${{ needs.prepare.outputs.version }}`
 
+            **Executables (g4f-rs, native Rust, no Python runtime required):**
+            - Linux x64: `g4f-rs-${{ needs.prepare.outputs.version }}-x86_64-unknown-linux-gnu.tar.gz`
+            - Linux ARM64: `g4f-rs-${{ needs.prepare.outputs.version }}-aarch64-unknown-linux-gnu.tar.gz`
+            - macOS x64: `g4f-rs-${{ needs.prepare.outputs.version }}-x86_64-apple-darwin.tar.gz`
+            - macOS ARM64: `g4f-rs-${{ needs.prepare.outputs.version }}-aarch64-apple-darwin.tar.gz`
+            - Windows x64: `g4f-rs-${{ needs.prepare.outputs.version }}-x86_64-pc-windows-msvc.zip`
+
             **Executables (g4f-go, self-contained with embedded Python):**
             - Windows amd64: `g4f-go-${{ needs.prepare.outputs.version }}-windows-amd64.zip`
             - Linux x64: `g4f-go-${{ needs.prepare.outputs.version }}-linux-amd64.zip`
@@ -526,7 +678,8 @@ jobs:
             - Sandbox: `g4f-go sandbox` starts the small API-only image (`latest-slim`); `g4f-go sandbox --desktop` pulls the full desktop image only when needed. Termux/Android uses udocker automatically.
 
             **Android App:**
-            - Android APK: `g4f-${{ needs.prepare.outputs.version }}.apk`
+            - Android APK (container app): `g4f-${{ needs.prepare.outputs.version }}.apk`
+            - Android APK (Tauri Rust app): `g4f-app-${{ needs.prepare.outputs.version }}.apk`
 
             **Browser Extension (Chrome/Edge):**
             - `g4f-browser-extension-${{ needs.prepare.outputs.version }}.zip` (unzip, then load unpacked via `chrome://extensions`)
