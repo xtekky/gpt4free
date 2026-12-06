@@ -246,6 +246,15 @@ def _set_lang(html, locale):
     return html[: match.start()] + tag + html[match.end() :]
 
 
+_SEO_META_RE = re.compile(
+    r"""name=["']description["']"""
+    r"""|property=["']og:(?:url|title|description|locale)["']"""
+    r"""|name=["']twitter:(?:title|description)["']""",
+    re.I,
+)
+_SEO_LINK_RE = re.compile(r"""rel=["']canonical["']|hreflang=""", re.I)
+
+
 def _seo_document(html, page, locale):
     """Replace upstream SEO tags with canonical, locale-specific metadata."""
     if page not in COPY.get(locale, {}):
@@ -259,12 +268,17 @@ def _seo_document(html, page, locale):
         count=1,
         flags=re.I | re.S,
     )
-    html = re.sub(
-        r'<(?:meta\s+(?=[^>]*(?:name=["\']description["\']|property=["\']og:(?:url|title|description|locale)["\']|name=["\']twitter:(?:title|description)["\']))[^>]*|link\s+(?=[^>]*(?:rel=["\']canonical["\']|hreflang=))[^>]*)>',
-        "",
-        html,
-        flags=re.I,
-    )
+
+    def _strip_seo_tag(match):
+        tag = match.group(0)
+        lower = tag[:5].lower()
+        if lower.startswith("<meta"):
+            return "" if _SEO_META_RE.search(tag) else tag
+        if lower.startswith("<link"):
+            return "" if _SEO_LINK_RE.search(tag) else tag
+        return tag
+
+    html = re.sub(r"<(?:meta|link)\b[^>]*>", _strip_seo_tag, html, flags=re.I)
     tags = [
         f'<meta name="description" content="{escape(description, quote=True)}">',
         f'<meta property="og:title" content="{escape(title, quote=True)}">',

@@ -36,7 +36,7 @@ _INTERVAL_RE = re.compile(
 )
 _QUOTED_RE = re.compile(r"[\"“']([^\"”']{2,80})[\"”']")
 _ABOUT_RE = re.compile(
-    r"\b(?:about|mentioning|containing|matching|with|for)\s+(.+?)(?:[.!?]|$)",
+    r"\b(?:about|mentioning|containing|matching|with|for)\s+(\S[^.!?]{0,200})",
     re.IGNORECASE,
 )
 _INTERVALS = {"second": 1, "minute": 60, "hour": 3600, "day": 86400, "week": 604800}
@@ -100,10 +100,11 @@ def _normalise_source(source: Optional[Dict], prompt: str) -> Dict:
 
 
 def _extract_keywords(prompt: str) -> List[str]:
-    quoted = [value.strip() for value in _QUOTED_RE.findall(prompt or "") if value.strip()]
+    prompt = (prompt or "")[:500]
+    quoted = [value.strip() for value in _QUOTED_RE.findall(prompt) if value.strip()]
     if quoted:
         return quoted[:8]
-    match = _ABOUT_RE.search(prompt or "")
+    match = _ABOUT_RE.search(prompt)
     if match:
         phrase = match.group(1).strip(" ,.;:-")
         phrase = re.split(r"\b(?:every|each|and|then|until)\b", phrase, maxsplit=1)[0].strip(" ,.;:-")

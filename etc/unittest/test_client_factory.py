@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
+from urllib.parse import urlparse
 
 import requests
 
@@ -69,7 +70,10 @@ class TestLiveProviderRegistry(unittest.TestCase):
             utils.convert = {}
             utils.get_by_label.side_effect = ValueError("not a label")
             provider = AbstractClientFactory.create_provider(None, "default")
-        self.assertTrue(provider.base_url.startswith("https://g4f.space"))
+        self.assertEqual(
+            (urlparse(provider.base_url).scheme, urlparse(provider.base_url).hostname),
+            ("https", "g4f.space"),
+        )
         self.assertEqual(provider.default_model, "auto")
 
 
