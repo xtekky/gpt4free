@@ -394,16 +394,29 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
                     api_endpoint = f"{base_url.rstrip('/')}/chat/completions"
             if yield_request:
                 yield JsonRequest.from_dict(data)
-            async with session.post(api_endpoint, json=data, ssl=cls.ssl) as response:
-                async for chunk in read_response(
-                    response,
-                    stream,
-                    prompt,
-                    cls.get_dict(),
-                    download_media,
-                    yield_request=yield_request,
-                ):
-                    yield chunk
+            # Drop parameters this upstream already rejected earlier
+            cache_key = (base_url, model)
+            for key in _UNSUPPORTED_PARAMS.get(cache_key, ()):
+                data.pop(key, None)
+            if cache_key in _FLATTEN_CONTENT:
+                data["messages"] = flatten_text_content(data["messages"])
+            for _attempt in range(_MAX_COMPAT_RETRIES + 1):
+                async with session.post(api_endpoint, json=data, ssl=cls.ssl) as response:
+                    if response.status == 400 and _attempt < _MAX_COMPAT_RETRIES:
+                        error_text = await response.text()
+                        if _apply_compat_fix(data, error_text, cache_key):
+                            continue
+                        await raise_for_status(response, _extract_error_message(error_text))
+                    async for chunk in read_response(
+                        response,
+                        stream,
+                        prompt,
+                        cls.get_dict(),
+                        download_media,
+                        yield_request=yield_request,
+                    ):
+                        yield chunk
+                    return
 
     @classmethod
     def get_headers(
@@ -529,3 +542,101 @@ async def read_response(
         await raise_for_status(response)
         async for chunk in save_response_media(response, prompt, [model]):
             yield chunk
+
+
+# ---------------------------------------------------------------------------
+# Upstream compatibility self-healing
+#
+# Many OpenAI-compatible backends (Groq, Gemini's OpenAI endpoint, Cloudflare
+# Workers AI, ...) reject optional fields that clients such as Codex/Hermes
+# send (e.g. `prompt_cache_key`, `reasoning_effort`). Instead of failing the
+# whole request we drop the rejected field, retry once, and remember the
+# result per (base_url, model) so later requests skip the extra round trip.
+# ---------------------------------------------------------------------------
+import re as _re
+import json as _json
+
+_MAX_COMPAT_RETRIES = 3
+_UNSUPPORTED_PARAMS: dict = {}
+_FLATTEN_CONTENT: set = set()
+
+# Optional fields that are safe to drop without changing the request meaning.
+_DROPPABLE_PARAMS = {
+    "prompt_cache_key",
+    "reasoning_effort",
+    "stream_options",
+    "include_reasoning",
+    "search_settings",
+    "parallel_tool_calls",
+    "logit_bias",
+    "user",
+    "conversation",
+    "max_completion_tokens",
+    "service_tier",
+    "store",
+    "metadata",
+}
+
+_PARAM_PATTERNS = (
+    _re.compile(r"property '([A-Za-z0-9_]+)' is unsupported"),
+    _re.compile(r'Unknown name \\*"([A-Za-z0-9_]+)\\*"'),
+    _re.compile(r"`([A-Za-z0-9_]+)` is not supported"),
+    _re.compile(r"Unrecognized request argument supplied: ([A-Za-z0-9_]+)"),
+    _re.compile(r"'([A-Za-z0-9_]+)' is not (?:a )?(?:supported|permitted|allowed)"),
+    _re.compile(r"Extra inputs are not permitted[^\n]*?'([A-Za-z0-9_]+)'"),
+)
+
+
+def _extract_error_message(text: str) -> str:
+    try:
+        payload = _json.loads(text)
+    except (ValueError, TypeError):
+        return text
+    if isinstance(payload, list):
+        payload = payload[0] if payload else {}
+    if isinstance(payload, dict):
+        error = payload.get("error")
+        if isinstance(error, dict):
+            return error.get("message") or text
+        errors = payload.get("errors")
+        if isinstance(errors, list) and errors and isinstance(errors[0], dict):
+            return errors[0].get("message") or text
+        if isinstance(error, str):
+            return error
+    return text
+
+
+def flatten_text_content(messages: list) -> list:
+    """Turn text-only content-part arrays into plain strings."""
+    result = []
+    for message in messages:
+        content = message.get("content") if isinstance(message, dict) else None
+        if isinstance(content, list) and all(
+            isinstance(part, dict) and part.get("type", "text") == "text" for part in content
+        ):
+            message = {
+                **message,
+                "content": "\n".join(str(part.get("text", "")) for part in content),
+            }
+        result.append(message)
+    return result
+
+
+def _apply_compat_fix(data: dict, error_text: str, cache_key) -> bool:
+    """Mutate `data` to work around a 400 error. Returns True if a retry makes sense."""
+    for pattern in _PARAM_PATTERNS:
+        for name in pattern.findall(error_text):
+            if name in data and name in _DROPPABLE_PARAMS:
+                data.pop(name, None)
+                _UNSUPPORTED_PARAMS.setdefault(cache_key, set()).add(name)
+                debug.log(f"OpenaiTemplate: upstream rejected '{name}', retrying without it")
+                return True
+    # Cloudflare Workers AI style: content must be a string, not an array
+    if "not in 'array'" in error_text or "content must be a string" in error_text.lower():
+        flattened = flatten_text_content(data.get("messages", []))
+        if flattened != data.get("messages"):
+            data["messages"] = flattened
+            _FLATTEN_CONTENT.add(cache_key)
+            debug.log("OpenaiTemplate: upstream wants string content, retrying flattened")
+            return True
+    return False
