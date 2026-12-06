@@ -14,6 +14,8 @@ from email.utils import formatdate
 import os.path
 import hashlib
 import base64
+import socket
+import ipaddress
 from contextlib import asynccontextmanager
 from urllib.parse import quote_plus, unquote_plus, urlsplit
 from fastapi import FastAPI, Response, Request, UploadFile, Form, Depends, Header
@@ -3172,6 +3174,36 @@ class Api:
                 return ErrorResponse.from_message(
                     "Invalid or disallowed proxy URL", HTTP_400_BAD_REQUEST
                 )
+
+            def _is_public_ip(ip_text: str) -> bool:
+                try:
+                    ip_obj = ipaddress.ip_address(ip_text)
+                except ValueError:
+                    return False
+                return not (
+                    ip_obj.is_private
+                    or ip_obj.is_loopback
+                    or ip_obj.is_link_local
+                    or ip_obj.is_multicast
+                    or ip_obj.is_reserved
+                    or ip_obj.is_unspecified
+                )
+
+            def _host_resolves_to_public_ips(host: str) -> bool:
+                try:
+                    addrinfos = socket.getaddrinfo(host, None)
+                except socket.gaierror:
+                    return False
+                ips = {info[4][0] for info in addrinfos if info and len(info) > 4 and info[4]}
+                if not ips:
+                    return False
+                return all(_is_public_ip(ip) for ip in ips)
+
+            if not _host_resolves_to_public_ips(target_host):
+                return ErrorResponse.from_message(
+                    "Invalid or disallowed proxy URL", HTTP_400_BAD_REQUEST
+                )
+
             headers = {
                 key: value
                 for key, value in request.headers.items()
