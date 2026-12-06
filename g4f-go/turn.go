@@ -514,7 +514,7 @@ func turnNetwork(ip net.IP) (string, string) {
 
 // startEmbeddedTurn brings up the STUN/TURN listeners described by opts.
 func startEmbeddedTurn(ctx context.Context, opts *turnOptions) (*embeddedTurn, error) {
-	if opts.MinPort <= 0 || opts.MaxPort < opts.MinPort {
+	if opts.MinPort <= 0 || opts.MaxPort < opts.MinPort || opts.MinPort > 65535 || opts.MaxPort > 65535 {
 		return nil, fmt.Errorf("invalid relay port range %d-%d", opts.MinPort, opts.MaxPort)
 	}
 	if opts.Secret == "" {
