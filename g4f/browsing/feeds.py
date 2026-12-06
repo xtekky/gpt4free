@@ -185,11 +185,11 @@ def _validate_url(url: str, allow_local: bool = False) -> None:
         raise ValueError("Feed URL must be an absolute http(s) URL")
     try:
         from ..image import is_safe_url
+    except ImportError as exc:
+        raise ValueError("Feed URL validation is unavailable") from exc
 
-        if not is_safe_url(url, allow_local=allow_local):
-            raise ValueError("Feed URL is not a safe public address")
-    except ImportError:
-        pass
+    if not is_safe_url(url, allow_local=allow_local):
+        raise ValueError("Feed URL is not a safe public address")
 
 
 async def fetch_feed(
