@@ -14,8 +14,6 @@ from email.utils import formatdate
 import os.path
 import hashlib
 import base64
-import socket
-import ipaddress
 from contextlib import asynccontextmanager
 from urllib.parse import quote_plus, unquote_plus, urlsplit
 from fastapi import FastAPI, Response, Request, UploadFile, Form, Depends, Header
@@ -3144,10 +3142,6 @@ class Api:
             import aiohttp
 
             path = f"https://{path}"
-            if not is_safe_url(path):
-                return ErrorResponse.from_message(
-                    "Invalid or disallowed proxy URL", HTTP_400_BAD_REQUEST
-                )
             if request.method not in _PROXY_ALLOWED_METHODS:
                 return ErrorResponse.from_message(
                     "Method not allowed", HTTP_403_FORBIDDEN
@@ -3163,43 +3157,18 @@ class Api:
                     "Request body too large", HTTP_413_CONTENT_TOO_LARGE
                 )
             target_url = f"{path}?{request.url.query}" if request.url.query else path
-            parsed_target = urlsplit(target_url)
-            target_host = (parsed_target.hostname or "").lower()
+            try:
+                target_host = (urlsplit(target_url).hostname or "").lower()
+            except ValueError:
+                return ErrorResponse.from_message(
+                    "Invalid or disallowed proxy URL", HTTP_400_BAD_REQUEST
+                )
             allowed_hosts = PROXY_ALLOWED_HOSTS | {
                 host.strip().lower()
                 for host in os.environ.get("G4F_PROXY_ALLOWED_HOSTS", "").split(",")
                 if host.strip()
             }
-            if not target_host or target_host not in allowed_hosts:
-                return ErrorResponse.from_message(
-                    "Invalid or disallowed proxy URL", HTTP_400_BAD_REQUEST
-                )
-
-            def _is_public_ip(ip_text: str) -> bool:
-                try:
-                    ip_obj = ipaddress.ip_address(ip_text)
-                except ValueError:
-                    return False
-                return not (
-                    ip_obj.is_private
-                    or ip_obj.is_loopback
-                    or ip_obj.is_link_local
-                    or ip_obj.is_multicast
-                    or ip_obj.is_reserved
-                    or ip_obj.is_unspecified
-                )
-
-            def _host_resolves_to_public_ips(host: str) -> bool:
-                try:
-                    addrinfos = socket.getaddrinfo(host, None)
-                except socket.gaierror:
-                    return False
-                ips = {info[4][0] for info in addrinfos if info and len(info) > 4 and info[4]}
-                if not ips:
-                    return False
-                return all(_is_public_ip(ip) for ip in ips)
-
-            if not _host_resolves_to_public_ips(target_host):
+            if not target_host or target_host not in allowed_hosts or not is_safe_url(target_url):
                 return ErrorResponse.from_message(
                     "Invalid or disallowed proxy URL", HTTP_400_BAD_REQUEST
                 )

@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import unittest
+import socket
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi.testclient import TestClient
 
 from g4f.api import create_app
 from g4f.config import AppConfig
+from g4f.image import is_safe_url
 
 
 class TestApiCors(unittest.TestCase):
@@ -84,7 +86,7 @@ class TestApiCorsProxy(unittest.TestCase):
                     )
                     self.assertEqual(response.status_code, 200)
                     self.assertEqual(response.json(), {"ok": True})
-                    safe_url.assert_called_with(f"https://{host}/v1/chat")
+                    safe_url.assert_called_with(f"https://{host}/v1/chat?stream=true")
                     self.assertEqual(session.request.call_args.args[:2], (
                         "POST", f"https://{host}/v1/chat?stream=true"
                     ))
@@ -114,6 +116,52 @@ class TestApiCorsProxy(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         safe_url.assert_called_once_with("https://api.kilo.ai/v1")
         session_type.assert_not_called()
+
+    @patch("aiohttp.ClientSession")
+    @patch("g4f.image.socket.getaddrinfo")
+    def test_allowed_host_requires_all_addresses_to_be_public(self, getaddrinfo, session_type):
+        async def chunks():
+            yield b'{"ok":true}'
+
+        upstream = MagicMock(status=200, headers={"content-type": "application/json"})
+        upstream.content.iter_any.side_effect = chunks
+        session = session_type.return_value
+        session.request = AsyncMock(return_value=upstream)
+        session.close = AsyncMock()
+
+        def addresses(*ips):
+            return [(None, None, None, None, (ip, 0)) for ip in ips]
+
+        for result, status in (
+            (addresses("8.8.8.8", "2606:4700:4700::1111"), 200),
+            (addresses("8.8.8.8", "127.0.0.1"), 400),
+            (addresses("10.0.0.1"), 400),
+            (addresses("169.254.1.1"), 400),
+            (addresses("224.0.0.1"), 400),
+            (addresses("240.0.0.1"), 400),
+            (addresses("0.0.0.0"), 400),
+            (addresses("100.64.0.1"), 400),
+            (addresses("::1"), 400),
+            (addresses("64:ff9b::a00:1"), 400),
+            ([], 400),
+            (socket.gaierror(), 400),
+        ):
+            with self.subTest(result=result):
+                getaddrinfo.side_effect = result if isinstance(result, Exception) else None
+                getaddrinfo.return_value = result
+                session_type.reset_mock()
+                response = self.client.get("/api/https://api.kilo.ai/v1")
+                self.assertEqual(response.status_code, status)
+                if status == 400:
+                    session_type.assert_not_called()
+
+    @patch("g4f.image.socket.getaddrinfo")
+    def test_safe_url_allow_local_preserves_local_access(self, getaddrinfo):
+        for ip in ("127.0.0.1", "10.0.0.1", "100.64.0.1"):
+            with self.subTest(ip=ip):
+                getaddrinfo.return_value = [(None, None, None, None, (ip, 0))]
+                self.assertFalse(is_safe_url("https://example.com"))
+                self.assertTrue(is_safe_url("https://example.com", allow_local=True))
 
 
 if __name__ == "__main__":
