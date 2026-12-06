@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -98,7 +99,9 @@ func writeTermuxState(o options, pid int) error {
 }
 
 func termuxSpec(o options) string {
-	sum := sha256.Sum256([]byte(strings.Join(termuxServerArgs(o), "\x00") + "\x00" + o.apiKey))
+	mac := hmac.New(sha256.New, []byte(o.apiKey))
+	_, _ = mac.Write([]byte(strings.Join(termuxServerArgs(o), "\x00")))
+	sum := mac.Sum(nil)
 	return hex.EncodeToString(sum[:8])
 }
 
