@@ -99,13 +99,23 @@ jobs:
       - name: Install cross-compilation tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc-aarch64-linux-gnu mingw-w64 zip
+          sudo apt-get install -y gcc-aarch64-linux-gnu mingw-w64 zip xz-utils curl
           python3 -m pip install --upgrade pip
           python3 -m pip install ziglang
           cargo install cargo-zigbuild --locked
+      - name: Install macOS SDK (for darwin cross-linking)
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /opt/macos-sdk
+          curl -sSL "https://github.com/phracker/MacOSX-SDKs/releases/download/11.3/MacOSX11.3.sdk.tar.xz" -o /tmp/MacOSX11.3.sdk.tar.xz
+          sudo tar -xJf /tmp/MacOSX11.3.sdk.tar.xz -C /opt/macos-sdk
+          echo "SDKROOT=/opt/macos-sdk/MacOSX11.3.sdk" >> "$GITHUB_ENV"
       - name: Build g4f-rs (all targets)
         working-directory: rust
         shell: bash
+        env:
+          SDKROOT: /opt/macos-sdk/MacOSX11.3.sdk
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
         run: |
           set -euo pipefail
           cargo zigbuild --release --target x86_64-unknown-linux-gnu -p g4f-cli
