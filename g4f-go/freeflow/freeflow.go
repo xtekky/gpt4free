@@ -137,7 +137,8 @@ The proxy listens on http://127.0.0.1:28180/v1 by default. Clients use the
 bearer token from ~/.pi/agent/token (or PI_FREEFLOW_DATA_DIR/token). The
 daemon keeps running until Ctrl-C; its log is written next to the token.
 Node.js >=22.19 is preferred; Bun >=1.0 is used when Node.js is unavailable
-or too old. npm or Bun is needed to install the package.
+or too old. npm or Bun is needed to install the package. In the sandbox,
+"sandbox-cli ensure_nodejs" installs a supported Node.js and npm.
 
 Environment:
   PI_FREEFLOW_PORT       proxy port (default 28180)
@@ -349,12 +350,12 @@ func selectRuntime(lookPath func(string) (string, error), version func(string) (
 	}
 
 	if nodeErr != nil && bunErr != nil {
-		return jsRuntime{}, fmt.Errorf("Node.js >=22.19 or Bun >=1.0 is required (%v; %v); install one or use sandbox-cli pi-freeflow", nodeErr, bunErr)
+		return jsRuntime{}, fmt.Errorf("Node.js >=22.19 or Bun >=1.0 is required (%v; %v); install one or run: sandbox-cli ensure_nodejs", nodeErr, bunErr)
 	}
 	if nodeErr != nil {
-		return jsRuntime{}, fmt.Errorf("Node.js >=22.19 or Bun >=1.0 is required (%v); install one or use sandbox-cli pi-freeflow", nodeErr)
+		return jsRuntime{}, fmt.Errorf("Node.js >=22.19 or Bun >=1.0 is required (%v); install one or run: sandbox-cli ensure_nodejs", nodeErr)
 	}
-	return jsRuntime{}, fmt.Errorf("Node.js >=22.19 or Bun >=1.0 is required (%v); install one or use sandbox-cli pi-freeflow", bunErr)
+	return jsRuntime{}, fmt.Errorf("Node.js >=22.19 or Bun >=1.0 is required (%v); install one or run: sandbox-cli ensure_nodejs", bunErr)
 }
 
 func nodeVersionSupported(version string) bool {

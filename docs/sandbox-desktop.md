@@ -332,6 +332,7 @@ sandbox-cli install <tool>  install only
 sandbox-cli list            list the known tools
 sandbox-cli ladybird        install and launch Ladybird (GUI, Linux AppImage)
 sandbox-cli nodejs          install the newest Node.js (Current) release + npm
+sandbox-cli ensure_nodejs   install Node.js >=22.19 + npm for freeflow
 sandbox-cli deepagents      install and launch Deep Agents Code (dcode)
 sandbox-cli aimux           install and launch the Aimux agent multiplexer
 sandbox-cli odysseus        install and serve the Odysseus workspace on port 7011
