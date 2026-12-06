@@ -88,6 +88,10 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: android-actions/setup-android@v3
+        with:
+          # The legacy "tools" package no longer exists in the SDK repository;
+          # the action's default ("tools platform-tools") fails to resolve it.
+          packages: "platform-tools"
       - name: Install NDK
         run: |
           sdkmanager --install "ndk;${NDK_VERSION}" "build-tools;34.0.0" "platforms;android-34"
