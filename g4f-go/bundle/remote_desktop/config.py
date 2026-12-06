@@ -46,12 +46,12 @@ def turn_credentials(secret: str, ttl: int, now: float | None = None) -> tuple[s
     """Mint a short-lived TURN username/password pair from a shared secret.
 
     This is the "TURN REST API" scheme coturn enables with ``use-auth-secret``:
-    the username carries the expiry, and the password is its HMAC-SHA1 digest
+    the username carries the expiry, and the password is its HMAC-SHA256 digest
     keyed with the shared secret. Nothing has to be stored server side.
     """
     expiry = int((time.time() if now is None else now) + ttl)
     username = f"{expiry}:{secrets.token_hex(4)}"
-    digest = hmac.new(secret.encode("utf-8"), username.encode("utf-8"), hashlib.sha1).digest()
+    digest = hmac.new(secret.encode("utf-8"), username.encode("utf-8"), hashlib.sha256).digest()
     return username, base64.b64encode(digest).decode("ascii")
 
 
