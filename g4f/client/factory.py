@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import requests
 from pathlib import Path
 from datetime import datetime
@@ -146,7 +147,12 @@ class AbstractClientFactory:
         elif provider.startswith("http://") or provider.startswith("https://"):
             provider = create_custom_provider(provider, api_key, name=name, **kwargs)
         elif provider.startswith("custom:"):
-            base_url = f"https://g4f.space/custom/{provider[7:]}"
+            server_id = provider[7:].strip()
+            if not re.fullmatch(r"[A-Za-z0-9_-]+", server_id):
+                raise ProviderNotFoundError(
+                    f"Invalid custom server id: {server_id!r} (expected e.g. 'srv_xxxxxxxx')"
+                )
+            base_url = f"https://g4f.space/custom/{server_id}"
             if not api_key and not cls.is_provider_api_key(AppConfig.g4f_api_key):
                 api_key = AppConfig.g4f_api_key
             provider = create_custom_provider(base_url, api_key, name=name, **kwargs)
