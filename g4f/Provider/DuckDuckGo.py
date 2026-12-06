@@ -9,8 +9,15 @@ import re
 import threading
 import time
 import uuid
-from curl_cffi import requests as sync_requests
-from curl_cffi.requests import AsyncSession
+try:
+    from curl_cffi import requests as sync_requests
+    from curl_cffi.requests import AsyncSession
+
+    has_curl_cffi = True
+except ImportError:
+    sync_requests = None
+    AsyncSession = None
+    has_curl_cffi = False
 
 from ..typing import AsyncResult, MediaListType, Messages
 from .base_provider import AsyncGeneratorProvider, ProviderModelMixin
@@ -303,6 +310,10 @@ class _CitationFilter:
 
 class _Client:
     def __init__(self, proxy: str = None):
+        if not has_curl_cffi:
+            raise RuntimeError(
+                "DuckDuckGo provider requires 'curl_cffi' — install it with: pip install curl_cffi"
+            )
         self.proxy = proxy
         self.session = AsyncSession(impersonate=_IMPERSONATE)
         self.public_key = _fresh_public_key()
@@ -636,6 +647,8 @@ class DuckDuckGo(AsyncGeneratorProvider, ProviderModelMixin):
     def get_models(cls, proxy: str = None, **kwargs) -> list:
         if cls._live_models:
             return cls._live_models
+        if not has_curl_cffi:
+            return cls.models
         try:
             response = sync_requests.get(
                 MODELS_URL,
