@@ -1083,6 +1083,10 @@ func runSpec(args []string) string {
 			i++
 			continue
 		}
+		if args[i] == "-e" && i+1 < len(args) && strings.HasPrefix(args[i+1], "G4F_API_KEY=") {
+			i++
+			continue
+		}
 		filtered = append(filtered, args[i])
 	}
 	sum := sha256.Sum256([]byte(strings.Join(filtered, "\x00")))
