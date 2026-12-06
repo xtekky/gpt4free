@@ -550,7 +550,13 @@ class AuthFileMixin:
     def get_cache_file(cls) -> Path:
         raw_name = cls.parent if hasattr(cls, "parent") else cls.__name__
         safe_name = cls._safe_cache_name(raw_name)
-        return Path(get_cookies_dir()) / f"auth_{safe_name}.json"
+        cache_root = Path(get_cookies_dir()).resolve()
+        cache_file = (cache_root / f"auth_{safe_name}.json").resolve()
+        try:
+            cache_file.relative_to(cache_root)
+        except ValueError as e:
+            raise ValueError(f"Unsafe cache file path: {cache_file}") from e
+        return cache_file
 
     @classmethod
     def delete_cache_file(cls):
