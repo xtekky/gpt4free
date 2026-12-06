@@ -148,7 +148,11 @@ def get_secret_workspace_dir(user_id: str) -> Path:
     """
     if not user_id:
         return get_workspace_dir()
-    safe_id = re.sub(r"[^a-zA-Z0-9_\-]+", "_", user_id).strip("_") or "anonymous"
+    normalized_user_id = (user_id or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", normalized_user_id):
+        safe_id = "anonymous"
+    else:
+        safe_id = normalized_user_id
     secret_workspace = SECRET_DIR / safe_id
     # Migrate any existing data from the old workspace-relative location
     old_location = get_workspace_dir() / "secret" / safe_id
