@@ -179,6 +179,8 @@ jobs:
 
   # Android App APK
   build-android:
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     # The Android build copies the Linux g4f-go launchers into the container
     # bin/ and into the v3 prebundle, so it must wait for the Go artifacts.
