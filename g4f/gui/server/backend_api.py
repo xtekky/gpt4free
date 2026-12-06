@@ -31,6 +31,7 @@ from ...proxy.constants import (
 # Server-controlled upstream allowlist for the CORS proxy.
 # Replace with the exact hosts your deployment is intended to proxy.
 PROXY_ALLOWED_HOSTS = {
+    "api.kilo.ai",
     "api.openai.com",
     "generativelanguage.googleapis.com",
 }

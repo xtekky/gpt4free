@@ -68,6 +68,59 @@ class TestProviderLoaderCache(unittest.TestCase):
             self.assertNotIn(self.loader.names[0], providers)
 
 
+class TestCorsProxy(unittest.TestCase):
+    def setUp(self):
+        if not has_requirements:
+            self.skipTest("gui is not installed")
+        from flask import Flask
+
+        app = Flask(__name__)
+        app.testing = True
+        app.url_map.merge_slashes = False
+        with patch("g4f.gui.server.backend_api.has_crypto", False), patch(
+            "g4f.gui.server.backend_api._get_webmcp_server"
+        ):
+            Backend_Api(app)
+        self.client = app.test_client()
+
+    @patch("g4f.gui.server.backend_api.requests.request")
+    @patch("g4f.gui.server.backend_api._is_safe_url", return_value=True)
+    def test_allowed_hosts_are_forwarded(self, safe_url, upstream):
+        upstream.return_value.headers = {"Content-Type": "application/json"}
+        upstream.return_value.status_code = 200
+        for host in ("api.kilo.ai", "api.openai.com", "generativelanguage.googleapis.com"):
+            with self.subTest(host=host):
+                upstream.return_value.iter_content.return_value = iter([b'{"ok":true}'])
+                response = self.client.post(
+                    f"/api/https://{host}/v1/chat?stream=true", json={"model": "test"}
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json, {"ok": True})
+                safe_url.assert_called_with(f"https://{host}/v1/chat")
+                self.assertEqual(upstream.call_args.args[:2], (
+                    "POST", f"https://{host}/v1/chat?stream=true"
+                ))
+                self.assertFalse(upstream.call_args.kwargs["allow_redirects"])
+
+    @patch("g4f.gui.server.backend_api.requests.request")
+    @patch("g4f.gui.server.backend_api._is_safe_url", return_value=True)
+    def test_unrelated_hosts_are_rejected(self, safe_url, upstream):
+        for host in ("kilo.ai", "api.kilo.ai.example.com", "notapi.kilo.ai"):
+            with self.subTest(host=host):
+                response = self.client.get(f"/api/https://{host}/v1")
+                self.assertEqual(response.status_code, 400)
+        safe_url.assert_not_called()
+        upstream.assert_not_called()
+
+    @patch("g4f.gui.server.backend_api.requests.request")
+    @patch("g4f.gui.server.backend_api._is_safe_url", return_value=False)
+    def test_allowed_host_still_requires_safe_url(self, safe_url, upstream):
+        response = self.client.get("/api/https://api.kilo.ai/v1")
+        self.assertEqual(response.status_code, 400)
+        safe_url.assert_called_once_with("https://api.kilo.ai/v1")
+        upstream.assert_not_called()
+
+
 class TestBackendApi(unittest.TestCase):
     def setUp(self):
         if not has_requirements:
