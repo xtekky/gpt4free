@@ -25,7 +25,8 @@ client ──HTTP──► g4f (Rust: axum server, auth, formatting, streaming, 
 | `g4f-bridge` | Starts and supervises the Python provider worker and runs many concurrent requests over one pipe. |
 | `g4f-server` | The HTTP server (axum), replacing `g4f/api` (FastAPI) and `g4f/gui/server` (Flask). |
 | `g4f-client` | Async OpenAI-compatible client with an SSE parser. Used by the CLI and the app. |
-| `g4f-cli` | The `g4f` binary: `g4f api`, `g4f chat`, `g4f models`, `g4f providers`. |
+| `g4f-launcher` | The `g4f-go` command surface: browser, TURN, sandbox, Polli, freeflow, install/update/uninstall and the Python fall-through. |
+| `g4f-cli` | The `g4f` binary: the Rust-native `api`/`chat`/`models`/`providers` commands plus every launcher command. |
 | `apps/g4f-app` | Tauri 2 app for **Android (APK)** and desktop. The core is Rust, the UI is plain HTML/CSS/JS with animations. |
 
 ## Quick start
@@ -52,14 +53,50 @@ curl http://localhost:1337/v1/chat/completions -H 'content-type: application/jso
 | Flag / env | Meaning |
 | --- | --- |
 | `--bind` / `G4F_BIND` | Address to listen on (default `0.0.0.0:1337`) |
-| `--api-key` / `G4F_API_KEY` | Require `Authorization: Bearer <key>` on `/v1` and `/api` (checked in constant time) |
+| `--port`, `-p` | Port shorthand (also `--host`, the Python CLI spelling) |
+| `--api-key`, `--g4f-api-key` / `G4F_API_KEY` | Require `Authorization: Bearer <key>` on `/v1` and `/api` (checked in constant time) |
 | `--model`, `--provider` | Defaults used when a request leaves them out |
+| `--media-provider` / `G4F_MEDIA_PROVIDER` | Default provider for image/media generation |
 | `--proxy` / `G4F_PROXY` | Proxy handed to the providers |
+| `--ignore-cookie-files`, `--cookies-dir` | Cookie/HAR loading for the provider worker |
+| `--demo`, `--cookie-browsers`, `--workers`, `--reload`, `--disable-colors` | Accepted for Python CLI compatibility |
 | `--timeout`, `--stream-timeout` | Total timeout, and idle timeout between streamed chunks |
 | `--ignored-providers a,b` | Providers that AnyProvider skips |
 | `--no-gui` | API only |
 | `--legacy-upstream URL` | Send routes that are not ported yet to a running Python `g4f api` |
 | `--python` / `G4F_PYTHON`, `--g4f-path` / `G4F_PATH` | Which interpreter and `g4f` checkout run the providers (found automatically) |
+
+## Launcher commands
+
+`g4f` accepts the same launcher commands as `g4f-go`:
+
+| Command | What it does |
+| --- | --- |
+| `browser install/serve/status/path/uninstall` | Lightpanda CDP browser management |
+| `sandbox [command]`, `g4f-sandbox`, `start-desktop-sandbox` | Docker/Podman/Kiri/udocker/Termux sandbox; API and desktop images, on-demand tools, build support |
+| `sandbox-cli ...` | run `sandbox-cli` inside the desktop container |
+| `polli-sandbox [create/install/install-menu/...]` | hosted Polli (E2B) sandbox over the Pollinations CLI and SSH |
+| `freeflow [serve/status/install]` | pi-freeflow proxy without Pi/OMP |
+| `turn serve/status/env/secret/credentials/path` | embedded STUN/TURN relay with TURN REST credentials |
+| `cache [clear]`, `status`, `logo`, `--version` | runtime and cache inspection |
+| `install`, `update`, `uninstall` | launcher installation and self-update |
+| `upgrade`, `bootstrap`, `install/uninstall <pip args>` | Python package management |
+| `-v <version> ...` | pin the Python `g4f` package |
+| `-m <module> [args...]`, `script.py`, anything else | forwarded to the interpreter (`-m g4f` by default) |
+
+Notes compared with `g4f-go`:
+
+* The Rust launcher uses `G4F_PYTHON`, an existing launcher-managed runtime, or
+  system Python. It never downloads CPython.
+* The embedded TURN server serves UDP (`turn:` + `stun:`) with the same TURN
+  REST secret and state file. The Rust `turn` crate has no TCP/TLS listener
+  yet, so `--cert`/`--key`/`--tls-self-signed` are accepted but reported as
+  unavailable; use coturn with `--legacy-upstream` if you need `turns:`.
+* `polli-sandbox` embeds the generated assets from `g4f-go/polli/assets/` (or
+  `bin/`) at build time, so an installed binary works without the checkout.
+  `G4F_POLLI_ASSETS` overrides them for development.
+* `g4f -m remote_desktop` adds `g4f-go/bundle` to `PYTHONPATH` and starts the
+  embedded TURN relay automatically, just like `g4f-go`.
 
 ## Ported routes
 
@@ -69,11 +106,26 @@ curl http://localhost:1337/v1/chat/completions -H 'content-type: application/jso
 | `GET /v1/providers`, `GET /v1/providers/{id}` | ✅ |
 | `POST /v1/chat/completions`, `/api/{provider}/chat/completions`, `/api/{provider}/{model}/chat/completions`, `/raw/{p}/...`, `/custom/{p}/...` | ✅ streaming and non-streaming |
 | `POST /v1/images/generations` (+ `/v1/images/generate`, `/v1/media/generate`, `/api/{p}/images/generations`) | ✅ |
+| `POST /v1/responses`, `/api/{p}/responses` | ✅ non-streaming transform and streaming pass-through |
+| `POST /v1/messages`, `/api/{p}/messages` | ✅ Anthropic-shaped response, streaming pass-through |
+| `GET/POST /v1/models/{model}` | ✅ |
+| `GET /api/{p}/quota`, `GET /api/{p}/health` | ✅ when the provider implements them |
+| `POST /v1/audio/transcriptions`, `/api/{p}/audio/transcriptions`, `/api/markitdown` | ✅ MarkItDown and provider media paths |
+| `POST /v1/audio/speech`, `/api/{p}/audio/speech` | ✅ base64/audio-file responses |
+| `GET /text/{url}`, `GET /markitdown/{url}` | ✅ (needs the Python `markitdown` package) |
+| `POST /v1/upload_cookies` | ✅ loopback-only when no API key is set |
+| `GET /screenshot`, `GET /screenshot/{name}` | ✅ via the Python CDP session |
+| `GET /api/logs`, `DELETE /api/logs`, `GET /api/logs/{id}/request-body`, `GET /logs` | ✅ bounded in-process request log |
+| `GET/POST /mcp` | ✅ JSON-RPC MCP server from `g4f.mcp.server` |
+| `/pa/providers`, `/pa/providers/{id}`, `/pa/files/{path}` | ✅ |
+| `/v1/secret/conversations*`, `/v1/secret/request*` | ✅ per-user secret workspace |
+| `/api/https://{url}` and `/api/http://{url}` | ✅ JSON-only CORS proxy with an allowlist |
 | `/backend-api/v2/{version,models,models/{p},providers,conversation}` | ✅ the web GUI works, including file uploads |
-| `/media/*`, `/thumbnail/*` | ✅ |
+| `/media/*`, `/images/*`, `/thumbnail/*` | ✅ |
 | `/`, `/chat/*`, `/dist/*`, `/*.html` | ✅ |
+| `/openapi.json`, `/docs`, `/api-docs`, `/redoc` | ✅ |
 | `/health` | ✅ new |
-| `/v1/responses`, `/v1/messages`, audio, MCP, logs, sandbox/desktop routes | ⏳ not ported yet. Use `--legacy-upstream` meanwhile |
+| Sandbox/desktop domain-router and noVNC/remote-desktop WebSocket routes | ⏳ these belong to the sandbox image; the Rust launcher starts the same container, and `--legacy-upstream` forwards them to a Python server when needed |
 
 ## Bugs fixed during the port
 

@@ -117,19 +117,32 @@ jobs:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           BT="${ANDROID_HOME}/build-tools/34.0.0"
           APK=$(find rust/apps/g4f-app/src-tauri/gen/android -name "*-unsigned.apk" | head -n1)
           if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > release.jks
+            printf '%s' "$KEYSTORE_B64" | tr -d '\r\n \t' | base64 -d > release.jks
+            KEYSTORE_PASSWORD="$(printf '%s' "${KEYSTORE_PASSWORD:-}" | tr -d '\r\n')"
+            KEY_ALIAS="$(printf '%s' "${KEY_ALIAS:-}" | tr -d '\r\n')"
+            KEY_PASSWORD="$(printf '%s' "${KEY_PASSWORD:-}" | tr -d '\r\n')"
+            if [ -z "$KEY_ALIAS" ]; then
+              KEY_ALIAS="$(keytool -list -keystore release.jks -storepass "$KEYSTORE_PASSWORD" 2>/dev/null | sed -n 's/^\([^,]*\),.*PrivateKeyEntry.*/\1/p' | head -n1)"
+              KEY_ALIAS="${KEY_ALIAS:-g4f}"
+            fi
+            if [ -z "$KEY_PASSWORD" ]; then
+              KEY_PASSWORD="$KEYSTORE_PASSWORD"
+            fi
           else
             # No signing secret configured: use a throw-away key so the APK is installable.
-            KEYSTORE_PASSWORD=android; KEY_ALIAS=g4f
-            keytool -genkeypair -keystore release.jks -storepass "$KEYSTORE_PASSWORD" -keypass "$KEYSTORE_PASSWORD" \
+            KEYSTORE_PASSWORD=android
+            KEY_ALIAS=g4f
+            KEY_PASSWORD=android
+            keytool -genkeypair -keystore release.jks -storepass "$KEYSTORE_PASSWORD" -keypass "$KEY_PASSWORD" \
               -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=G4F CI"
           fi
           "$BT/zipalign" -f -p 4 "$APK" aligned.apk
-          "$BT/apksigner" sign --ks release.jks --ks-pass "pass:$KEYSTORE_PASSWORD" --ks-key-alias "$KEY_ALIAS" --out g4f-app.apk aligned.apk
+          "$BT/apksigner" sign --ks release.jks --ks-pass "pass:$KEYSTORE_PASSWORD" --ks-key-alias "$KEY_ALIAS" --key-pass "pass:$KEY_PASSWORD" --out g4f-app.apk aligned.apk
           "$BT/apksigner" verify g4f-app.apk
       - uses: actions/upload-artifact@v4
         with:

@@ -65,6 +65,41 @@ func TestFprintLogo(t *testing.T) {
 	}
 }
 
+func TestRenderLogoWidthCompact(t *testing.T) {
+	plain := RenderLogoWidth(false, 40)
+	if strings.Contains(plain, "██████╗") {
+		t.Errorf("compact logo should not contain full block banner")
+	}
+	if !strings.Contains(plain, "AI Reverse Engine") {
+		t.Errorf("compact logo should contain compact subtitle")
+	}
+	if strings.Contains(plain, "\x1b[") {
+		t.Errorf("compact plain logo should not contain ANSI escape codes")
+	}
+}
+
+func TestRenderLogoWidthFull(t *testing.T) {
+	plain := RenderLogoWidth(false, 80)
+	if !strings.Contains(plain, "██████╗") {
+		t.Errorf("wide logo should contain full block banner")
+	}
+	if !strings.Contains(plain, "Autonomous AI Reverse Engine") {
+		t.Errorf("wide logo should contain full subtitle")
+	}
+}
+
+func TestRenderLogoWidthCompactColored(t *testing.T) {
+	colored := RenderLogoWidth(true, 40)
+	if !strings.Contains(colored, "\x1b[38;2;") {
+		t.Errorf("compact colored logo should contain ANSI escapes")
+	}
+	stripped := stripANSI(colored)
+	plain := RenderLogoWidth(false, 40)
+	if stripped != plain {
+		t.Errorf("stripped compact colored logo should match plain compact logo")
+	}
+}
+
 func TestColorEnabledNoColor(t *testing.T) {
 	orig := os.Getenv("NO_COLOR")
 	defer os.Setenv("NO_COLOR", orig)

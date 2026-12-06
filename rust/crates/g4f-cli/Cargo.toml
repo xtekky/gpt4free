@@ -14,6 +14,7 @@ g4f-core.workspace = true
 g4f-bridge.workspace = true
 g4f-server.workspace = true
 g4f-client.workspace = true
+g4f-launcher.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 serde_json.workspace = true

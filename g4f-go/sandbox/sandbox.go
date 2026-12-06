@@ -640,7 +640,7 @@ type engine struct {
 }
 
 func findEngine(preferred string) (engine, error) {
-	candidates := []string{"docker", "podman", "kiri"}
+	candidates := []string{"kiri", "docker", "podman"}
 	if preferred != "" {
 		candidates = []string{preferred}
 	}
@@ -661,34 +661,31 @@ func findEngine(preferred string) (engine, error) {
 		}
 		tried = append(tried, name)
 	}
-	return engine{}, fmt.Errorf("container engine not found (%s); install Docker Desktop, Podman or Kiri (%s), or pass --engine",
-		strings.Join(tried, ", "), "https://runkiri.com/releases/")
+	return engine{}, fmt.Errorf("container engine not found (%s); install Kiri (%s), Docker Desktop, or Podman, or pass --engine",
+		strings.Join(tried, ", "), "https://github.com/libracoder/kiri")
 }
 
-// resolveEngine finds a usable container engine, installing Podman on a host
-// that has neither Docker nor Podman, and verifies that its daemon works.
-// When nothing is installed, the user is first offered to install Kiri (a
-// lightweight Docker-compatible engine); a declined or failed Kiri install
-// falls back to the historical automatic Podman install. An explicit
-// --engine docker is respected (no surprise install).
+// resolveEngine finds a usable container engine and verifies that its daemon
+// works. Kiri (https://github.com/libracoder/kiri) is the default: when no
+// engine is installed and none was pinned explicitly, we try to install Kiri
+// first. A failed Kiri install falls back to Podman so a fresh host still
+// works. An explicit --engine docker/podman is respected (no surprise install).
 func resolveEngine(o options) (engine, error) {
 	e, err := findEngine(o.engine)
 	if err != nil {
-		// No Docker, Podman or Kiri found. Offer Kiri first unless Docker was
-		// pinned explicitly.
 		mayInstall := o.engine == "" || o.engine == "podman" || o.engine == "kiri"
 		if mayInstall {
-			if ierr := askInstallKiri(); ierr == nil {
+			if ierr := installKiri(); ierr == nil {
 				e, err = findEngine("kiri")
-			}
-		}
-		if err != nil && mayInstall && o.engine != "kiri" {
-			// Kiri was declined, unavailable or failed to install; fall back to
-			// the historical automatic Podman install so a fresh host still works.
-			if ierr := installPodman(); ierr == nil {
-				e, err = findEngine("podman")
+			} else if o.engine != "kiri" {
+				// Kiri unavailable or failed to install; fall back to Podman.
+				if perr := installPodman(); perr == nil {
+					e, err = findEngine("podman")
+				} else {
+					err = fmt.Errorf("%w; automatic Kiri install failed: %v; automatic Podman install failed: %v", err, ierr, perr)
+				}
 			} else {
-				err = fmt.Errorf("%w; automatic Podman install failed: %v", err, ierr)
+				err = fmt.Errorf("%w; automatic Kiri install failed: %v", err, ierr)
 			}
 		}
 		if err != nil {
@@ -1253,12 +1250,11 @@ Options:
       --keep             With down/stop, stop without removing
       --pull             Pull the image even when it exists locally
       --no-pull          Never pull; fail when the image is missing
-      --engine NAME      docker, podman, kiri or udocker (default: autodetect)
-                         (when neither Docker, Podman nor Kiri is installed,
-                          Kiri is offered first and Podman is installed if the
-                          offer is declined or fails; opt out of Kiri with
-                          G4F_SANDBOX_INSTALL_KIRI=0 and of Podman with
-                          G4F_SANDBOX_INSTALL_PODMAN=0)
+      --engine NAME      kiri, docker, podman or udocker (default: autodetect, prefers kiri)
+                         (when no container engine is installed, Kiri is installed
+                          automatically as the default; Podman is used as fallback;
+                          opt out of Kiri with G4F_SANDBOX_INSTALL_KIRI=0 and of
+                          Podman with G4F_SANDBOX_INSTALL_PODMAN=0)
       --backend NAME     auto, docker, podman, udocker or termux (default: auto)
       --udocker          Force the udocker backend (user-space containers)
       --termux           Force the native Termux Python backend (API only)

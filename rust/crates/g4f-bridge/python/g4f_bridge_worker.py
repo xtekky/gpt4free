@@ -17,6 +17,8 @@ Protocol: newline-delimited JSON over stdin/stdout.
   -> {"id": 1, "op": "cancel"}   cancels a running request.
 """
 import asyncio
+import importlib
+import inspect
 import json
 import os
 import sys
@@ -309,7 +311,241 @@ async def op_media_dir(params):
     return {"media_dir": os.path.abspath(get_media_dir())}
 
 
-OPS = {"ping": op_ping, "copy_media": op_copy_media, "provider_detail": op_provider_detail, "media_dir": op_media_dir, "providers": op_providers, "models": op_models, "images": op_images}
+async def _await(value):
+    if inspect.isawaitable(value):
+        return await value
+    return value
+
+
+async def op_provider_quota(params):
+    provider = _provider(params.get("provider"))
+    if not hasattr(provider, "get_quota"):
+        return {"unsupported": True, "error": "Provider doesn't support get_quota"}
+    kwargs = {}
+    api_key = params.get("api_key")
+    if api_key and api_key != "secret":
+        kwargs["api_key"] = api_key
+    return {"data": await _await(provider.get_quota(**kwargs))}
+
+
+async def op_provider_health(params):
+    provider = _provider(params.get("provider"))
+    if not hasattr(provider, "get_health"):
+        return {"unsupported": True, "error": "Provider doesn't support get_health"}
+    kwargs = {}
+    api_key = params.get("api_key")
+    if api_key and api_key != "secret":
+        kwargs["api_key"] = api_key
+    return {"data": await _await(provider.get_health(**kwargs))}
+
+
+async def op_markitdown_file(params):
+    from g4f.integration.markitdown import MarkItDown
+
+    result = MarkItDown().convert(params["path"], **params.get("kwargs", {}))
+    result = await _await(result)
+    text = getattr(result, "text_content", result)
+    text = await _await(text)
+    return {"text": text, "title": getattr(result, "title", None)}
+
+
+async def op_markitdown_url(params):
+    from g4f.integration.markitdown import MarkItDown
+
+    result = MarkItDown().convert_url(params["url"], **params.get("kwargs", {}))
+    result = await _await(result)
+    text = getattr(result, "text_content", result)
+    text = await _await(text)
+    return {"text": text, "title": getattr(result, "title", None), "url": params["url"]}
+
+
+_mcp_singleton = None
+
+
+def _mcp_server():
+    global _mcp_singleton
+    if _mcp_singleton is None:
+        from g4f.mcp.server import MCPServer
+
+        _mcp_singleton = MCPServer()
+    return _mcp_singleton
+
+
+async def op_mcp_info(params):
+    server = _mcp_server()
+    return {
+        "protocol": "json-rpc-2.0",
+        "endpoint": "/mcp",
+        "server": server.server_info,
+        "sandboxed": server.sandboxed,
+        "safe_mode": server.safe_mode,
+        "shell_execute": server.shell_enabled,
+        "tools": server.get_tool_list(),
+    }
+
+
+async def op_mcp_request(params):
+    from g4f.mcp.server import MCPRequest
+
+    server = _mcp_server()
+    request = MCPRequest(
+        jsonrpc=params.get("jsonrpc", "2.0"),
+        id=params.get("id"),
+        method=params.get("method"),
+        params=params.get("params"),
+        origin=params.get("origin"),
+        user_id=params.get("user_id"),
+        workspace_secret=params.get("workspace_secret"),
+    )
+    response = await server.handle_request(request)
+    if response is None:
+        return {"notification": True}
+    return {
+        "jsonrpc": response.jsonrpc,
+        "id": response.id,
+        "result": response.result,
+        "error": response.error,
+    }
+
+
+async def op_pa_call(params):
+    import base64
+
+    from g4f.mcp import pa_provider
+
+    if params.get("registry_method"):
+        registry = pa_provider.get_pa_registry()
+        result = getattr(registry, params["registry_method"])(
+            *params.get("args", []), **params.get("kwargs", {})
+        )
+    else:
+        function = getattr(pa_provider, params["function"])
+        result = function(*params.get("args", []), **params.get("kwargs", {}))
+    result = await _await(result)
+    if params.get("base64") and isinstance(result, (bytes, bytearray)):
+        return {"base64": base64.b64encode(bytes(result)).decode()}
+    return result
+
+
+async def op_configure(params):
+    from g4f.config import AppConfig
+
+    if "ignore_cookie_files" in params:
+        AppConfig.ignore_cookie_files = bool(params["ignore_cookie_files"])
+    if params.get("cookies_dir"):
+        from g4f.cookies import CookiesConfig
+
+        CookiesConfig.cookies_dir = str(params["cookies_dir"])
+    if params.get("media_provider"):
+        AppConfig.media_provider = params["media_provider"]
+    if params.get("demo") is not None:
+        AppConfig.demo = bool(params["demo"])
+    return {"ok": True}
+
+
+async def op_upload_cookies(params):
+    import base64
+
+    from g4f.cookies import get_cookies_dir, read_cookie_files
+
+    target = get_cookies_dir()
+    os.makedirs(target, exist_ok=True)
+    saved = []
+    for item in params.get("files") or []:
+        filename = os.path.basename(str(item.get("filename") or ""))
+        if not filename.endswith((".json", ".har")):
+            continue
+        data = base64.b64decode(item.get("data") or "")
+        path = os.path.join(target, filename)
+        with open(path, "wb") as handle:
+            handle.write(data)
+        saved.append({"filename": filename})
+    if saved:
+        read_cookie_files()
+    return saved
+
+
+async def op_screenshot(params):
+    import base64
+
+    from g4f.requests.cdp import CDPSession
+
+    session = CDPSession()
+    await session.start()
+    try:
+        path = await session.capture_screenshot(params["url"], int(params.get("depth") or 3))
+        with open(path, "rb") as handle:
+            data = handle.read()
+        return {"image": base64.b64encode(data).decode(), "content_type": "image/webp"}
+    finally:
+        await session.close()
+
+
+async def op_audio_speech(params):
+    import base64
+    from g4f.client import AsyncClient
+    from g4f.image.copy_images import get_media_dir
+    from g4f.providers.response import AudioResponse
+
+    params = dict(params)
+    provider = params.pop("provider", None)
+    response = await AsyncClient().chat.completions.create(
+        provider=_provider(provider) if provider else None,
+        **{k: v for k, v in params.items() if v is not None},
+    )
+    message = response.choices[0].message if response.choices else None
+    audio = getattr(message, "audio", None) if message is not None else None
+    if audio is not None and getattr(audio, "data", None):
+        data = base64.b64decode(audio.data)
+        return {"audio": base64.b64encode(data).decode(), "format": params.get("format")}
+    content = getattr(message, "content", None)
+    if isinstance(content, AudioResponse):
+        path = str(content.data).replace("/media", get_media_dir())
+        try:
+            with open(path, "rb") as handle:
+                data = handle.read()
+            return {"audio": base64.b64encode(data).decode(), "format": params.get("format")}
+        finally:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+    return {"audio": None, "text": content, "format": params.get("format")}
+
+
+async def op_workspace_path(params):
+    from g4f.mcp.pa_provider import resolve_workspace_path
+
+    resolved, workspace = resolve_workspace_path(
+        params["file_path"],
+        user_id=params.get("user_id", ""),
+        workspace_secret=params.get("workspace_secret", ""),
+        for_write=False,
+    )
+    return {"resolved": str(resolved), "workspace": str(workspace)}
+
+
+OPS = {
+    "ping": op_ping,
+    "copy_media": op_copy_media,
+    "provider_detail": op_provider_detail,
+    "provider_quota": op_provider_quota,
+    "provider_health": op_provider_health,
+    "markitdown_file": op_markitdown_file,
+    "markitdown_url": op_markitdown_url,
+    "audio_speech": op_audio_speech,
+    "upload_cookies": op_upload_cookies,
+    "screenshot": op_screenshot,
+    "configure": op_configure,
+    "mcp_info": op_mcp_info,
+    "mcp_request": op_mcp_request,
+    "pa_call": op_pa_call,
+    "workspace_path": op_workspace_path,
+    "media_dir": op_media_dir,
+    "providers": op_providers,
+    "models": op_models,
+    "images": op_images,
+}
 
 tasks = {}
 

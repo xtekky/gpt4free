@@ -40,7 +40,7 @@ async fn ping_providers_and_unknown_op() {
     let mut h = bridge.request("ping", json!({})).await.unwrap();
     drop(h.next().await);
     drop(h);
-    assert!(matches!(bridge.call("ping", json!({})).await, Ok(_)));
+    assert!(bridge.call("ping", json!({})).await.is_ok());
     let mut h = bridge.request("ping", json!({})).await.unwrap();
     let mut saw_end = false;
     while let Some(ev) = h.next().await {

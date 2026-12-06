@@ -190,9 +190,8 @@ func kiriInstallCommands(goos string) []installCommand {
 }
 
 // kiriAutoInstall reports whether the launcher may try to install Kiri when no
-// container engine is present. Set G4F_SANDBOX_INSTALL_KIRI=0 to opt out.
-// Unlike Podman, Kiri is offered interactively first; this only gates whether
-// the offer is made at all.
+// container engine is present. Kiri is the default engine for g4f-go.
+// Set G4F_SANDBOX_INSTALL_KIRI=0 to opt out.
 func kiriAutoInstall() bool {
 	switch strings.ToLower(os.Getenv("G4F_SANDBOX_INSTALL_KIRI")) {
 	case "0", "false", "no", "off":
@@ -269,7 +268,7 @@ func installKiri() error {
 			}
 		}
 
-		fmt.Fprintf(os.Stderr, "g4f-sandbox: no container engine found; installing Kiri with %s\n", c.name)
+		fmt.Fprintf(os.Stderr, "g4f-sandbox: using Kiri (default engine); installing with %s\n", c.name)
 		if err := runInstallCommand(name, args...); err != nil {
 			lastErr = fmt.Errorf("%s %s: %w", c.name, strings.Join(c.args, " "), err)
 			tried = append(tried, c.name)
@@ -426,44 +425,4 @@ func installRPM(pkg string) error {
 	}
 	fmt.Fprintf(os.Stderr, "g4f-sandbox: installing Kiri package %s\n", pkg)
 	return runInstallCommand(name, args...)
-}
-
-// confirmInstallKiri asks the user whether to install Kiri when no container
-// engine was found. It only prompts on a terminal; elsewhere it declines so
-// CI and piped runs fall back to Podman instead of hanging.
-func confirmInstallKiri() bool {
-	if !isatty(os.Stdin) {
-		return false
-	}
-	fmt.Fprint(os.Stderr, "g4f-sandbox: no container engine found. Install Kiri now? [y/N] ")
-	var answer string
-	if _, err := fmt.Scanln(&answer); err != nil {
-		return false
-	}
-	switch strings.ToLower(strings.TrimSpace(answer)) {
-	case "y", "yes":
-		return true
-	default:
-		return false
-	}
-}
-
-// askInstallKiri offers to install Kiri and, when accepted, installs it.
-func askInstallKiri() error {
-	if !kiriAutoInstall() {
-		return fmt.Errorf("automatic Kiri install is disabled (G4F_SANDBOX_INSTALL_KIRI=0)")
-	}
-	if !confirmInstallKiri() {
-		return fmt.Errorf("Kiri install declined")
-	}
-	return installKiri()
-}
-
-// isatty reports whether f is a terminal.
-func isatty(f *os.File) bool {
-	info, err := f.Stat()
-	if err != nil {
-		return false
-	}
-	return (info.Mode() & os.ModeCharDevice) != 0
 }

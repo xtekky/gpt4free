@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -18,6 +19,15 @@ var logoLines = []string{
 }
 
 const logoSubtitle = "      ⚡ Autonomous AI Reverse Engine • Native Go Runtime ⚡"
+
+// Compact logo for narrow/mobile terminals (fits ~44 columns).
+var logoLinesCompact = []string{
+	`  ▄▀▀▀ ▄ █ ▄▀▀    ▄▀▀ ▄▀▄ `,
+	`  █ ▀█ █▀█ █▀▀ ▀▀ █ ▀█ █ █`,
+	`   ▀▀   ▀  ▀       ▀▀  ▀▀ `,
+}
+
+const logoSubtitleCompact = "   ⚡ AI Reverse Engine • Go ⚡"
 
 type rgbColor struct {
 	r, g, b int
@@ -102,14 +112,29 @@ func colorEnabled(f *os.File) bool {
 	return (info.Mode() & os.ModeCharDevice) != 0
 }
 
+func logoForWidth(width int) ([]string, string) {
+	if width > 0 && width < 60 {
+		return logoLinesCompact, logoSubtitleCompact
+	}
+	return logoLines, logoSubtitle
+}
+
 // RenderLogo renders the ASCII art banner. If withColor is true, 24-bit truecolor
 // ANSI sequences are applied across the gradient.
 func RenderLogo(withColor bool) string {
+	return RenderLogoWidth(withColor, 0)
+}
+
+// RenderLogoWidth renders the ASCII art banner sized for the given terminal width.
+// When width is unknown or non-positive, the full logo is used.
+func RenderLogoWidth(withColor bool, width int) string {
+	lines, subtitle := logoForWidth(width)
+
 	var b strings.Builder
 	b.WriteString("\n")
 
 	maxLen := 0
-	for _, line := range logoLines {
+	for _, line := range lines {
 		runes := []rune(line)
 		if len(runes) > maxLen {
 			maxLen = len(runes)
@@ -119,7 +144,7 @@ func RenderLogo(withColor bool) string {
 		maxLen = 1
 	}
 
-	for _, line := range logoLines {
+	for _, line := range lines {
 		if !withColor {
 			b.WriteString(line)
 			b.WriteByte('\n')
@@ -142,12 +167,12 @@ func RenderLogo(withColor bool) string {
 	// Subtitle
 	b.WriteString("\n")
 	if !withColor {
-		b.WriteString(logoSubtitle)
+		b.WriteString(subtitle)
 		b.WriteString("\n\n")
 		return b.String()
 	}
 
-	subRunes := []rune(logoSubtitle)
+	subRunes := []rune(subtitle)
 	subLen := len(subRunes)
 	if subLen == 0 {
 		subLen = 1
@@ -168,12 +193,21 @@ func RenderLogo(withColor bool) string {
 // FprintLogo writes the logo to the given writer, rendering colors when appropriate.
 func FprintLogo(w io.Writer) {
 	colored := false
+	width := 0
 	if f, ok := w.(*os.File); ok {
 		colored = colorEnabled(f)
-	} else if os.Getenv("FORCE_COLOR") != "" && os.Getenv("FORCE_COLOR") != "0" {
-		colored = true
+		width = terminalWidth(f)
+	} else {
+		if os.Getenv("FORCE_COLOR") != "" && os.Getenv("FORCE_COLOR") != "0" {
+			colored = true
+		}
+		if cols := os.Getenv("COLUMNS"); cols != "" {
+			if n, err := strconv.Atoi(cols); err == nil && n > 0 {
+				width = n
+			}
+		}
 	}
-	fmt.Fprint(w, RenderLogo(colored))
+	fmt.Fprint(w, RenderLogoWidth(colored, width))
 }
 
 // PrintLogo writes the logo to stdout.

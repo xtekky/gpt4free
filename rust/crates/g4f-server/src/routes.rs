@@ -4,10 +4,11 @@ use std::convert::Infallible;
 use std::time::Duration;
 
 use axum::body::{Body, Bytes};
-use axum::extract::{Multipart, Path, Query, Request, State};
+use axum::extract::{ConnectInfo, Multipart, Path, Query, Request, State};
 use axum::http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::Json;
+use base64::Engine;
 use g4f_bridge::Event;
 use g4f_core::gui::{sse_frame, GuiOut, GuiStream};
 use g4f_core::{BridgeError, CompletionBuilder, CompletionOptions};
@@ -31,6 +32,66 @@ a{color:#7aa2ff}main{max-width:640px;padding:32px}code{background:#1a1e29;paddin
 
 pub async fn v1_landing() -> Html<&'static str> {
     Html(V1_LANDING)
+}
+
+pub async fn openapi() -> Json<Value> {
+    let mut paths = Map::new();
+    for (path, method) in [
+        ("/v1/models", "get"),
+        ("/api/{provider}/models", "get"),
+        ("/v1/providers", "get"),
+        ("/v1/providers/{provider}", "get"),
+        ("/v1/chat/completions", "post"),
+        ("/api/{provider}/chat/completions", "post"),
+        ("/v1/responses", "post"),
+        ("/v1/messages", "post"),
+        ("/v1/images/generations", "post"),
+        ("/v1/audio/transcriptions", "post"),
+        ("/v1/audio/speech", "post"),
+        ("/v1/upload_cookies", "post"),
+        ("/mcp", "post"),
+        ("/api/logs", "get"),
+        ("/health", "get"),
+    ] {
+        let entry = paths
+            .entry(path.to_string())
+            .or_insert_with(|| json!({}));
+        if let Some(object) = entry.as_object_mut() {
+            object.insert(
+                method.to_string(),
+                json!({"responses": {"200": {"description": "OK"}}}),
+            );
+        }
+    }
+    Json(json!({
+        "openapi": "3.1.0",
+        "info": {
+            "title": "gpt4free",
+            "version": env!("CARGO_PKG_VERSION"),
+            "description": "OpenAI-compatible, Responses, Anthropic Messages and media API",
+        },
+        "paths": paths,
+    }))
+}
+
+pub async fn docs() -> Html<&'static str> {
+    Html(
+        r#"<!doctype html><html><head><meta charset="utf-8"><title>g4f API docs</title>
+<link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css">
+</head><body><div id="swagger-ui"></div>
+<script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
+<script>SwaggerUIBundle({url:'/openapi.json',dom_id:'#swagger-ui'});</script>
+</body></html>"#,
+    )
+}
+
+pub async fn redoc() -> Html<&'static str> {
+    Html(
+        r#"<!doctype html><html><head><meta charset="utf-8"><title>g4f API docs</title>
+</head><body><redoc spec-url="/openapi.json"></redoc>
+<script src="https://cdn.redoc.ly/redoc/latest/bundles/redoc.standalone.js"></script>
+</body></html>"#,
+    )
 }
 
 fn bridge_err(e: BridgeError) -> ApiError {
@@ -296,18 +357,18 @@ async fn prepare_chat(
     if let Some(m) = &route.model {
         body.insert("model".into(), Value::String(m.clone()));
     }
-    if !body
+    if body
         .get("provider")
-        .is_some_and(|p| p.as_str().is_some_and(|p| !p.is_empty()))
+        .is_none_or(|p| p.as_str().is_none_or(|p| p.is_empty()))
     {
         match &st.cfg.default_provider {
             Some(p) => body.insert("provider".into(), Value::String(p.clone())),
             None => body.remove("provider"),
         };
     }
-    if !body
+    if body
         .get("model")
-        .is_some_and(|m| m.as_str().is_some_and(|m| !m.is_empty()))
+        .is_none_or(|m| m.as_str().is_none_or(|m| m.is_empty()))
     {
         if let Some(m) = &st.cfg.default_model {
             body.insert("model".into(), Value::String(m.clone()));
@@ -622,13 +683,13 @@ async fn images_impl(st: SharedState, body: Bytes, provider: Option<String>) -> 
         Ok(b) => b,
         Err(e) => return e.into_response(),
     };
-    if !body
+    if body
         .get("prompt")
-        .is_some_and(|p| p.as_str().is_some_and(|p| !p.trim().is_empty()))
+        .is_none_or(|p| p.as_str().is_none_or(|p| p.trim().is_empty()))
     {
         return ApiError::new(422, "\"prompt\" is required").into_response();
     }
-    if let Some(p) = provider {
+    if let Some(p) = provider.or_else(|| st.cfg.default_media_provider.clone()) {
         body.insert("provider".into(), Value::String(p));
     }
     if !body.contains_key("proxy") {
@@ -1082,14 +1143,1625 @@ pub async fn media(State(st): State<SharedState>, Path(name): Path<String>) -> R
 }
 
 // --------------------------------------------------------------------------
+// Responses and Anthropic Messages APIs
+// --------------------------------------------------------------------------
+
+fn content_text(value: &Value) -> String {
+    match value {
+        Value::String(s) => s.clone(),
+        Value::Array(items) => items
+            .iter()
+            .filter_map(|item| match item {
+                Value::String(s) => Some(s.clone()),
+                Value::Object(o) => o
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .map(String::from)
+                    .or_else(|| o.get("content").map(content_text)),
+                _ => None,
+            })
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n"),
+        Value::Object(o) => o
+            .get("text")
+            .and_then(Value::as_str)
+            .map(String::from)
+            .unwrap_or_default(),
+        _ => String::new(),
+    }
+}
+
+fn message_text(completion: &Value) -> String {
+    let message = &completion["choices"][0]["message"]["content"];
+    if let Some(s) = message.as_str() {
+        return s.to_string();
+    }
+    if message.is_array() {
+        return content_text(message);
+    }
+    completion["choices"][0]["text"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string()
+}
+
+fn usage_number(completion: &Value, key: &str) -> u64 {
+    completion
+        .pointer(&format!("/usage/{key}"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0)
+}
+
+async fn collect_completion(
+    st: &SharedState,
+    headers: &HeaderMap,
+    body: Map<String, Value>,
+    route: &Route,
+) -> ApiResult<Value> {
+    let (params, opts, _, provider_key) = prepare_chat(st, headers, body, route).await?;
+    let model = opts.model.clone();
+    let total = Duration::from_secs(
+        params
+            .get("timeout")
+            .and_then(Value::as_u64)
+            .filter(|t| *t > 0)
+            .unwrap_or(st.cfg.timeout),
+    );
+    let mut builder = CompletionBuilder::new(opts);
+    let mut handle = st
+        .bridge
+        .request("chat", Value::Object(params))
+        .await
+        .map_err(|e| ApiError::from_bridge(&e, Some(&model), Some(&provider_key)))?;
+    let started = tokio::time::Instant::now();
+    loop {
+        let wait = total
+            .saturating_sub(started.elapsed())
+            .max(Duration::from_secs(1));
+        let event = match tokio::time::timeout(wait, handle.next()).await {
+            Ok(Some(event)) => event,
+            Ok(None) => break,
+            Err(_) => {
+                return Err(ApiError::new(
+                    504,
+                    "TimeoutError: the provider did not respond in time",
+                ))
+            }
+        };
+        match event {
+            Event::Chunk(chunk) => {
+                builder.push(chunk);
+                if builder.is_done() {
+                    break;
+                }
+            }
+            Event::Error(e) => {
+                return Err(ApiError::from_bridge(
+                    &e,
+                    Some(&model),
+                    Some(builder.provider().unwrap_or(&provider_key)),
+                ))
+            }
+            Event::End => break,
+            Event::Result(_) => {}
+        }
+    }
+    drop(handle);
+    Ok(builder.finish().into_iter().next().unwrap_or(Value::Null))
+}
+
+fn responses_messages(body: &mut Map<String, Value>) -> Vec<Value> {
+    let mut messages = Vec::new();
+    if let Some(instructions) = body.remove("instructions") {
+        let text = content_text(&instructions);
+        if !text.is_empty() {
+            messages.push(json!({"role": "system", "content": text}));
+        }
+    }
+    if let Some(input) = body.remove("input") {
+        match input {
+            Value::String(text) => messages.push(json!({"role": "user", "content": text})),
+            Value::Array(items) => {
+                for item in items {
+                    let role = item
+                        .get("role")
+                        .and_then(Value::as_str)
+                        .unwrap_or("user")
+                        .to_string();
+                    let content = item.get("content").map(content_text).unwrap_or_default();
+                    if !content.is_empty() {
+                        messages.push(json!({"role": role, "content": content}));
+                    }
+                }
+            }
+            Value::Object(_) => {
+                let role = input
+                    .get("role")
+                    .and_then(Value::as_str)
+                    .unwrap_or("user")
+                    .to_string();
+                let content = input.get("content").map(content_text).unwrap_or_default();
+                messages.push(json!({"role": role, "content": content}));
+            }
+            _ => {}
+        }
+    }
+    if let Some(Value::Array(items)) = body.remove("messages") {
+        messages.extend(items);
+    }
+    if let Some(max) = body.remove("max_output_tokens") {
+        body.entry("max_tokens").or_insert(max);
+    }
+    messages
+}
+
+async fn responses_impl(
+    st: SharedState,
+    headers: HeaderMap,
+    body: Bytes,
+    provider: Option<String>,
+) -> Response {
+    let mut body = match parse_object(&body) {
+        Ok(body) => body,
+        Err(e) => return e.into_response(),
+    };
+    let messages = responses_messages(&mut body);
+    body.insert("messages".into(), Value::Array(messages));
+    if let Some(provider) = provider {
+        body.insert("provider".into(), Value::String(provider));
+    }
+    let stream = body
+        .get("stream")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if stream {
+        let bytes = match serde_json::to_vec(&body) {
+            Ok(bytes) => Bytes::from(bytes),
+            Err(e) => return ApiError::new(400, e.to_string()).into_response(),
+        };
+        return chat_impl(st, headers, bytes, Route::default()).await;
+    }
+    body.insert("stream".into(), json!(false));
+    let completion = match collect_completion(&st, &headers, body, &Route::default()).await {
+        Ok(completion) => completion,
+        Err(e) => return e.into_response(),
+    };
+    let text = message_text(&completion);
+    let id = completion["id"]
+        .as_str()
+        .map(String::from)
+        .unwrap_or_else(|| format!("resp_{}", g4f_core::util::completion_id()));
+    Json(json!({
+        "id": id,
+        "object": "response",
+        "created_at": completion["created"].as_u64().unwrap_or(0),
+        "model": completion["model"].clone(),
+        "provider": completion["provider"].clone(),
+        "output": [{
+            "type": "message",
+            "role": "assistant",
+            "content": [{"type": "output_text", "text": text}],
+        }],
+        "output_text": text,
+        "usage": completion["usage"].clone(),
+    }))
+    .into_response()
+}
+
+pub async fn responses(
+    State(st): State<SharedState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    responses_impl(st, headers, body, None).await
+}
+
+pub async fn responses_provider(
+    State(st): State<SharedState>,
+    Path(provider): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    responses_impl(st, headers, body, Some(provider)).await
+}
+
+fn anthropic_messages(messages: &Value) -> Vec<Value> {
+    let mut out = Vec::new();
+    let Some(items) = messages.as_array() else {
+        return out;
+    };
+    for item in items {
+        let role = item
+            .get("role")
+            .and_then(Value::as_str)
+            .unwrap_or("user")
+            .to_string();
+        let content = match item.get("content") {
+            Some(Value::String(text)) => Value::String(text.clone()),
+            Some(Value::Array(blocks)) => {
+                let mut parts = Vec::new();
+                for block in blocks {
+                    match block.get("type").and_then(Value::as_str) {
+                        Some("text") => {
+                            if let Some(text) = block.get("text").and_then(Value::as_str) {
+                                parts.push(json!({"type": "text", "text": text}));
+                            }
+                        }
+                        Some("image") => {
+                            let url = block
+                                .pointer("/source/url")
+                                .and_then(Value::as_str)
+                                .map(String::from)
+                                .or_else(|| {
+                                    let data = block
+                                        .pointer("/source/data")
+                                        .and_then(Value::as_str)?;
+                                    let media = block
+                                        .pointer("/source/media_type")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or("image/png");
+                                    Some(format!("data:{media};base64,{data}"))
+                                });
+                            if let Some(url) = url {
+                                parts.push(json!({"type": "image_url", "image_url": {"url": url}}));
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                Value::Array(parts)
+            }
+            Some(other) => other.clone(),
+            None => Value::String(String::new()),
+        };
+        out.push(json!({"role": role, "content": content}));
+    }
+    out
+}
+
+async fn messages_impl(
+    st: SharedState,
+    headers: HeaderMap,
+    body: Bytes,
+    provider: Option<String>,
+) -> Response {
+    let mut body = match parse_object(&body) {
+        Ok(body) => body,
+        Err(e) => return e.into_response(),
+    };
+    let messages = body
+        .remove("messages")
+        .map(|value| anthropic_messages(&value))
+        .unwrap_or_default();
+    let mut with_system = Vec::new();
+    if let Some(system) = body.remove("system") {
+        let text = content_text(&system);
+        if !text.is_empty() {
+            with_system.push(json!({"role": "system", "content": text}));
+        }
+    }
+    with_system.extend(messages);
+    body.insert("messages".into(), Value::Array(with_system));
+    if let Some(stop) = body.remove("stop_sequences") {
+        body.insert("stop".into(), stop);
+    }
+    if let Some(provider) = provider {
+        body.insert("provider".into(), Value::String(provider));
+    }
+    let stream = body
+        .get("stream")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if stream {
+        let bytes = match serde_json::to_vec(&body) {
+            Ok(bytes) => Bytes::from(bytes),
+            Err(e) => return ApiError::new(400, e.to_string()).into_response(),
+        };
+        return chat_impl(st, headers, bytes, Route::default()).await;
+    }
+    body.insert("stream".into(), json!(false));
+    let completion = match collect_completion(&st, &headers, body, &Route::default()).await {
+        Ok(completion) => completion,
+        Err(e) => return e.into_response(),
+    };
+    let text = message_text(&completion);
+    let id = completion["id"]
+        .as_str()
+        .map(String::from)
+        .unwrap_or_else(|| format!("msg_{}", g4f_core::util::completion_id()));
+    let finish_reason = completion["choices"][0]["finish_reason"]
+        .as_str()
+        .unwrap_or("stop");
+    let stop_reason = match finish_reason {
+        "length" => "max_tokens",
+        "tool_calls" => "tool_use",
+        "content_filter" => "refusal",
+        _ => "end_turn",
+    };
+    Json(json!({
+        "id": id,
+        "type": "message",
+        "role": "assistant",
+        "model": completion["model"].clone(),
+        "provider": completion["provider"].clone(),
+        "content": [{"type": "text", "text": text}],
+        "stop_reason": stop_reason,
+        "stop_sequence": null,
+        "usage": {
+            "input_tokens": usage_number(&completion, "prompt_tokens"),
+            "output_tokens": usage_number(&completion, "completion_tokens"),
+        },
+    }))
+    .into_response()
+}
+
+pub async fn messages(
+    State(st): State<SharedState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    messages_impl(st, headers, body, None).await
+}
+
+pub async fn messages_provider(
+    State(st): State<SharedState>,
+    Path(provider): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    messages_impl(st, headers, body, Some(provider)).await
+}
+
+// --------------------------------------------------------------------------
+// Provider quota / health and model details
+// --------------------------------------------------------------------------
+
+pub async fn provider_quota(
+    State(st): State<SharedState>,
+    Path(provider): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let api_key = request_token(&headers);
+    match st
+        .bridge
+        .call(
+            "provider_quota",
+            json!({"provider": provider, "api_key": api_key}),
+        )
+        .await
+    {
+        Ok(v) if v["unsupported"].as_bool() == Some(true) => {
+            ApiError::new(500, v["error"].as_str().unwrap_or("Unsupported")).into_response()
+        }
+        Ok(v) => Json(v["data"].clone()).into_response(),
+        Err(e) if e.is("MissingAuthError") => {
+            ApiError::new(401, "MissingAuthError: Authentication required").into_response()
+        }
+        Err(e) => ApiError::from_bridge(&e, None, Some(&provider)).into_response(),
+    }
+}
+
+pub async fn provider_health(
+    State(st): State<SharedState>,
+    Path(provider): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let api_key = request_token(&headers);
+    match st
+        .bridge
+        .call(
+            "provider_health",
+            json!({"provider": provider, "api_key": api_key}),
+        )
+        .await
+    {
+        Ok(v) if v["unsupported"].as_bool() == Some(true) => {
+            ApiError::new(501, v["error"].as_str().unwrap_or("Unsupported")).into_response()
+        }
+        Ok(v) => Json(v["data"].clone()).into_response(),
+        Err(e) if e.is("MissingAuthError") => {
+            ApiError::new(401, "MissingAuthError: Authentication required").into_response()
+        }
+        Err(e) => ApiError::from_bridge(&e, None, Some(&provider)).into_response(),
+    }
+}
+
+pub async fn model_info(
+    State(st): State<SharedState>,
+    Path(model): Path<String>,
+) -> Response {
+    let v = match cached(&st, "models", MODELS_TTL, "models", json!({})).await {
+        Ok(v) => v,
+        Err(e) => return e.into_response(),
+    };
+    let found = v["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|item| model_id(item).as_deref() == Some(model.as_str()));
+    match found {
+        Some(item) => Json(json!({
+            "id": model,
+            "object": "model",
+            "created": 0,
+            "owned_by": "",
+            "tags": item.get("tags").cloned().unwrap_or(json!([])),
+        }))
+        .into_response(),
+        None => ApiError::new(404, "The model does not exist.").into_response(),
+    }
+}
+
+// --------------------------------------------------------------------------
+// Audio and MarkItDown
+// --------------------------------------------------------------------------
+
+struct UploadedFile {
+    path: std::path::PathBuf,
+    filename: String,
+}
+
+impl Drop for UploadedFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+async fn receive_upload(mut multipart: Multipart) -> Result<(Option<UploadedFile>, Map<String, Value>), ApiError> {
+    let upload_dir = std::env::temp_dir().join("g4f-rs-audio");
+    tokio::fs::create_dir_all(&upload_dir)
+        .await
+        .map_err(|e| ApiError::new(500, e.to_string()))?;
+    let mut file = None;
+    let mut fields = Map::new();
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|e| ApiError::new(400, e.to_string()))?
+    {
+        let name = field.name().unwrap_or_default().to_string();
+        if name == "file" {
+            let filename = field.file_name().unwrap_or("upload").to_string();
+            let data = field
+                .bytes()
+                .await
+                .map_err(|e| ApiError::new(400, e.to_string()))?;
+            let safe = g4f_core::util::secure_filename(&filename);
+            let path = upload_dir.join(format!(
+                "{}-{}",
+                g4f_core::util::completion_id(),
+                if safe.is_empty() { "upload" } else { &safe }
+            ));
+            tokio::fs::write(&path, &data)
+                .await
+                .map_err(|e| ApiError::new(500, e.to_string()))?;
+            file = Some(UploadedFile { path, filename });
+        } else {
+            let value = field
+                .text()
+                .await
+                .map_err(|e| ApiError::new(400, e.to_string()))?;
+            fields.insert(name, Value::String(value));
+        }
+    }
+    Ok((file, fields))
+}
+
+async fn transcription_impl(
+    st: SharedState,
+    provider_override: Option<String>,
+    multipart: Multipart,
+) -> Response {
+    let (file, fields) = match receive_upload(multipart).await {
+        Ok(value) => value,
+        Err(e) => return e.into_response(),
+    };
+    let Some(file) = file else {
+        return ApiError::new(422, "file is required").into_response();
+    };
+    let provider = provider_override
+        .or_else(|| fields.get("provider").and_then(Value::as_str).map(String::from))
+        .unwrap_or_else(|| "MarkItDown".to_string());
+    let model = fields
+        .get("model")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let prompt = fields
+        .get("prompt")
+        .and_then(Value::as_str)
+        .unwrap_or("Transcribe this audio")
+        .to_string();
+
+    if provider.eq_ignore_ascii_case("MarkItDown") {
+        match st
+            .bridge
+            .call(
+                "markitdown_file",
+                json!({"path": file.path.display().to_string()}),
+            )
+            .await
+        {
+            Ok(v) => {
+                return Json(json!({
+                    "text": v["text"].clone(),
+                    "model": if model.is_empty() { Value::Null } else { Value::String(model) },
+                    "provider": provider,
+                }))
+                .into_response()
+            }
+            Err(e) => return ApiError::from_bridge(&e, None, Some(&provider)).into_response(),
+        }
+    }
+
+    let mut body = Map::new();
+    body.insert(
+        "messages".into(),
+        json!([{"role": "user", "content": prompt}]),
+    );
+    body.insert(
+        "media".into(),
+        json!([[{"path": file.path.display().to_string()}, file.filename]]),
+    );
+    body.insert("provider".into(), Value::String(provider.clone()));
+    if !model.is_empty() {
+        body.insert("model".into(), Value::String(model.clone()));
+    }
+    body.insert("stream".into(), json!(false));
+    match collect_completion(&st, &HeaderMap::new(), body, &Route::default()).await {
+        Ok(completion) => Json(json!({
+            "text": message_text(&completion),
+            "model": completion["model"].clone(),
+            "provider": completion["provider"].clone(),
+        }))
+        .into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+pub async fn audio_transcriptions(
+    State(st): State<SharedState>,
+    multipart: Multipart,
+) -> Response {
+    transcription_impl(st, None, multipart).await
+}
+
+pub async fn audio_transcriptions_provider(
+    State(st): State<SharedState>,
+    Path(provider): Path<String>,
+    multipart: Multipart,
+) -> Response {
+    transcription_impl(st, Some(provider), multipart).await
+}
+
+pub async fn markitdown_upload(State(st): State<SharedState>, multipart: Multipart) -> Response {
+    transcription_impl(st, Some("MarkItDown".into()), multipart).await
+}
+
+async fn audio_speech_impl(
+    st: SharedState,
+    provider_override: Option<String>,
+    body: Bytes,
+) -> Response {
+    let body = match parse_object(&body) {
+        Ok(body) => body,
+        Err(e) => return e.into_response(),
+    };
+    let input = body
+        .get("input")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let instructions = body
+        .get("instructions")
+        .or_else(|| body.get("instrcutions"))
+        .and_then(Value::as_str)
+        .unwrap_or("Speak this text")
+        .to_string();
+    let format = body
+        .get("response_format")
+        .and_then(Value::as_str)
+        .unwrap_or("mp3")
+        .to_string();
+    let provider = provider_override.or_else(|| {
+        body.get("provider")
+            .and_then(Value::as_str)
+            .map(String::from)
+    });
+    let mut params = Map::new();
+    if let Some(provider) = provider {
+        params.insert("provider".into(), Value::String(provider));
+    }
+    for key in ["model", "voice", "language"] {
+        if let Some(value) = body.get(key) {
+            if !value.is_null() {
+                params.insert(key.into(), value.clone());
+            }
+        }
+    }
+    params.insert("format".into(), Value::String(format.clone()));
+    params.insert(
+        "messages".into(),
+        json!([{"role": "user", "content": format!("{instructions} Text: {input}")}]),
+    );
+    params.insert("prompt".into(), Value::String(input));
+    params.insert("download_media".into(), json!(true));
+    let mut audio = Map::new();
+    for key in ["voice", "language"] {
+        if let Some(value) = body.get(key) {
+            if !value.is_null() {
+                audio.insert(key.into(), value.clone());
+            }
+        }
+    }
+    audio.insert("format".into(), Value::String(format.clone()));
+    params.insert("audio".into(), Value::Object(audio));
+
+    match st.bridge.call("audio_speech", Value::Object(params)).await {
+        Ok(v) => {
+            if let Some(audio) = v["audio"].as_str().filter(|a| !a.is_empty()) {
+                match base64::engine::general_purpose::STANDARD.decode(audio) {
+                    Ok(data) => {
+                        let mime = if format == "mp3" { "mpeg" } else { &format };
+                        Response::builder()
+                            .status(StatusCode::OK)
+                            .header(header::CONTENT_TYPE, format!("audio/{mime}"))
+                            .body(Body::from(data))
+                            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+                    }
+                    Err(e) => ApiError::new(500, format!("invalid audio data: {e}")).into_response(),
+                }
+            } else {
+                ApiError::new(500, "the provider did not return audio").into_response()
+            }
+        }
+        Err(e) => ApiError::from_bridge(&e, None, None).into_response(),
+    }
+}
+
+pub async fn audio_speech(State(st): State<SharedState>, body: Bytes) -> Response {
+    audio_speech_impl(st, None, body).await
+}
+
+pub async fn audio_speech_provider(
+    State(st): State<SharedState>,
+    Path(provider): Path<String>,
+    body: Bytes,
+) -> Response {
+    audio_speech_impl(st, Some(provider), body).await
+}
+
+pub async fn upload_cookies(
+    State(st): State<SharedState>,
+    ConnectInfo(addr): ConnectInfo<std::net::SocketAddr>,
+    mut multipart: Multipart,
+) -> Response {
+    if st.cfg.api_key.is_none() && !addr.ip().is_loopback() {
+        return ApiError::new(
+            403,
+            "Cookie uploads require an API key when accessed remotely",
+        )
+        .into_response();
+    }
+    let mut files = Vec::new();
+    while let Some(field) = match multipart.next_field().await {
+        Ok(field) => field,
+        Err(e) => return ApiError::new(400, e.to_string()).into_response(),
+    } {
+        let filename = field.file_name().unwrap_or_default().to_string();
+        if !(filename.ends_with(".json") || filename.ends_with(".har")) {
+            continue;
+        }
+        let data = match field.bytes().await {
+            Ok(data) => data,
+            Err(e) => return ApiError::new(400, e.to_string()).into_response(),
+        };
+        files.push(json!({
+            "filename": std::path::Path::new(&filename)
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or(filename),
+            "data": base64::engine::general_purpose::STANDARD.encode(&data),
+        }));
+    }
+    match st
+        .bridge
+        .call("upload_cookies", json!({"files": files}))
+        .await
+    {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => ApiError::from_bridge(&e, None, None).into_response(),
+    }
+}
+
+pub async fn screenshot(
+    State(st): State<SharedState>,
+    Query(query): Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    let Some(url) = query.get("url").cloned() else {
+        return ApiError::new(422, "url is required").into_response();
+    };
+    if !is_safe_url(&url) {
+        return ApiError::new(400, format!("Blocked unsafe or private URL: {url}"))
+            .into_response();
+    }
+    let depth = if url.contains("q=") && !url.contains("q=Hello") {
+        1
+    } else {
+        3
+    };
+    match st
+        .bridge
+        .call("screenshot", json!({"url": url, "depth": depth}))
+        .await
+    {
+        Ok(v) => match v["image"]
+            .as_str()
+            .and_then(|image| base64::engine::general_purpose::STANDARD.decode(image).ok())
+        {
+            Some(data) => Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, "image/webp")
+                .header(header::CACHE_CONTROL, "max-age=604800")
+                .body(Body::from(data))
+                .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response()),
+            None => ApiError::new(500, "screenshot failed").into_response(),
+        },
+        Err(e) => ApiError::from_bridge(&e, None, None).into_response(),
+    }
+}
+
+fn find_file(dir: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
+    let entries = std::fs::read_dir(dir).ok()?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if let Some(found) = find_file(&path, name) {
+                return Some(found);
+            }
+        } else if path.file_name().and_then(|n| n.to_str()) == Some(name) {
+            return Some(path);
+        }
+    }
+    None
+}
+
+pub async fn screenshot_named(
+    State(st): State<SharedState>,
+    Path(name): Path<String>,
+) -> Response {
+    let safe = g4f_core::util::secure_filename(&name);
+    if safe.is_empty() {
+        return ApiError::new(404, "File not found").into_response();
+    }
+    let dir = st.media_dir().await.join("screenshots");
+    let Some(path) = find_file(&dir, &safe) else {
+        return ApiError::new(404, "File not found").into_response();
+    };
+    match tokio::fs::read(&path).await {
+        Ok(data) => Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "image/webp")
+            .header(header::CACHE_CONTROL, "max-age=604800")
+            .body(Body::from(data))
+            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response()),
+        Err(_) => ApiError::new(404, "File not found").into_response(),
+    }
+}
+
+fn append_query(url: &str, query: Option<String>) -> String {
+    let Some(query) = query.filter(|q| !q.is_empty()) else {
+        return url.to_string();
+    };
+    if url.contains('?') {
+        format!("{url}&{query}")
+    } else {
+        format!("{url}?{query}")
+    }
+}
+
+pub async fn text_url(
+    State(st): State<SharedState>,
+    Path(url): Path<String>,
+    Query(query): Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    let query = query
+        .iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join("&");
+    let url = append_query(&url, Some(query));
+    if !url.starts_with("http://") && !url.starts_with("https://") {
+        return ApiError::new(422, format!("Invalid URL: {url}")).into_response();
+    }
+    if !is_safe_url(&url) {
+        return ApiError::new(400, format!("Blocked unsafe or private URL: {url}")).into_response();
+    }
+    match st.bridge.call("markitdown_url", json!({"url": url})).await {
+        Ok(v) => (
+            [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+            v["text"].as_str().unwrap_or_default().to_string(),
+        )
+            .into_response(),
+        Err(e) => ApiError::from_bridge(&e, None, None).into_response(),
+    }
+}
+
+pub async fn markitdown_url(
+    State(st): State<SharedState>,
+    Path(url): Path<String>,
+    Query(query): Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    let query = query
+        .iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join("&");
+    let url = append_query(&url, Some(query));
+    if !url.starts_with("http://") && !url.starts_with("https://") {
+        return ApiError::new(422, format!("Invalid URL: {url}")).into_response();
+    }
+    if !is_safe_url(&url) {
+        return ApiError::new(400, format!("Blocked unsafe or private URL: {url}")).into_response();
+    }
+    match st.bridge.call("markitdown_url", json!({"url": url})).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => ApiError::from_bridge(&e, None, None).into_response(),
+    }
+}
+
+// --------------------------------------------------------------------------
+// Request log
+// --------------------------------------------------------------------------
+
+pub async fn logs_get(
+    State(st): State<SharedState>,
+    Query(query): Query<std::collections::HashMap<String, String>>,
+) -> Json<Value> {
+    let limit = query
+        .get("limit")
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(500);
+    let offset = query
+        .get("offset")
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(0);
+    let (total, entries) = st.logs.snapshot(limit, offset).await;
+    Json(json!({"total": total, "entries": entries}))
+}
+
+pub async fn logs_clear(State(st): State<SharedState>) -> Json<Value> {
+    st.logs.clear().await;
+    Json(json!({"status": "cleared"}))
+}
+
+pub async fn logs_body(State(st): State<SharedState>, Path(id): Path<u64>) -> Response {
+    match st.logs.body(id).await {
+        Some(body) => Json(json!({"body": body})).into_response(),
+        None => ApiError::new(404, "Log entry not found").into_response(),
+    }
+}
+
+pub async fn logs_html() -> Html<&'static str> {
+    Html(
+        r#"<!doctype html><html><head><meta charset="utf-8"><title>g4f request log</title>
+<style>body{font-family:system-ui;background:#0b0d12;color:#e6e6e6;margin:0;padding:24px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid #232838}
+th{color:#9aa4b2;font-weight:600}code{background:#1a1e29;padding:2px 6px;border-radius:6px}
+button{background:#1a1e29;color:#e6e6e6;border:1px solid #30384a;border-radius:6px;padding:6px 10px}
+</style></head><body><h1>g4f request log</h1><p><button onclick="load()">refresh</button>
+<button onclick="fetch('/api/logs',{method:'DELETE'}).then(load)">clear</button></p>
+<table><thead><tr><th>id</th><th>time</th><th>method</th><th>path</th><th>status</th><th>ms</th></tr></thead>
+<tbody id="rows"></tbody></table><script>
+async function load(){const r=await fetch('/api/logs');const j=await r.json();
+document.getElementById('rows').innerHTML=j.entries.map(e=>`<tr><td>${e.id}</td><td>${e.timestamp}</td><td>${e.method}</td><td><code>${e.path}</code></td><td>${e.status}</td><td>${e.duration_ms}</td></tr>`).join('')}
+load();setInterval(load,5000);
+</script></body></html>"#,
+    )
+}
+
+// --------------------------------------------------------------------------
+// MCP
+// --------------------------------------------------------------------------
+
+pub async fn mcp_info(State(st): State<SharedState>) -> Response {
+    match st.bridge.call("mcp_info", json!({})).await {
+        Ok(v) => {
+            let mut resp = Json(v).into_response();
+            resp.headers_mut().insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("no-store"),
+            );
+            resp
+        }
+        Err(e) => ApiError::from_bridge(&e, None, None).into_response(),
+    }
+}
+
+pub async fn mcp_handle(
+    State(st): State<SharedState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let data: Value = match serde_json::from_slice(&body) {
+        Ok(data) => data,
+        Err(_) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({
+                    "jsonrpc": "2.0",
+                    "id": null,
+                    "error": {"code": -32700, "message": "Parse error: invalid JSON body"},
+                })),
+            )
+                .into_response()
+        }
+    };
+    let Some(object) = data.as_object() else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "jsonrpc": "2.0",
+                "id": null,
+                "error": {"code": -32600, "message": "Invalid Request: expected a JSON-RPC object"},
+            })),
+        )
+            .into_response();
+    };
+    let params = json!({
+        "jsonrpc": object.get("jsonrpc").cloned().unwrap_or(json!("2.0")),
+        "id": object.get("id").cloned().unwrap_or(Value::Null),
+        "method": object.get("method").cloned().unwrap_or(Value::Null),
+        "params": object.get("params").cloned().unwrap_or(Value::Null),
+        "origin": headers.get("origin").and_then(|v| v.to_str().ok()),
+        "user_id": headers.get("x-user-id").and_then(|v| v.to_str().ok()),
+        "workspace_secret": headers.get("x-workspace-secret").and_then(|v| v.to_str().ok()),
+    });
+    match st.bridge.call("mcp_request", params).await {
+        Ok(v) if v["notification"].as_bool() == Some(true) => {
+            StatusCode::ACCEPTED.into_response()
+        }
+        Ok(v) => {
+            let mut resp = Json(json!({
+                "jsonrpc": v["jsonrpc"].clone(),
+                "id": v["id"].clone(),
+                "result": v["result"].clone(),
+                "error": v["error"].clone(),
+            }))
+            .into_response();
+            resp.headers_mut()
+                .insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
+            resp
+        }
+        Err(e) => ApiError::from_bridge(&e, None, None).into_response(),
+    }
+}
+
+// --------------------------------------------------------------------------
+// PA workspace, secret conversations and cross-device secret requests
+// --------------------------------------------------------------------------
+
+fn header_str(headers: &HeaderMap, name: &str) -> String {
+    headers
+        .get(name)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_string()
+}
+
+fn require_user(headers: &HeaderMap) -> Result<String, Response> {
+    let user = header_str(headers, "x-user-id");
+    if user.is_empty() {
+        Err(ApiError::new(
+            401,
+            "User ID is required (provide x-user-id header)",
+        )
+        .into_response())
+    } else {
+        Ok(user)
+    }
+}
+
+async fn pa_call(st: &SharedState, params: Value) -> ApiResult<Value> {
+    st.bridge.call("pa_call", params).await.map_err(bridge_err)
+}
+
+pub async fn pa_providers(State(st): State<SharedState>) -> Response {
+    match pa_call(
+        &st,
+        json!({"registry_method": "list_providers"}),
+    )
+    .await
+    {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+pub async fn pa_provider(
+    State(st): State<SharedState>,
+    Path(id): Path<String>,
+) -> Response {
+    match pa_call(
+        &st,
+        json!({"function": "get_provider_info", "args": [id]}),
+    )
+    .await
+    {
+        Ok(Value::Null) => {
+            ApiError::new(404, format!("PA provider '{id}' not found")).into_response()
+        }
+        Ok(v) => Json(v).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+fn workspace_mime(ext: &str) -> Option<&'static str> {
+    Some(match ext {
+        "html" | "htm" => "text/html; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "js" | "mjs" => "application/javascript; charset=utf-8",
+        "json" => "application/json; charset=utf-8",
+        "txt" => "text/plain; charset=utf-8",
+        "md" => "text/markdown; charset=utf-8",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "ico" => "image/x-icon",
+        "woff" => "font/woff",
+        "woff2" => "font/woff2",
+        "ttf" => "font/ttf",
+        "otf" => "font/otf",
+        _ => return None,
+    })
+}
+
+pub async fn pa_file(
+    State(st): State<SharedState>,
+    Path(path): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let v = match st
+        .bridge
+        .call(
+            "workspace_path",
+            json!({
+                "file_path": path,
+                "user_id": header_str(&headers, "x-user-id"),
+                "workspace_secret": header_str(&headers, "x-workspace-secret"),
+            }),
+        )
+        .await
+    {
+        Ok(v) => v,
+        Err(_) => {
+            return ApiError::new(403, "Path traversal is not allowed").into_response()
+        }
+    };
+    let resolved = std::path::PathBuf::from(v["resolved"].as_str().unwrap_or_default());
+    let workspace = std::path::PathBuf::from(v["workspace"].as_str().unwrap_or_default());
+    if !resolved.starts_with(&workspace) {
+        return ApiError::new(403, "Path traversal is not allowed").into_response();
+    }
+    if !resolved.is_file() {
+        return ApiError::new(404, format!("File not found: {path}")).into_response();
+    }
+    let ext = resolved
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    let Some(mime) = workspace_mime(&ext) else {
+        return ApiError::new(
+            403,
+            format!("File type '.{ext}' is not allowed for browser rendering"),
+        )
+        .into_response();
+    };
+    let data = match tokio::fs::read(&resolved).await {
+        Ok(data) => data,
+        Err(e) => return ApiError::new(404, e.to_string()).into_response(),
+    };
+    let is_html = ext == "html" || ext == "htm";
+    let csp = if is_html {
+        "sandbox allow-scripts allow-forms allow-downloads allow-popups; default-src 'self' https://g4f.space; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none';"
+    } else {
+        "default-src 'self' https://g4f.space; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none';"
+    };
+    let mut resp = Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, mime)
+        .header("X-Content-Type-Options", "nosniff")
+        .header("X-Frame-Options", "SAMEORIGIN")
+        .header("X-XSS-Protection", "1; mode=block")
+        .header("Content-Security-Policy", csp)
+        .header(
+            "Permissions-Policy",
+            "geolocation=(), camera=(), microphone=(), payment=(), usb=(), fullscreen=()",
+        )
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(Body::from(data))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+    resp.headers_mut()
+        .insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
+    resp
+}
+
+pub async fn secret_list(State(st): State<SharedState>, headers: HeaderMap) -> Response {
+    let user = match require_user(&headers) {
+        Ok(user) => user,
+        Err(resp) => return resp,
+    };
+    match pa_call(
+        &st,
+        json!({"function": "list_secret_conversations", "args": [user]}),
+    )
+    .await
+    {
+        Ok(v) => Json(json!({"conversations": v})).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+pub async fn secret_save(
+    State(st): State<SharedState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let user = match require_user(&headers) {
+        Ok(user) => user,
+        Err(resp) => return resp,
+    };
+    let body: Value = match serde_json::from_slice(&body) {
+        Ok(body) => body,
+        Err(_) => return ApiError::new(400, "Invalid JSON body").into_response(),
+    };
+    let secret = header_str(&headers, "x-workspace-secret");
+    let secret = if secret.is_empty() { Value::Null } else { Value::String(secret) };
+    match pa_call(
+        &st,
+        json!({"function": "save_secret_conversation", "args": [user, body, secret]}),
+    )
+    .await
+    {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+pub async fn secret_sync(
+    State(st): State<SharedState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let user = match require_user(&headers) {
+        Ok(user) => user,
+        Err(resp) => return resp,
+    };
+    let body: Value = match serde_json::from_slice(&body) {
+        Ok(body) => body,
+        Err(_) => return ApiError::new(400, "Invalid JSON body").into_response(),
+    };
+    let conversations = if let Some(items) = body.get("conversations") {
+        items.clone()
+    } else {
+        body
+    };
+    let secret = {
+        let value = header_str(&headers, "x-workspace-secret");
+        if value.is_empty() { Value::Null } else { Value::String(value) }
+    };
+    let mut saved = 0u64;
+    let mut errors = Vec::new();
+    if let Value::Array(items) = conversations {
+        for item in items {
+            match pa_call(
+                &st,
+                json!({"function": "save_secret_conversation", "args": [user, item, secret]}),
+            )
+            .await
+            {
+                Ok(v) if v["saved"].as_bool() == Some(true) => saved += 1,
+                Ok(v) => errors.push(v["error"].clone()),
+                Err(e) => errors.push(json!(e.body["error"]["message"].clone())),
+            }
+        }
+    }
+    Json(json!({"saved": saved, "errors": errors})).into_response()
+}
+
+pub async fn secret_get(
+    State(st): State<SharedState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let user = match require_user(&headers) {
+        Ok(user) => user,
+        Err(resp) => return resp,
+    };
+    if header_str(&headers, "x-raw-blob").eq_ignore_ascii_case("true") {
+        match pa_call(
+            &st,
+            json!({"function": "get_secret_conversation_blob", "args": [user, id], "base64": true}),
+        )
+        .await
+        {
+            Ok(v) => {
+                let Some(blob) = v["base64"].as_str() else {
+                    return ApiError::new(404, format!("Conversation '{id}' not found"))
+                        .into_response();
+                };
+                match base64::engine::general_purpose::STANDARD.decode(blob) {
+                    Ok(data) => {
+                        return Response::builder()
+                            .status(StatusCode::OK)
+                            .header(header::CONTENT_TYPE, "application/octet-stream")
+                            .header(header::CACHE_CONTROL, "no-store")
+                            .body(Body::from(data))
+                            .unwrap_or_else(|_| {
+                                StatusCode::INTERNAL_SERVER_ERROR.into_response()
+                            })
+                    }
+                    Err(e) => {
+                        return ApiError::new(500, e.to_string()).into_response()
+                    }
+                }
+            }
+            Err(e) => return e.into_response(),
+        }
+    }
+    let secret = header_str(&headers, "x-workspace-secret");
+    let secret = if secret.is_empty() { Value::Null } else { Value::String(secret) };
+    match pa_call(
+        &st,
+        json!({"function": "get_secret_conversation", "args": [user, id, secret]}),
+    )
+    .await
+    {
+        Ok(Value::Null) => {
+            ApiError::new(404, format!("Conversation '{id}' not found")).into_response()
+        }
+        Ok(v) => Json(v).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+pub async fn secret_delete(
+    State(st): State<SharedState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let user = match require_user(&headers) {
+        Ok(user) => user,
+        Err(resp) => return resp,
+    };
+    match pa_call(
+        &st,
+        json!({"function": "delete_secret_conversation", "args": [user, id]}),
+    )
+    .await
+    {
+        Ok(v) if v.as_bool() == Some(true) => {
+            Json(json!({"deleted": true, "id": id})).into_response()
+        }
+        Ok(_) => ApiError::new(404, format!("Conversation '{id}' not found")).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+pub async fn secret_request_create(
+    State(st): State<SharedState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let user = match require_user(&headers) {
+        Ok(user) => user,
+        Err(resp) => return resp,
+    };
+    let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    let device = body
+        .get("device_name")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    match pa_call(
+        &st,
+        json!({"function": "create_secret_request", "args": [user, device]}),
+    )
+    .await
+    {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+pub async fn secret_requests(State(st): State<SharedState>, headers: HeaderMap) -> Response {
+    let user = match require_user(&headers) {
+        Ok(user) => user,
+        Err(resp) => return resp,
+    };
+    match pa_call(
+        &st,
+        json!({"function": "list_secret_requests", "args": [user]}),
+    )
+    .await
+    {
+        Ok(v) => Json(json!({"requests": v})).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+pub async fn secret_request_confirm(
+    State(st): State<SharedState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let user = match require_user(&headers) {
+        Ok(user) => user,
+        Err(resp) => return resp,
+    };
+    let body: Value = match serde_json::from_slice(&body) {
+        Ok(body) => body,
+        Err(_) => return ApiError::new(400, "Invalid JSON body").into_response(),
+    };
+    let request_id = body
+        .get("request_id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let workspace_secret = body
+        .get("workspace_secret")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    if request_id.is_empty() || workspace_secret.is_empty() {
+        return ApiError::new(400, "request_id and workspace_secret are required")
+            .into_response();
+    }
+    match pa_call(
+        &st,
+        json!({"function": "confirm_secret_request", "args": [user, request_id, workspace_secret]}),
+    )
+    .await
+    {
+        Ok(v) if v.get("error").is_some() => {
+            ApiError::new(404, v["error"].as_str().unwrap_or("Request not found"))
+                .into_response()
+        }
+        Ok(v) => Json(v).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+pub async fn secret_request_poll(
+    State(st): State<SharedState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let user = match require_user(&headers) {
+        Ok(user) => user,
+        Err(resp) => return resp,
+    };
+    match pa_call(
+        &st,
+        json!({"function": "poll_secret_request", "args": [user, id]}),
+    )
+    .await
+    {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+pub async fn secret_request_delete(
+    State(st): State<SharedState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let user = match require_user(&headers) {
+        Ok(user) => user,
+        Err(resp) => return resp,
+    };
+    match pa_call(
+        &st,
+        json!({"function": "delete_secret_request", "args": [user, id]}),
+    )
+    .await
+    {
+        Ok(v) if v.as_bool() == Some(true) => {
+            Json(json!({"deleted": true, "request_id": id})).into_response()
+        }
+        Ok(_) => ApiError::new(404, "Request not found").into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+// --------------------------------------------------------------------------
 // Fallback: proxy routes that are not ported yet to a legacy Python server.
 // --------------------------------------------------------------------------
+
+fn proxy_allowed_host(host: &str) -> bool {
+    const DEFAULT: &[&str] = &[
+        "api.kilo.ai",
+        "api.openai.com",
+        "generativelanguage.googleapis.com",
+    ];
+    if DEFAULT.contains(&host) {
+        return true;
+    }
+    std::env::var("G4F_PROXY_ALLOWED_HOSTS")
+        .map(|value| {
+            value
+                .split(',')
+                .map(|item| item.trim().to_ascii_lowercase())
+                .any(|item| !item.is_empty() && (item == host || host.ends_with(&format!(".{item}"))))
+        })
+        .unwrap_or(false)
+}
+
+async fn cors_proxy(st: SharedState, req: Request) -> Response {
+    const ALLOWED: &[&str] = &["GET", "POST", "PUT", "PATCH", "OPTIONS"];
+    const DROP: &[&str] = &[
+        "connection",
+        "keep-alive",
+        "proxy-authenticate",
+        "proxy-authorization",
+        "te",
+        "trailer",
+        "transfer-encoding",
+        "upgrade",
+        "host",
+        "content-length",
+        "accept-encoding",
+        "cookie",
+        "origin",
+        "referer",
+        "x-workspace-secret",
+        "g4f-api-key",
+        "x-secret",
+        "pragma",
+        "user-agent",
+        "cache-control",
+        "accept",
+        "accept-language",
+        "sec-fetch-site",
+        "sec-ch-ua",
+        "sec-ch-ua-platform",
+        "sec-ch-ua-mobile",
+        "sec-fetch-mode",
+        "sec-fetch-dest",
+    ];
+    let method = req.method().as_str().to_string();
+    if !ALLOWED.contains(&method.as_str()) {
+        return ApiError::new(403, "Method not allowed").into_response();
+    }
+    let path = req.uri().path().to_string();
+    let Some(target) = path.strip_prefix("/api/") else {
+        return ApiError::new(400, "Invalid proxy URL").into_response();
+    };
+    let target = if let Some(query) = req.uri().query() {
+        format!("{target}?{query}")
+    } else {
+        target.to_string()
+    };
+    let host = url::Url::parse(&target)
+        .ok()
+        .and_then(|url| url.host_str().map(|h| h.to_ascii_lowercase()))
+        .unwrap_or_default();
+    if host.is_empty() || !proxy_allowed_host(&host) || !is_safe_url(&target) {
+        return ApiError::new(400, "Invalid or disallowed proxy URL").into_response();
+    }
+    let content_type = req
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    if matches!(method.as_str(), "POST" | "PUT" | "PATCH")
+        && content_type != "application/json"
+        && content_type != "application/problem+json"
+    {
+        return ApiError::new(415, "Only JSON requests are supported").into_response();
+    }
+    let headers = req.headers().clone();
+    let body = match axum::body::to_bytes(req.into_body(), 10 * 1024 * 1024).await {
+        Ok(body) => body,
+        Err(e) => return ApiError::new(413, e.to_string()).into_response(),
+    };
+    let mut outgoing = st
+        .http
+        .request(
+            reqwest::Method::from_bytes(method.as_bytes()).unwrap_or(reqwest::Method::GET),
+            &target,
+        )
+        .timeout(Duration::from_secs(st.cfg.timeout));
+    for (name, value) in req_headers_without(&headers, DROP) {
+        outgoing = outgoing.header(name, value);
+    }
+    if !body.is_empty() {
+        outgoing = outgoing.body(body);
+    }
+    let response = match outgoing.send().await {
+        Ok(response) => response,
+        Err(e) => {
+            return ApiError::new(502, format!("Proxy request failed: {e}")).into_response()
+        }
+    };
+    let status = response.status();
+    let response_type = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    if !response_type.is_empty()
+        && response_type != "application/json"
+        && response_type != "application/problem+json"
+    {
+        return ApiError::new(415, "Only JSON responses are supported").into_response();
+    }
+    let mut builder = Response::builder().status(status);
+    for (name, value) in response.headers() {
+        let lower = name.as_str().to_ascii_lowercase();
+        if lower.starts_with("access-control-")
+            || matches!(
+                lower.as_str(),
+                "connection"
+                    | "keep-alive"
+                    | "proxy-authenticate"
+                    | "proxy-authorization"
+                    | "te"
+                    | "trailer"
+                    | "transfer-encoding"
+                    | "upgrade"
+                    | "content-length"
+                    | "content-encoding"
+                    | "set-cookie"
+            )
+        {
+            continue;
+        }
+        builder = builder.header(name.as_str(), value.as_bytes());
+    }
+    builder
+        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+        .body(Body::from_stream(response.bytes_stream()))
+        .unwrap_or_else(|_| StatusCode::BAD_GATEWAY.into_response())
+}
+
+fn req_headers_without<'a>(
+    headers: &'a HeaderMap,
+    drop: &'a [&'a str],
+) -> impl Iterator<Item = (&'a str, &'a [u8])> + 'a {
+    headers.iter().filter_map(move |(name, value)| {
+        let lower = name.as_str().to_ascii_lowercase();
+        if drop.contains(&lower.as_str()) {
+            None
+        } else {
+            Some((name.as_str(), value.as_bytes()))
+        }
+    })
+}
 
 pub async fn fallback(
     State(st): State<SharedState>,
     Query(_q): Query<std::collections::HashMap<String, String>>,
     req: Request,
 ) -> Response {
+    let path = req.uri().path();
+    if path.starts_with("/api/https://") || path.starts_with("/api/http://") {
+        return cors_proxy(st, req).await;
+    }
     let Some(upstream) = st.cfg.legacy_upstream.clone() else {
         if req.uri().path() == "/" {
             return Redirect::temporary("/v1").into_response();

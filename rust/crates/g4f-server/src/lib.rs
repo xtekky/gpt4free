@@ -18,7 +18,7 @@ pub mod error;
 mod routes;
 mod web;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -29,7 +29,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
 use g4f_bridge::Bridge;
-use serde_json::Value;
+use serde_json::{json, Value};
 use tokio::sync::Mutex;
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
@@ -98,6 +98,57 @@ impl ConversationStore {
     }
 }
 
+/// Bounded incoming/outgoing request log for `GET /api/logs`.
+#[derive(Default)]
+pub(crate) struct RequestLog {
+    inner: Mutex<(VecDeque<Value>, u64)>,
+}
+
+impl RequestLog {
+    const MAX: usize = 250;
+
+    pub async fn push(&self, mut entry: Value) {
+        let mut guard = self.inner.lock().await;
+        guard.1 += 1;
+        entry["id"] = json!(guard.1);
+        guard.0.push_back(entry);
+        while guard.0.len() > Self::MAX {
+            guard.0.pop_front();
+        }
+    }
+
+    pub async fn snapshot(&self, limit: usize, offset: usize) -> (u64, Vec<Value>) {
+        let guard = self.inner.lock().await;
+        let total = guard.0.len();
+        let start = total.saturating_sub(limit.saturating_add(offset));
+        let end = total.saturating_sub(offset);
+        let entries = guard
+            .0
+            .iter()
+            .skip(start)
+            .take(end.saturating_sub(start))
+            .rev()
+            .cloned()
+            .collect();
+        (total as u64, entries)
+    }
+
+    pub async fn body(&self, id: u64) -> Option<Value> {
+        let guard = self.inner.lock().await;
+        guard
+            .0
+            .iter()
+            .rev()
+            .find(|entry| entry.get("id").and_then(Value::as_u64) == Some(id))
+            .and_then(|entry| entry.get("request_body").cloned())
+    }
+
+    pub async fn clear(&self) {
+        let mut guard = self.inner.lock().await;
+        guard.0.clear();
+    }
+}
+
 pub struct AppState {
     pub cfg: ServerConfig,
     pub bridge: Bridge,
@@ -105,6 +156,7 @@ pub struct AppState {
     pub(crate) cache: TtlCache,
     pub(crate) conversations: ConversationStore,
     pub(crate) media_dir: tokio::sync::OnceCell<std::path::PathBuf>,
+    pub(crate) logs: RequestLog,
 }
 
 pub type SharedState = Arc<AppState>;
@@ -124,6 +176,7 @@ impl AppState {
             cache: TtlCache::default(),
             conversations: ConversationStore::default(),
             media_dir: tokio::sync::OnceCell::new(),
+            logs: RequestLog::default(),
         })
     }
 
@@ -202,6 +255,55 @@ async fn auth(State(st): State<SharedState>, req: Request, next: Next) -> Respon
     next.run(req).await
 }
 
+async fn log_requests(State(st): State<SharedState>, req: Request, next: Next) -> Response {
+    let path = req.uri().path().to_string();
+    // The log viewer itself and static assets would drown out real requests.
+    if path.starts_with("/media/")
+        || path.starts_with("/thumbnail/")
+        || path.starts_with("/images/")
+        || path == "/api/logs"
+        || path.starts_with("/api/logs/")
+        || path == "/logs"
+        || path.starts_with("/dist/")
+        || path.starts_with("/chat/")
+    {
+        return next.run(req).await;
+    }
+    let method = req.method().as_str().to_string();
+    let query = req.uri().query().map(String::from);
+    let user = req
+        .headers()
+        .get("x-user")
+        .and_then(|v| v.to_str().ok())
+        .filter(|v| !v.is_empty())
+        .map(String::from);
+    let started = Instant::now();
+    let response = next.run(req).await;
+    let duration_ms = started.elapsed().as_millis() as u64;
+    let status = response.status().as_u16();
+    let content_type = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let streaming = content_type.contains("text/event-stream");
+    let entry = serde_json::json!({
+        "timestamp": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        "method": method,
+        "path": path,
+        "query": query,
+        "status": status,
+        "duration_ms": duration_ms,
+        "user": user,
+        "direction": "incoming",
+        "streaming": streaming,
+        "request_body": Value::Null,
+        "response_body": Value::Null,
+    });
+    st.logs.push(entry).await;
+    response
+}
+
 async fn health(State(st): State<SharedState>) -> impl IntoResponse {
     let alive = st.bridge.is_alive().await;
     axum::Json(serde_json::json!({
@@ -217,10 +319,69 @@ pub fn router(st: SharedState) -> Router {
     let api = Router::new()
         .route("/v1", get(routes::v1_landing))
         .route("/v1/models", get(routes::models))
+        .route(
+            "/v1/models/{model}",
+            get(routes::model_info).post(routes::model_info),
+        )
         .route("/api/{provider}/models", get(routes::provider_models))
+        .route("/api/{provider}/quota", get(routes::provider_quota))
+        .route("/api/{provider}/health", get(routes::provider_health))
         .route("/v1/providers", get(routes::providers))
         .route("/v1/providers/{provider}", get(routes::provider_detail))
         .route("/v1/chat/completions", post(routes::chat))
+        .route("/v1/responses", post(routes::responses))
+        .route("/api/{provider}/responses", post(routes::responses_provider))
+        .route("/v1/messages", post(routes::messages))
+        .route("/api/{provider}/messages", post(routes::messages_provider))
+        .route(
+            "/v1/audio/transcriptions",
+            post(routes::audio_transcriptions),
+        )
+        .route(
+            "/api/{provider}/audio/transcriptions",
+            post(routes::audio_transcriptions_provider),
+        )
+        .route("/api/markitdown", post(routes::markitdown_upload))
+        .route("/v1/audio/speech", post(routes::audio_speech))
+        .route(
+            "/api/{provider}/audio/speech",
+            post(routes::audio_speech_provider),
+        )
+        .route("/v1/upload_cookies", post(routes::upload_cookies))
+        .route("/screenshot", get(routes::screenshot))
+        .route("/screenshot/{*name}", get(routes::screenshot_named))
+        .route("/images/{*name}", get(routes::media))
+        .route("/text/{*url}", get(routes::text_url))
+        .route("/markitdown/{*url}", get(routes::markitdown_url))
+        .route("/logs", get(routes::logs_html))
+        .route(
+            "/api/logs",
+            get(routes::logs_get).delete(routes::logs_clear),
+        )
+        .route("/api/logs/{id}/request-body", get(routes::logs_body))
+        .route("/mcp", get(routes::mcp_info).post(routes::mcp_handle))
+        .route("/pa/providers", get(routes::pa_providers))
+        .route("/pa/providers/{id}", get(routes::pa_provider))
+        .route("/pa/files/{*path}", get(routes::pa_file))
+        .route(
+            "/v1/secret/conversations",
+            get(routes::secret_list).post(routes::secret_save),
+        )
+        .route("/v1/secret/conversations/sync", post(routes::secret_sync))
+        .route(
+            "/v1/secret/conversations/{id}",
+            get(routes::secret_get).delete(routes::secret_delete),
+        )
+        .route("/v1/secret/request", post(routes::secret_request_create))
+        .route("/v1/secret/requests", get(routes::secret_requests))
+        .route(
+            "/v1/secret/request/confirm",
+            post(routes::secret_request_confirm),
+        )
+        .route(
+            "/v1/secret/request/{id}",
+            get(routes::secret_request_poll).delete(routes::secret_request_delete),
+        )
         .route(
             "/api/{provider}/chat/completions",
             post(routes::chat_provider),
@@ -255,7 +416,11 @@ pub fn router(st: SharedState) -> Router {
         .route("/media/{*name}", get(routes::media))
         .route("/thumbnail/{*name}", get(routes::media))
         .route("/health", get(health))
-        .route("/healthz", get(health));
+        .route("/healthz", get(health))
+        .route("/openapi.json", get(routes::openapi))
+        .route("/docs", get(routes::docs))
+        .route("/api-docs", get(routes::docs))
+        .route("/redoc", get(routes::redoc));
 
     let api = if st.cfg.gui {
         api.merge(web::router())
@@ -265,6 +430,7 @@ pub fn router(st: SharedState) -> Router {
 
     api.fallback(routes::fallback)
         .layer(middleware::from_fn_with_state(st.clone(), auth))
+        .layer(middleware::from_fn_with_state(st.clone(), log_requests))
         .layer(DefaultBodyLimit::max(st.cfg.max_body_bytes))
         .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())
@@ -276,17 +442,30 @@ pub async fn serve(cfg: ServerConfig, bridge: Bridge) -> anyhow::Result<()> {
     let bind = cfg.bind;
     let st = AppState::new(cfg, bridge.clone());
     // Warm up the Python worker in the background so the first request is fast.
+    let worker_cfg = st.cfg.clone();
     tokio::spawn(async move {
         if let Err(e) = bridge.start().await {
             tracing::error!("provider worker failed to start: {e}");
+            return;
+        }
+        let params = json!({
+            "ignore_cookie_files": worker_cfg.ignore_cookie_files,
+            "cookies_dir": worker_cfg.cookies_dir.as_ref().map(|p| p.display().to_string()),
+            "media_provider": worker_cfg.default_media_provider,
+        });
+        if let Err(e) = bridge.call("configure", params).await {
+            tracing::warn!("provider worker configuration failed: {e}");
         }
     });
     let app = router(st);
     let listener = tokio::net::TcpListener::bind(bind).await?;
     tracing::info!("g4f-rs listening on http://{}", listener.local_addr()?);
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await?;
     Ok(())
 }
 

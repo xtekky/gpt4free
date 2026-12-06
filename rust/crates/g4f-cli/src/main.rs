@@ -56,13 +56,22 @@ enum Command {
         /// Address to bind.
         #[arg(long, default_value = "0.0.0.0:1337", env = "G4F_BIND")]
         bind: SocketAddr,
+        /// Port shorthand (the Python CLI's `--port`/`-p`).
+        #[arg(long, short = 'p')]
+        port: Option<u16>,
+        /// Show the version and exit.
+        #[arg(long, short = 'v')]
+        version: bool,
         /// Require this API key for /v1 and /api routes.
-        #[arg(long, env = "G4F_API_KEY")]
+        #[arg(long, visible_alias = "g4f-api-key", env = "G4F_API_KEY")]
         api_key: Option<String>,
         #[arg(long, env = "G4F_MODEL")]
         model: Option<String>,
         #[arg(long, env = "G4F_PROVIDER")]
         provider: Option<String>,
+        /// Default provider for image/media generation.
+        #[arg(long, env = "G4F_MEDIA_PROVIDER")]
+        media_provider: Option<String>,
         #[arg(long, env = "G4F_PROXY")]
         proxy: Option<String>,
         /// Request timeout (seconds).
@@ -77,6 +86,30 @@ enum Command {
         /// Providers that AnyProvider must skip.
         #[arg(long, value_delimiter = ',')]
         ignored_providers: Vec<String>,
+        /// Do not read HAR/cookie files.
+        #[arg(long)]
+        ignore_cookie_files: bool,
+        /// Custom directory for cookies/HAR files.
+        #[arg(long)]
+        cookies_dir: Option<PathBuf>,
+        /// Accepted for CLI compatibility; the Python worker discovers browsers.
+        #[arg(long, value_delimiter = ',')]
+        cookie_browsers: Vec<String>,
+        /// Accepted for CLI compatibility (the axum server manages its own pool).
+        #[arg(long)]
+        workers: Option<u32>,
+        /// Disable colorized output.
+        #[arg(long)]
+        disable_colors: bool,
+        /// Enable demo mode in the provider worker.
+        #[arg(long)]
+        demo: bool,
+        /// Accepted for CLI compatibility; hot reload is not supported.
+        #[arg(long)]
+        reload: bool,
+        /// Accepted for CLI compatibility.
+        #[arg(long)]
+        no_reload: bool,
         /// Forward routes that are not ported yet to a running Python g4f API.
         #[arg(long, env = "G4F_LEGACY_UPSTREAM")]
         legacy_upstream: Option<String>,
@@ -197,10 +230,108 @@ async fn ask(client: &Client, req: &ChatRequest, show_reasoning: bool) -> anyhow
     Ok(out)
 }
 
+/// Accept the Python/Go `--port`/`--host` spelling for the Rust `api` command.
+fn normalize_api_args(args: &mut Vec<String>) {
+    let mut start = 0;
+    while start < args.len() && matches!(args[start].as_str(), "--debug" | "-d") {
+        start += 1;
+    }
+    if args.get(start).map(String::as_str) != Some("api") {
+        return;
+    }
+    for arg in args.iter_mut() {
+        if arg == "-ng" {
+            *arg = "--no-gui".to_string();
+        }
+    }
+    if args
+        .iter()
+        .any(|arg| arg == "--bind" || arg.starts_with("--bind="))
+    {
+        return;
+    }
+    let mut port = None;
+    let mut host = None;
+    let mut index = start + 1;
+    while index < args.len() {
+        let arg = &args[index];
+        if let Some(value) = arg.strip_prefix("--port=") {
+            port = Some(value.to_string());
+        } else if arg == "--port" {
+            if let Some(value) = args.get(index + 1) {
+                port = Some(value.clone());
+            }
+            index += 1;
+        } else if let Some(value) = arg.strip_prefix("--host=") {
+            host = Some(value.to_string());
+        } else if arg == "--host" {
+            if let Some(value) = args.get(index + 1) {
+                host = Some(value.clone());
+            }
+            index += 1;
+        }
+        index += 1;
+    }
+    let Some(port) = port else {
+        return;
+    };
+    let host = host.unwrap_or_else(|| "0.0.0.0".to_string());
+    let mut cleaned = Vec::new();
+    let mut index = 0;
+    while index < args.len() {
+        let arg = &args[index];
+        if arg == "--port" || arg == "--host" {
+            index += 2;
+            continue;
+        }
+        if arg.starts_with("--port=") || arg.starts_with("--host=") {
+            index += 1;
+            continue;
+        }
+        cleaned.push(arg.clone());
+        index += 1;
+    }
+    cleaned.push("--bind".to_string());
+    cleaned.push(format!("{host}:{port}"));
+    *args = cleaned;
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let cli = Cli::parse();
-    let default_level = if cli.debug { "debug" } else { "info" };
+    let mut raw: Vec<String> = std::env::args().skip(1).collect();
+    // `g4f-sandbox` is a symlink-style alias for `g4f sandbox`; Docker images
+    // and Termux wrappers invoke the binary under that name.
+    let invoked_as = std::env::args()
+        .next()
+        .and_then(|arg| {
+            std::path::Path::new(&arg)
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().to_ascii_lowercase())
+        })
+        .unwrap_or_default();
+    if matches!(invoked_as.as_str(), "g4f-sandbox" | "g4f_sandbox") {
+        let insert_at = raw
+            .iter()
+            .position(|arg| arg != "--debug" && arg != "-d")
+            .unwrap_or(raw.len());
+        raw.insert(insert_at, "sandbox".to_string());
+    }
+    // `g4f gui` starts the same server as `g4f api`; the Rust server serves
+    // the web GUI under /chat/.
+    let mut command_index = 0;
+    while command_index < raw.len()
+        && matches!(raw[command_index].as_str(), "--debug" | "-d")
+    {
+        command_index += 1;
+    }
+    if raw.get(command_index).map(String::as_str) == Some("gui") {
+        raw[command_index] = "api".to_string();
+    }
+    let debug = raw
+        .iter()
+        .take_while(|arg| arg.as_str() != "--")
+        .any(|arg| arg == "--debug" || arg == "-d");
+    let default_level = if debug { "debug" } else { "info" };
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -209,30 +340,69 @@ async fn main() -> anyhow::Result<()> {
         .with_target(false)
         .init();
 
+    // Launcher commands mirror g4f-go and must see their raw arguments. Only
+    // the Rust-native api/chat/models/providers commands go through clap.
+    if g4f_launcher::dispatch::handles(&raw) {
+        while raw
+            .first()
+            .is_some_and(|arg| arg == "--debug" || arg == "-d")
+        {
+            raw.remove(0);
+        }
+        let code = g4f_launcher::dispatch::run(raw).await?;
+        std::process::exit(code);
+    }
+
+    g4f_launcher::dispatch::strip_version_pin(&mut raw);
+    normalize_api_args(&mut raw);
+    let cli = Cli::parse_from(std::iter::once("g4f".to_string()).chain(raw));
+
     match cli.command {
         Command::Api {
             bind,
+            port,
+            version,
             api_key,
             model,
             provider,
+            media_provider,
             proxy,
             timeout,
             stream_timeout,
             no_gui,
             ignored_providers,
+            ignore_cookie_files,
+            cookies_dir,
+            cookie_browsers: _,
+            workers: _,
+            disable_colors: _,
+            demo: _,
+            reload: _,
+            no_reload: _,
             legacy_upstream,
             bridge,
         } => {
+            if version {
+                println!("g4f {}", env!("CARGO_PKG_VERSION"));
+                return Ok(());
+            }
+            let bind = match port {
+                Some(port) => SocketAddr::from(([0, 0, 0, 0], port)),
+                None => bind,
+            };
             let cfg = ServerConfig {
                 bind,
                 api_key: api_key.filter(|k| !k.is_empty()),
                 default_model: model,
                 default_provider: provider,
+                default_media_provider: media_provider,
                 proxy,
                 timeout,
                 stream_timeout,
                 gui: !no_gui,
                 ignored_providers,
+                ignore_cookie_files,
+                cookies_dir,
                 legacy_upstream,
                 ..Default::default()
             };

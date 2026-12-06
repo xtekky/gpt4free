@@ -9,6 +9,7 @@ pub struct ServerConfig {
     pub api_key: Option<String>,
     pub default_model: Option<String>,
     pub default_provider: Option<String>,
+    pub default_media_provider: Option<String>,
     pub proxy: Option<String>,
     pub timeout: u64,
     pub stream_timeout: u64,
@@ -21,6 +22,10 @@ pub struct ServerConfig {
     pub media_dir: Option<PathBuf>,
     /// Providers that AnyProvider must skip.
     pub ignored_providers: Vec<String>,
+    /// Do not load HAR/cookie files from the provider worker.
+    pub ignore_cookie_files: bool,
+    /// Custom cookie directory for the provider worker.
+    pub cookies_dir: Option<PathBuf>,
     /// Forward routes that are not ported yet to this (Python) server.
     pub legacy_upstream: Option<String>,
     pub max_body_bytes: usize,
@@ -33,6 +38,7 @@ impl Default for ServerConfig {
             api_key: std::env::var("G4F_API_KEY").ok().filter(|k| !k.is_empty()),
             default_model: None,
             default_provider: None,
+            default_media_provider: None,
             proxy: std::env::var("G4F_PROXY").ok().filter(|p| !p.is_empty()),
             timeout: g4f_core::DEFAULT_TIMEOUT,
             stream_timeout: g4f_core::DEFAULT_STREAM_TIMEOUT,
@@ -41,6 +47,8 @@ impl Default for ServerConfig {
             cache_dir: cache_dir(),
             media_dir: None,
             ignored_providers: vec![],
+            ignore_cookie_files: false,
+            cookies_dir: None,
             legacy_upstream: None,
             max_body_bytes: 64 * 1024 * 1024,
         }
