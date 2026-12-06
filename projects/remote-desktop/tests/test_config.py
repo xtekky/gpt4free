@@ -177,7 +177,7 @@ def test_turn_credentials_are_time_limited_and_signed():
     assert int(expiry) == 1_000_600
     assert nonce
     expected = base64.b64encode(
-        hmac.new(b"topsecret", username.encode("utf-8"), hashlib.sha1).digest()
+        hmac.new(b"topsecret", username.encode("utf-8"), hashlib.sha256).digest()
     ).decode("ascii")
     assert credential == expected
 
