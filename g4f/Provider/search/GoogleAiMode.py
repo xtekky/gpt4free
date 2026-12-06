@@ -58,8 +58,9 @@ class GoogleAiMode(GoogleSearch):
                     return a.textContent.endsWith("KI‑Modus") || a.textContent.endsWith("AI Mode");
                 }).pop(); b ? b.click() : null; !!b""")
                 await session.wait_for_network_idle(idle_time=1, timeout=10.0)
+                await asyncio.sleep(1)
                 result = await session.evaluate_js("""
-const rootElement = document.querySelector('[decode-data-ved="1"]');
+const rootElement = document.querySelector('[data-subtree="aimc"], [decode-data-ved="1"], [data-container-id="main-col"]');
 if (!rootElement) {
     throw new Error("Root element not found");
 }
