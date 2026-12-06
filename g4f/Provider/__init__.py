@@ -41,6 +41,7 @@ class ProviderLoader:
         "Copilot",
         "DeepInfra",
         "DeepSeek",
+        "DuckDuckGo",
         "EdgeTTS",
         "ElevenLabs",
         "G4FSpace",
