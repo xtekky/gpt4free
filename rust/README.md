@@ -1,0 +1,155 @@
+# gpt4free - Rust edition
+
+This directory contains the Rust rewrite of gpt4free. The server, CLI, response
+formatting, the web-GUI backend and the new mobile/desktop app are now Rust. Two
+things stay as they were, on purpose:
+
+* **Providers** (`g4f/Provider/`, `g4f/providers/`) are untouched Python. A
+  small worker process (`crates/g4f-bridge/python/g4f_bridge_worker.py`, built
+  into the binary) runs them, and Rust talks to it over JSON lines.
+* **The website** (g4f.dev, served at `/chat/`) is not rewritten. The Rust
+  server serves it the same way the Flask app did.
+
+```
+client ──HTTP──► g4f (Rust: axum server, auth, formatting, streaming, GUI backend, static site)
+                    │  g4f-bridge: multiplexed NDJSON pipe, cancel on disconnect, restart on crash
+                    ▼
+              python worker ──► g4f/Provider/* (unchanged)
+```
+
+## Crates
+
+| Crate | What it does |
+| --- | --- |
+| `g4f-core` | Chunk types, OpenAI chat-completion formatting, GUI event mapping, error→HTTP status, helpers. No I/O; unit tested. |
+| `g4f-bridge` | Starts and supervises the Python provider worker and runs many concurrent requests over one pipe. |
+| `g4f-server` | The HTTP server (axum), replacing `g4f/api` (FastAPI) and `g4f/gui/server` (Flask). |
+| `g4f-client` | Async OpenAI-compatible client with an SSE parser. Used by the CLI and the app. |
+| `g4f-cli` | The `g4f` binary: `g4f api`, `g4f chat`, `g4f models`, `g4f providers`. |
+| `apps/g4f-app` | Tauri 2 app for **Android (APK)** and desktop. The core is Rust, the UI is plain HTML/CSS/JS with animations. |
+
+## Quick start
+
+```bash
+pip install -r requirements-min.txt      # what the providers need
+cd rust
+cargo run --release -p g4f-cli -- api    # http://localhost:1337/chat/ and /v1/*
+```
+
+```bash
+# Terminal chat (starts an in-process server when --base-url is not given)
+cargo run --release -p g4f-cli -- chat "Explain Rust lifetimes in two sentences"
+cargo run --release -p g4f-cli -- chat            # interactive, /clear and /exit
+```
+
+```bash
+curl http://localhost:1337/v1/chat/completions -H 'content-type: application/json' \
+  -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"Hello"}],"stream":true}'
+```
+
+### Options (`g4f api --help`)
+
+| Flag / env | Meaning |
+| --- | --- |
+| `--bind` / `G4F_BIND` | Address to listen on (default `0.0.0.0:1337`) |
+| `--api-key` / `G4F_API_KEY` | Require `Authorization: Bearer <key>` on `/v1` and `/api` (checked in constant time) |
+| `--model`, `--provider` | Defaults used when a request leaves them out |
+| `--proxy` / `G4F_PROXY` | Proxy handed to the providers |
+| `--timeout`, `--stream-timeout` | Total timeout, and idle timeout between streamed chunks |
+| `--ignored-providers a,b` | Providers that AnyProvider skips |
+| `--no-gui` | API only |
+| `--legacy-upstream URL` | Send routes that are not ported yet to a running Python `g4f api` |
+| `--python` / `G4F_PYTHON`, `--g4f-path` / `G4F_PATH` | Which interpreter and `g4f` checkout run the providers (found automatically) |
+
+## Ported routes
+
+| Route | Status |
+| --- | --- |
+| `GET /v1/models`, `GET /api/{provider}/models` | ✅ (cached for 5 min) |
+| `GET /v1/providers`, `GET /v1/providers/{id}` | ✅ |
+| `POST /v1/chat/completions`, `/api/{provider}/chat/completions`, `/api/{provider}/{model}/chat/completions`, `/raw/{p}/...`, `/custom/{p}/...` | ✅ streaming and non-streaming |
+| `POST /v1/images/generations` (+ `/v1/images/generate`, `/v1/media/generate`, `/api/{p}/images/generations`) | ✅ |
+| `/backend-api/v2/{version,models,models/{p},providers,conversation}` | ✅ the web GUI works, including file uploads |
+| `/media/*`, `/thumbnail/*` | ✅ |
+| `/`, `/chat/*`, `/dist/*`, `/*.html` | ✅ |
+| `/health` | ✅ new |
+| `/v1/responses`, `/v1/messages`, audio, MCP, logs, sandbox/desktop routes | ⏳ not ported yet. Use `--legacy-upstream` meanwhile |
+
+## Bugs fixed during the port
+
+The Rust version fixes these bugs from the Python version. The first two are also fixed in the Python code:
+
+1. **Stop sequences leaked into streams.** When a stop word was found in the
+   accumulated text but not in the current chunk, `find_stop` set the index to 0
+   and sent the whole chunk. It also used the first stop in the list instead of
+   the earliest match. Fixed in `g4f/client/helper.py` (with tests in
+   `etc/unittest/test_find_stop.py`). The Rust stream also holds back
+   `len(longest stop) - 1` bytes, so a stop word split across two chunks is
+   never sent.
+2. **GUI conversations were saved under the wrong provider.** The code read
+   `ProviderInfo.provider`, which does not exist (the field is `name`), so
+   retry/any providers saved conversation state under the wrong key. Fixed in
+   `g4f/gui/server/api.py`, together with a mutable default argument
+   (`tempfiles=[]`).
+3. **`max_tokens` and the fallback usage counted chunks, not tokens.** A
+   provider that streams one word per chunk was cut off at `max_tokens` words,
+   and usage showed the number of chunks. Rust estimates tokens instead, and
+   numbers the provider reports are always used when present.
+4. **Provider finish reasons were lost** whenever tool calls were present (they
+   were always replaced with `tool_calls`). Rust keeps `length` and other
+   provider reasons.
+5. **Stray `print()` calls in providers could corrupt output.** The worker sends
+   its protocol on a private file descriptor, and `stdout` goes to `stderr`.
+6. **Client disconnects did not cancel provider work.** Closing an SSE stream
+   now cancels the Python task right away.
+7. **API-key length checks were inconsistent** (`> 7` on one route, `> 8` on
+   another). There is now one rule, and the server key is compared in constant
+   time.
+8. **SSRF via `media_url` uploads.** Private, loopback, link-local and
+   `.local`/`.internal` hosts are rejected.
+9. **The GUI cache could serve half-written files** when two first requests
+   arrived at the same moment. Cache files are now written atomically, and an
+   offline host falls back to the newest cached copy.
+
+## The app (Android APK + desktop)
+
+`apps/g4f-app` is a Tauri 2 app:
+
+* **Rust core** (`src-tauri/src/lib.rs`): settings, chat history (saved
+  atomically), networking, SSE streaming and cancellation, using `g4f-client`.
+* **UI** (`ui/`): no framework and no build step. It has:
+  * smooth message entrance animations, a typing indicator and a streaming cursor
+  * a collapsible "Thinking..." panel with a shimmer while the model reasons
+  * a drawer with swipe gestures, a searchable chat history and date groups
+  * bottom sheets (drag to dismiss) for the model picker and settings
+  * a send button that morphs into a stop button
+  * syntax-highlighted code blocks with a copy button
+  * dark, light and system themes, safe-area insets, `prefers-reduced-motion` support and haptics
+
+The app connects to any gpt4free server, for example `g4f api` on your PC, the
+existing G4F container app or a remote instance. Set the server under
+**Settings → Server**.
+
+```bash
+cargo install tauri-cli --version "^2"
+cd rust/apps/g4f-app/src-tauri
+cargo tauri dev                       # desktop
+cargo tauri icon icons/icon.png && cargo tauri android init
+cargo tauri android build --apk       # needs the Android SDK and NDK (NDK_HOME)
+```
+
+CI (`.github/workflows/rust.yml`) builds and signs the APK and uploads it as the
+`g4f-app-android` artifact. Set `ANDROID_KEYSTORE_BASE64`,
+`ANDROID_KEYSTORE_PASSWORD` and `ANDROID_KEY_ALIAS` to sign with your own key.
+Without them, CI signs with a throw-away key.
+
+The older Java container app in `projects/android` is still there. It runs a
+full Debian/PRoot environment, which the new app does not try to replace.
+
+## Development
+
+```bash
+cd rust
+cargo test --workspace     # unit tests + a bridge test against the real worker
+cargo clippy --workspace --all-targets -- -D warnings
+```

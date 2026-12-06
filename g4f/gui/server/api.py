@@ -371,8 +371,9 @@ class Api:
         kwargs: dict,
         provider: str,
         download_media: bool = True,
-        tempfiles: list[str] = [],
+        tempfiles: list[str] | None = None,
     ) -> Iterator:
+        tempfiles = tempfiles or []
         def decorated_log(*values: str, file=None):
             debug.logs.append(" ".join([str(value) for value in values]))
             if debug.logging:
@@ -412,8 +413,9 @@ class Api:
             )
             for chunk in result:
                 if isinstance(chunk, ProviderInfo):
-                    model = getattr(chunk, "model", model)
-                    provider = getattr(chunk, "provider", provider)
+                    model = getattr(chunk, "model", None) or model
+                    # ProviderInfo exposes the provider as "name".
+                    provider = getattr(chunk, "name", None) or getattr(chunk, "provider", None) or provider
                     yield self.handle_provider(chunk, model)
                 elif isinstance(chunk, JsonConversation):
                     if provider is not None:

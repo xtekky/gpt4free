@@ -28,6 +28,14 @@ Live demo & docs: https://g4f.dev | Documentation: https://g4f.dev/docs
 
 ---
 
+> **🦀 Rust edition:** the server, CLI, web-GUI backend and a new Android/desktop app (Tauri) are rewritten in Rust in [`rust/`](rust/README.md). The providers stay in Python and are unchanged.
+>
+> ```bash
+> pip install -r requirements-min.txt && cd rust && cargo run --release -p g4f-cli -- api
+> ```
+
+---
+
 GPT4Free (g4f) is a community-driven project that aggregates multiple accessible providers and interfaces to make working with modern LLMs and media-generation models easier and more flexible. GPT4Free aims to offer multi-provider support, local GUI, OpenAI-compatible REST APIs, and convenient Python and JavaScript clients — all under a community-first license.
 
 This README is a consolidated, improved, and complete guide to installing, running, and contributing to GPT4Free.
