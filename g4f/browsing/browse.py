@@ -163,14 +163,25 @@ def browse(urls: Iterable[str], **kwargs) -> List[Dict]:
     return asyncio.run(fast_browse(urls, **kwargs))
 
 
-def _result(api: str, title: str, url: str, snippet: str = "", published: str = "") -> Dict:
-    return {
+def _result(
+    api: str,
+    title: str,
+    url: str,
+    snippet: str = "",
+    published: str = "",
+    extra: Optional[Dict] = None,
+) -> Dict:
+    result = {
         "api": api,
         "title": _clean(title),
         "url": url or "",
         "snippet": _clean(snippet)[:1200],
         "published": published or "",
     }
+    if extra:
+        for key, value in extra.items():
+            result.setdefault(key, value)
+    return result
 
 
 async def _search_wikipedia(session, query: str, limit: int) -> List[Dict]:

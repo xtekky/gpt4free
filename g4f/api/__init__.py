@@ -141,7 +141,6 @@ except ImportError:
     has_crypto = False
 
 logger = logging.getLogger(__name__)
-from .. import debug
 
 V1_LANDING_PAGE = """<!doctype html>
 <html lang="en">
@@ -1425,7 +1424,7 @@ class Api:
                         is_data_an_media(config.image)
                     except ValueError as e:
                         return ErrorResponse.from_message(
-                            f"The image you send must be a data URI. Example: data:image/jpeg;base64,...",
+                            "The image you send must be a data URI. Example: data:image/jpeg;base64,...",
                             status_code=HTTP_422_UNPROCESSABLE_CONTENT,
                         )
                 if config.media is None:

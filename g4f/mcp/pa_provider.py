@@ -680,7 +680,6 @@ SAFE_MODULES: FrozenSet[str] = frozenset(
         "copy",
         "pprint",
         "reprlib",
-        "warnings",
         "contextlib",
         # Third-party HTTP (used by providers)
         "aiohttp",
@@ -965,7 +964,6 @@ def _make_restricted_import(allowed: FrozenSet[str]):
             # Block the entire Provider package; only specific safe submodules are
             # explicitly permitted via _ALLOWED_G4F_SUBPATHS below.
             "g4f.Provider",
-            "g4f.config",
         }
     )
 

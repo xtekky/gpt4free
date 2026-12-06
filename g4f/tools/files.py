@@ -125,7 +125,7 @@ def supports_filename(filename: str):
         elif has_pdfminer:
             return True
         raise MissingRequirementsError(
-            f'Install "pypdf2" requirements | pip install -U g4f[files]'
+            'Install "pypdf2" requirements | pip install -U g4f[files]'
         )
     elif filename.endswith(".docx"):
         if has_docx:
@@ -133,7 +133,7 @@ def supports_filename(filename: str):
         elif has_docx2txt:
             return True
         raise MissingRequirementsError(
-            f'Install "docx" requirements | pip install -U g4f[files]'
+            'Install "docx" requirements | pip install -U g4f[files]'
         )
     elif has_odfpy and filename.endswith(".odt"):
         return True
@@ -144,7 +144,7 @@ def supports_filename(filename: str):
     elif filename.endswith(".html"):
         if not has_beautifulsoup4:
             raise MissingRequirementsError(
-                f'Install "beautifulsoup4" requirements | pip install -U g4f[files]'
+                'Install "beautifulsoup4" requirements | pip install -U g4f[files]'
             )
         return True
     elif filename.endswith(".zip"):
@@ -161,7 +161,7 @@ def supports_filename(filename: str):
 def spacy_refine_chunks(source_iterator):
     if not has_spacy:
         raise MissingRequirementsError(
-            f'Install "spacy" requirements | pip install -U g4f[files]'
+            'Install "spacy" requirements | pip install -U g4f[files]'
         )
 
     nlp = spacy.load("en_core_web_sm")
@@ -260,7 +260,7 @@ def stream_read_files(
             if extension == "har":
                 text = sanitize_har_text(text)
             yield text
-        yield f"\n<-- End -->\n\n"
+        yield "\n<-- End -->\n\n"
 
 
 def cache_stream(stream: Iterator[str], bucket_dir: Path) -> Iterator[str]:
@@ -300,7 +300,7 @@ def read_path_chunked(path: Path):
 def read_bucket(bucket_dir: Path):
     bucket_dir = Path(bucket_dir)
     cache_file = bucket_dir / PLAIN_CACHE
-    spacy_file = bucket_dir / f"spacy_0001.cache"
+    spacy_file = bucket_dir / "spacy_0001.cache"
     if not spacy_file.is_file() and cache_file.is_file():
         yield cache_file.read_text(errors="replace")
     for idx in range(1, 1000):
@@ -318,8 +318,8 @@ def stream_read_parts_and_refine(
     bucket_dir: Path, delete_files: bool = False
 ) -> Iterator[str]:
     cache_file = bucket_dir / PLAIN_CACHE
-    space_file = Path(bucket_dir) / f"spacy_0001.cache"
-    part_one = bucket_dir / f"plain_0001.cache"
+    space_file = Path(bucket_dir) / "spacy_0001.cache"
+    part_one = bucket_dir / "plain_0001.cache"
     if not space_file.exists() and not part_one.exists() and cache_file.exists():
         split_file_by_size_and_newline(cache_file, bucket_dir)
     for idx in range(1, 1000):
@@ -484,17 +484,21 @@ async def download_urls(
     bucket_dir: Path,
     urls: list[str],
     max_depth: int = 0,
-    loading_urls: set[str] = set(),
+    loading_urls: Optional[set[str]] = None,
     lock: asyncio.Lock = None,
     delay: int = 3,
-    new_urls: list[str] = list(),
+    new_urls: Optional[list[str]] = None,
     group_size: int = 5,
     timeout: int = 10,
     proxy: Optional[str] = None,
 ) -> AsyncIterator[str]:
+    if loading_urls is None:
+        loading_urls = set()
+    if new_urls is None:
+        new_urls = []
     if lock is None:
         lock = asyncio.Lock()
-    md = MarkItDown()
+    md = MarkItDown() if has_markitdown else None
     async with ClientSession(
         connector=get_connector(proxy=proxy), timeout=ClientTimeout(timeout)
     ) as session:
@@ -583,6 +587,9 @@ async def download_urls(
                     lock,
                     delay + 1,
                     next_urls,
+                    group_size=group_size,
+                    timeout=timeout,
+                    proxy=proxy,
                 ):
                     yield filename
                 await asyncio.sleep(delay)

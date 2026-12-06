@@ -47,6 +47,8 @@ def render_part(part: dict) -> dict:
         return {"type": "text", "text": text}
     filename = part.get("name")
     if filename is None:
+        from .files import read_bucket
+
         bucket_dir = Path(get_bucket_dir(part.get("bucket_id")))
         return {"type": "text", "text": "".join(read_bucket(bucket_dir))}
     if is_valid_audio(filename=filename):

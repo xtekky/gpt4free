@@ -113,7 +113,7 @@ def print_providers():
                             f"| **Image Models (Image Generation)** | {', '.join(image_models)} |"
                         )
                     if hasattr(_provider, "vision_models"):
-                        lines.append(f"| **Vision (Image Upload)** | ✔️ |")
+                        lines.append("| **Vision (Image Upload)** | ✔️ |")
                 except Exception:
                     pass
 

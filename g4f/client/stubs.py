@@ -205,12 +205,6 @@ class ChatCompletionMessage(BaseModel):
     audio: AudioResponseModel = None
 
     @classmethod
-    def model_construct(cls, content: str):
-        return super().model_construct(
-            role="assistant", content=[ResponseMessageContent.model_construct(content)]
-        )
-
-    @classmethod
     def model_construct(
         cls, content: str, reasoning: list[Reasoning] = None, tool_calls: list = None
     ):

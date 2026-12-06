@@ -24,7 +24,7 @@ async def test_http_server():
     # Test that run_http method exists
     if hasattr(server, "run_http"):
         print("\n✓ HTTP transport method (run_http) available")
-        print(f"  Signature: run_http(host, port)")
+        print("  Signature: run_http(host, port)")
     else:
         print("\n✗ HTTP transport method not found")
         return

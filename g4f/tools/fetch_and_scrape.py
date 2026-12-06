@@ -7,7 +7,6 @@ from typing import Dict, Iterator, Optional
 from urllib.parse import urlparse, quote_plus
 from aiohttp import ClientSession, ClientError
 from datetime import date
-import asyncio
 
 try:
     from bs4 import BeautifulSoup, Tag
