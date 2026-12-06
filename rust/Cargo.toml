@@ -14,8 +14,6 @@ exclude = ["apps/g4f-app/src-tauri"]
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0"
-repository = "https://github.com/overwrite249-art/gpt4free-but-opus-made-it"
-rust-version = "1.80"
 
 [workspace.dependencies]
 g4f-core = { path = "crates/g4f-core" }

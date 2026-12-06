@@ -557,7 +557,6 @@ dependencies = [
  "axum",
  "bytes",
  "chrono",
- "futures",
  "g4f-bridge",
  "g4f-core",
  "http-body-util",

@@ -36,6 +36,9 @@ jobs:
       - name: cargo clippy
         working-directory: rust
         run: cargo clippy --workspace -- -D warnings
+      - name: Build the CLI
+        working-directory: rust
+        run: cargo build -p g4f-cli
       - name: Smoke test the server
         run: |
           rust/target/debug/g4f api --bind 127.0.0.1:1337 --no-gui &
