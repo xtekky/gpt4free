@@ -175,6 +175,13 @@ class TestGuiLocale(unittest.TestCase):
             with self.subTest(opening=opening):
                 self.assertEqual(list(_protected_blocks(opening * 20000)), [])
 
+    def test_text_nodes_with_empty_and_unterminated_segments(self):
+        html = "><>Hello<>a>b<" + ">;" * 20000
+        self.assertEqual(
+            _translate_nodes(html, {"Hello": "Hola", "a>b": "changed"}),
+            "><>Hola<>changed<" + ">;" * 20000,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

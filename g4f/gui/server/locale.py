@@ -101,7 +101,6 @@ _PROTECTED_TOKENS = re.compile(
     r"(?=(<!--|--!?>|<script\b|<style\b|</script(?=[\s>])|</style(?=[\s>])|>))",
     re.I,
 )
-_TEXT_NODE = re.compile(r">([^<]+)<", re.S)
 _TAG = re.compile(r"<[a-zA-Z][^>]*>", re.S)
 _URL_ATTR = re.compile(r'(\s(?:href|src|action|poster)\s*=\s*)(["\'])(.*?)\2', re.I | re.S)
 _SCHEME = re.compile(r"^(?:[A-Za-z][A-Za-z0-9+.-]*:|//)")
@@ -193,22 +192,38 @@ def _protected_blocks(html):
             end = stop
 
 
+def _translate_text_nodes(html, translations):
+    parts = []
+    end = 0
+    while True:
+        start = html.find(">", end)
+        if start < 0:
+            break
+        stop = html.find("<", start + 1)
+        if stop < 0:
+            break
+        if stop == start + 1:
+            parts.append(html[end:stop])
+            end = stop
+            continue
+        parts.append(html[end:start + 1])
+        parts.append(translate_text(html[start + 1:stop], translations))
+        parts.append("<")
+        end = stop + 1
+    parts.append(html[end:])
+    return "".join(parts)
+
+
 def _translate_nodes(html, translations):
     if not translations:
         return html
     parts = []
     end = 0
     for start, stop in _protected_blocks(html):
-        parts.append(_TEXT_NODE.sub(
-            lambda match: ">" + translate_text(match.group(1), translations) + "<",
-            html[end:start],
-        ))
+        parts.append(_translate_text_nodes(html[end:start], translations))
         parts.append(html[start:stop])
         end = stop
-    parts.append(_TEXT_NODE.sub(
-        lambda match: ">" + translate_text(match.group(1), translations) + "<",
-        html[end:],
-    ))
+    parts.append(_translate_text_nodes(html[end:], translations))
     return "".join(parts)
 
 
