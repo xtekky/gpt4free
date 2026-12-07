@@ -22,3 +22,9 @@ tokio.workspace = true
 futures.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+
+[target.'cfg(not(any(target_os = "android", target_env = "musl")))'.dependencies]
+# Faster allocator for the JSON-heavy request path (many small, short-lived
+# allocations across threads). Not used on Android/musl, where the system
+# allocator is kept for portability.
+mimalloc = { version = "0.1", default-features = false }

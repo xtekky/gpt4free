@@ -15,6 +15,10 @@ use g4f_bridge::{Bridge, BridgeConfig};
 use g4f_client::{ChatRequest, Client, Delta, Message};
 use g4f_server::ServerConfig;
 
+#[cfg(not(any(target_os = "android", target_env = "musl")))]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 #[derive(Parser)]
 #[command(name = "g4f", version, about = "gpt4free - Rust edition")]
 struct Cli {
@@ -319,9 +323,7 @@ async fn main() -> anyhow::Result<()> {
     // `g4f gui` starts the same server as `g4f api`; the Rust server serves
     // the web GUI under /chat/.
     let mut command_index = 0;
-    while command_index < raw.len()
-        && matches!(raw[command_index].as_str(), "--debug" | "-d")
-    {
+    while command_index < raw.len() && matches!(raw[command_index].as_str(), "--debug" | "-d") {
         command_index += 1;
     }
     if raw.get(command_index).map(String::as_str) == Some("gui") {

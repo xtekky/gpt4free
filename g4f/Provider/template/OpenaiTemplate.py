@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+
 import requests
 
 from ..helper import filter_none, format_media_prompt
@@ -292,7 +294,15 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
             headers=cls.get_headers(stream, api_key, headers),
             impersonate=impersonate,
         ) as session:
-            model = cls.get_model(model, api_key=api_key, base_url=base_url)
+            if cls.models:
+                model = cls.get_model(model, api_key=api_key, base_url=base_url)
+            else:
+                # The first lookup downloads the model list with blocking
+                # `requests`; run it in a thread so the event loop (and every
+                # other in-flight stream on it) is not frozen meanwhile.
+                model = await asyncio.to_thread(
+                    cls.get_model, model, api_key=api_key, base_url=base_url
+                )
 
             # Proxy for image generation feature
             if model and model in cls.image_models or prompt:

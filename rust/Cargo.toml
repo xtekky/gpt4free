@@ -44,6 +44,9 @@ sha1 = "0.11"
 sha2 = "0.11"
 
 [profile.release]
-lto = "thin"
+# Whole-program optimisation: the server is one binary, so fat LTO lets serde,
+# axum and the formatter inline across crates.
+lto = "fat"
 codegen-units = 1
+opt-level = 3
 strip = true
