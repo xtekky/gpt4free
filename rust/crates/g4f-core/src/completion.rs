@@ -32,6 +32,16 @@ pub struct CompletionOptions {
 impl CompletionOptions {
     /// Read stream / max_tokens / stop / response_format / model from a request body.
     pub fn from_request(body: &Value) -> Self {
+        static EMPTY: std::sync::OnceLock<Map<String, Value>> = std::sync::OnceLock::new();
+        Self::from_map(
+            body.as_object()
+                .unwrap_or_else(|| EMPTY.get_or_init(Map::new)),
+        )
+    }
+
+    /// Same as [CompletionOptions::from_request], without needing an owned
+    /// `Value` (avoids cloning request bodies that can carry large media).
+    pub fn from_map(body: &Map<String, Value>) -> Self {
         let stop = match body.get("stop") {
             Some(Value::String(s)) if !s.is_empty() => vec![s.clone()],
             Some(Value::Array(a)) => a
@@ -51,7 +61,8 @@ impl CompletionOptions {
                 .filter(|v| *v > 0),
             stop,
             json_mode: body
-                .pointer("/response_format/type")
+                .get("response_format")
+                .and_then(|f| f.get("type"))
                 .and_then(Value::as_str)
                 == Some("json_object"),
             model: body
@@ -73,6 +84,9 @@ pub struct CompletionBuilder {
     id: String,
     created: u64,
     content: String,
+    /// Number of chars in `content`, kept incrementally so max_tokens checks
+    /// are O(chunk) instead of O(total content) per chunk.
+    content_chars: u64,
     /// Bytes of content already streamed to the client.
     emitted: usize,
     audio: Option<Value>,
@@ -93,9 +107,10 @@ impl CompletionBuilder {
         let max_stop = opts.stop.iter().map(String::len).max().unwrap_or(0);
         Self {
             opts,
-            id: util::completion_id(),
+            id: format!("chatcmpl-{}", util::completion_id()),
             created: util::unix_time(),
             content: String::new(),
+            content_chars: 0,
             emitted: 0,
             audio: None,
             reasoning: String::new(),
@@ -145,7 +160,7 @@ impl CompletionBuilder {
 
     fn chunk(&self, delta: Value, finish_reason: Option<&str>) -> Value {
         json!({
-            "id": format!("chatcmpl-{}", self.id),
+            "id": self.id,
             "object": "chat.completion.chunk",
             "created": self.created,
             "model": self.model(),
@@ -160,14 +175,11 @@ impl CompletionBuilder {
         if self.done {
             return vec![];
         }
-        match &chunk {
-            RawChunk::Text { text } => {
-                let text = text.clone();
-                self.push_content(&text)
-            }
+        match chunk {
+            RawChunk::Text { text } => self.push_content(&text),
             // Exceptions yielded (not raised) by providers are informational.
             RawChunk::Error { .. } => vec![],
-            RawChunk::Object { .. } => self.push_object(chunk),
+            object @ RawChunk::Object { .. } => self.push_object(object),
         }
     }
 
@@ -213,7 +225,7 @@ impl CompletionBuilder {
             return vec![];
         }
         if chunk.is("Reasoning") {
-            let text = chunk.as_str().to_string();
+            let text = chunk.as_str();
             if text.is_empty() {
                 return vec![];
             }
@@ -223,7 +235,7 @@ impl CompletionBuilder {
                     None,
                 )];
             }
-            self.reasoning.push_str(&text);
+            self.reasoning.push_str(text);
             return vec![];
         }
         if chunk.is("HeadersResponse") {
@@ -251,8 +263,7 @@ impl CompletionBuilder {
                 }));
             }
         }
-        let text = chunk.as_str().to_string();
-        self.push_content(&text)
+        self.push_content(chunk.as_str())
     }
 
     fn find_stop(&self) -> Option<usize> {
@@ -274,12 +285,14 @@ impl CompletionBuilder {
             return vec![];
         }
         self.content.push_str(text);
+        self.content_chars += util::char_count(text);
         if let Some(pos) = self.find_stop() {
             self.content.truncate(pos);
+            self.content_chars = util::char_count(&self.content);
             self.finish_reason = Some("stop".into());
             self.done = true;
         } else if let Some(max) = self.opts.max_tokens {
-            if util::estimate_tokens(&self.content) >= max {
+            if self.content_chars.div_ceil(4) >= max {
                 self.finish_reason = Some("length".into());
                 self.done = true;
             }
@@ -306,7 +319,7 @@ impl CompletionBuilder {
 
     fn usage_value(&self) -> Value {
         let completion_estimate =
-            util::estimate_tokens(&self.content) + util::estimate_tokens(&self.reasoning);
+            self.content_chars.div_ceil(4) + util::estimate_tokens(&self.reasoning);
         let mut usage = self.usage.clone().unwrap_or_default();
         let get = |u: &Map<String, Value>, k: &str| u.get(k).and_then(Value::as_u64);
         let prompt = get(&usage, "prompt_tokens").unwrap_or(if self.usage.is_some() {
@@ -404,7 +417,7 @@ impl CompletionBuilder {
             message["audio"] = audio.clone();
         }
         let mut completion = json!({
-            "id": format!("chatcmpl-{}", self.id),
+            "id": self.id,
             "object": "chat.completion",
             "created": self.created,
             "model": self.model(),

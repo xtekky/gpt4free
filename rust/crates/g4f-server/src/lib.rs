@@ -19,7 +19,7 @@ mod routes;
 mod web;
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex as StdMutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use axum::extract::{DefaultBodyLimit, Request, State};
@@ -28,34 +28,89 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
+use bytes::Bytes;
 use g4f_bridge::Bridge;
 use serde_json::{json, Value};
-use tokio::sync::Mutex;
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 
 pub use config::ServerConfig;
 
+/// Lock a std mutex, ignoring poisoning (the data is always left consistent).
+pub(crate) fn lock<T>(m: &StdMutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
+}
+
 /// Small TTL cache for expensive provider calls.
+///
+/// * Values are shared (`Arc`), so a hit never deep-copies large model lists.
+/// * Finished JSON responses can be cached as bytes next to the value they were
+///   built from, so hot list endpoints skip both the transform and serde.
+/// * Misses are single-flight: concurrent requests for the same cold key wait
+///   for one provider call instead of all hitting the Python worker.
+///
+/// All locks are plain mutexes held for a few instructions (never across
+/// `.await`), which is cheaper than an async mutex on the request path.
 #[derive(Default)]
 pub(crate) struct TtlCache {
-    entries: Mutex<HashMap<String, (Instant, Value)>>,
+    entries: StdMutex<HashMap<String, (Instant, Arc<Value>)>>,
+    responses: StdMutex<HashMap<String, (Instant, Bytes)>>,
+    inflight: StdMutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 impl TtlCache {
-    pub async fn get(&self, key: &str, ttl: Duration) -> Option<Value> {
-        let map = self.entries.lock().await;
-        map.get(key)
+    const MAX_ENTRIES: usize = 512;
+
+    pub fn get(&self, key: &str, ttl: Duration) -> Option<(Instant, Arc<Value>)> {
+        lock(&self.entries)
+            .get(key)
             .filter(|(at, _)| at.elapsed() < ttl)
-            .map(|(_, v)| v.clone())
+            .map(|(at, v)| (*at, v.clone()))
     }
 
-    pub async fn put(&self, key: &str, value: Value) {
-        let mut map = self.entries.lock().await;
-        if map.len() > 512 {
+    pub fn put(&self, key: &str, value: Arc<Value>) -> Instant {
+        let now = Instant::now();
+        let mut map = lock(&self.entries);
+        if map.len() > Self::MAX_ENTRIES {
             map.retain(|_, (at, _)| at.elapsed() < Duration::from_secs(600));
         }
-        map.insert(key.to_string(), (Instant::now(), value));
+        map.insert(key.to_string(), (now, value));
+        now
+    }
+
+    /// Cached response bytes; valid only while the value they were built from
+    /// (inserted at the same instant) is fresh.
+    pub fn response(&self, key: &str, ttl: Duration) -> Option<Bytes> {
+        let source = lock(&self.entries).get(key).map(|(at, _)| *at)?;
+        lock(&self.responses)
+            .get(key)
+            .filter(|(at, _)| *at == source && at.elapsed() < ttl)
+            .map(|(_, b)| b.clone())
+    }
+
+    pub fn put_response(&self, key: &str, source: Instant, body: Bytes) {
+        let mut map = lock(&self.responses);
+        if map.len() > Self::MAX_ENTRIES {
+            map.retain(|_, (at, _)| at.elapsed() < Duration::from_secs(600));
+        }
+        map.insert(key.to_string(), (source, body));
+    }
+
+    /// Per-key lock used to make cache fills single-flight.
+    pub fn fill_lock(&self, key: &str) -> Arc<tokio::sync::Mutex<()>> {
+        lock(&self.inflight)
+            .entry(key.to_string())
+            .or_default()
+            .clone()
+    }
+
+    /// Forget the fill lock once nobody else is waiting on it, so keys taken
+    /// from request paths cannot grow the map without bound.
+    pub fn release_fill_lock(&self, key: &str, held: &Arc<tokio::sync::Mutex<()>>) {
+        let mut map = lock(&self.inflight);
+        if Arc::strong_count(held) <= 2 {
+            map.remove(key);
+        }
     }
 }
 
@@ -65,16 +120,14 @@ type ConversationMap = HashMap<String, HashMap<String, Value>>;
 
 #[derive(Default)]
 pub(crate) struct ConversationStore {
-    inner: Mutex<(ConversationMap, std::collections::VecDeque<String>)>,
+    inner: StdMutex<(ConversationMap, std::collections::VecDeque<String>)>,
 }
 
 impl ConversationStore {
     const MAX: usize = 2048;
 
     pub async fn get(&self, id: &str, provider: &str) -> Option<Value> {
-        self.inner
-            .lock()
-            .await
+        lock(&self.inner)
             .0
             .get(id)
             .and_then(|m| m.get(provider))
@@ -82,7 +135,7 @@ impl ConversationStore {
     }
 
     pub async fn put(&self, id: &str, provider: &str, value: Value) {
-        let mut guard = self.inner.lock().await;
+        let mut guard = lock(&self.inner);
         let (map, order) = &mut *guard;
         if !map.contains_key(id) {
             order.push_back(id.to_string());
@@ -101,14 +154,14 @@ impl ConversationStore {
 /// Bounded incoming/outgoing request log for `GET /api/logs`.
 #[derive(Default)]
 pub(crate) struct RequestLog {
-    inner: Mutex<(VecDeque<Value>, u64)>,
+    inner: StdMutex<(VecDeque<Value>, u64)>,
 }
 
 impl RequestLog {
     const MAX: usize = 250;
 
     pub async fn push(&self, mut entry: Value) {
-        let mut guard = self.inner.lock().await;
+        let mut guard = lock(&self.inner);
         guard.1 += 1;
         entry["id"] = json!(guard.1);
         guard.0.push_back(entry);
@@ -118,7 +171,7 @@ impl RequestLog {
     }
 
     pub async fn snapshot(&self, limit: usize, offset: usize) -> (u64, Vec<Value>) {
-        let guard = self.inner.lock().await;
+        let guard = lock(&self.inner);
         let total = guard.0.len();
         let start = total.saturating_sub(limit.saturating_add(offset));
         let end = total.saturating_sub(offset);
@@ -134,7 +187,7 @@ impl RequestLog {
     }
 
     pub async fn body(&self, id: u64) -> Option<Value> {
-        let guard = self.inner.lock().await;
+        let guard = lock(&self.inner);
         guard
             .0
             .iter()
@@ -144,7 +197,7 @@ impl RequestLog {
     }
 
     pub async fn clear(&self) {
-        let mut guard = self.inner.lock().await;
+        let mut guard = lock(&self.inner);
         guard.0.clear();
     }
 }
@@ -330,7 +383,10 @@ pub fn router(st: SharedState) -> Router {
         .route("/v1/providers/{provider}", get(routes::provider_detail))
         .route("/v1/chat/completions", post(routes::chat))
         .route("/v1/responses", post(routes::responses))
-        .route("/api/{provider}/responses", post(routes::responses_provider))
+        .route(
+            "/api/{provider}/responses",
+            post(routes::responses_provider),
+        )
         .route("/v1/messages", post(routes::messages))
         .route("/api/{provider}/messages", post(routes::messages_provider))
         .route(
@@ -460,6 +516,11 @@ pub async fn serve(cfg: ServerConfig, bridge: Bridge) -> anyhow::Result<()> {
     let app = router(st);
     let listener = tokio::net::TcpListener::bind(bind).await?;
     tracing::info!("g4f-rs listening on http://{}", listener.local_addr()?);
+    // Streamed tokens are tiny writes: disable Nagle so they are sent at once
+    // instead of waiting for the previous segment's ACK (up to ~40 ms each).
+    let listener = axum::serve::ListenerExt::tap_io(listener, |tcp| {
+        let _ = tcp.set_nodelay(true);
+    });
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
@@ -499,6 +560,44 @@ mod tests {
         assert!(!secure_eq("abc", "abd"));
         assert!(!secure_eq("abc", "abcd"));
         assert!(!secure_eq("", "a"));
+    }
+
+    #[test]
+    fn ttl_cache_values_and_responses() {
+        let cache = TtlCache::default();
+        let ttl = Duration::from_secs(60);
+        assert!(cache.get("k", ttl).is_none());
+        assert!(cache.response("k", ttl).is_none());
+        let at = cache.put("k", Arc::new(json!({"a": 1})));
+        let (hit_at, v) = cache.get("k", ttl).unwrap();
+        assert_eq!(hit_at, at);
+        assert_eq!(v["a"], 1);
+        cache.put_response("k", at, Bytes::from_static(b"{}"));
+        assert_eq!(cache.response("k", ttl).as_deref(), Some(&b"{}"[..]));
+        // A refreshed value invalidates responses built from the old one.
+        cache.put("k", Arc::new(json!({"a": 2})));
+        assert!(cache.response("k", ttl).is_none());
+        // Expired entries are not returned.
+        assert!(cache.get("k", Duration::ZERO).is_none());
+    }
+
+    #[tokio::test]
+    async fn fill_locks_are_released() {
+        let cache = TtlCache::default();
+        let fill = cache.fill_lock("x");
+        {
+            let _g = fill.lock().await;
+        }
+        cache.release_fill_lock("x", &fill);
+        assert!(lock(&cache.inflight).is_empty());
+        // Kept while someone else still waits on it.
+        let a = cache.fill_lock("y");
+        let b = cache.fill_lock("y");
+        cache.release_fill_lock("y", &a);
+        assert_eq!(lock(&cache.inflight).len(), 1);
+        drop(a);
+        cache.release_fill_lock("y", &b);
+        assert!(lock(&cache.inflight).is_empty());
     }
 
     #[test]
