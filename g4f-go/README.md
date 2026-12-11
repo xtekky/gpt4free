@@ -124,6 +124,10 @@ g4f-go turn credentials     mint TURN REST credentials for a client
 g4f-go install g4f          (re)install the g4f package (network)
 g4f-go install              install the g4f-go launcher into a bin on PATH
 g4f-go install --prefix DIR install the launcher into DIR
+g4f-go service install      install g4f-go as a systemd service
+g4f-go service uninstall    remove the installed systemd service
+g4f-go service status       show service status
+g4f-go settings             show g4f-go config/service settings
 g4f-go upgrade              upgrade the g4f package to the latest release
 g4f-go update               update the g4f-go launcher itself
 g4f-go uninstall            remove g4f-go, its runtime, browser and caches
@@ -181,6 +185,35 @@ directory on `PATH`. The binary is copied atomically and keeps its executable
 mode; the downloaded CPython runtime and the installed g4f package are not
 touched. `g4f-go install g4f` remains the pip passthrough for the Python
 package.
+
+## Installing as a systemd service (Linux)
+
+`g4f-go service` can install g4f-go as a `systemd` service so it starts
+automatically (for example the API server).
+
+```
+sudo g4f-go service install --enable --now -- api --port 8080
+g4f-go service status
+g4f-go service uninstall
+```
+
+Useful options:
+
+```
+g4f-go service install --name g4f --workdir /var/lib/g4f --user g4f --group g4f -- api --port 8080
+g4f-go service install --user-service --enable --now -- api --port 8080
+g4f-go service install --dry-run -- api --port 8080
+g4f-go service start|stop|restart
+```
+
+The service command defaults to `api`. Pass custom g4f arguments after `--`.
+Service settings are saved to the g4f config directory (`services/<name>.service.json`)
+and can be inspected with:
+
+```
+g4f-go settings
+g4f-go settings --json
+```
 
 ## Updating and uninstalling
 

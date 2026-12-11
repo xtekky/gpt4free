@@ -46,6 +46,10 @@ Usage:
   g4f-go install g4f         (re)install the g4f package (network)
   g4f-go install             install the g4f-go launcher into a bin on PATH
   g4f-go install --prefix DIR  install the launcher into DIR
+  g4f-go service install       install g4f-go as a systemd service
+  g4f-go service uninstall     remove the installed systemd service
+  g4f-go service status        show service status
+  g4f-go settings             show g4f-go config/service settings
   g4f-go upgrade              upgrade the g4f package to the latest release
   g4f-go update               update the g4f-go launcher itself
   g4f-go uninstall            remove g4f-go, its runtime, browser and caches
@@ -140,6 +144,15 @@ func runMain() int {
 	}
 	if args[0] == "uninstall" && (len(args) == 1 || args[1] == "help" || strings.HasPrefix(args[1], "-")) {
 		return runUninstallCommand(args[1:])
+	}
+
+	// `service` manages a systemd service for g4f-go. It needs no Python runtime.
+	if args[0] == "service" {
+		return runServiceCommand(args[1:])
+	}
+	// `settings` shows g4f-go config/service settings.
+	if args[0] == "settings" || args[0] == "config" {
+		return runSettingsCommand(args[1:])
 	}
 
 	py, err := ensureRuntime()
@@ -381,7 +394,7 @@ func hasSubcommand(args []string) bool {
 		return true
 	}
 	switch args[0] {
-	case "help", "--help", "-h", "--version", "-v", "logo", "status", "install", "upgrade", "update", "uninstall", "bootstrap", "cache", "browser", "turn", "sandbox", "g4f-sandbox", "start-desktop-sandbox", "sandbox-cli", "polli-sandbox", "polli", "sandbox-polli":
+	case "help", "--help", "-h", "--version", "-v", "logo", "status", "install", "upgrade", "update", "uninstall", "bootstrap", "cache", "browser", "turn", "sandbox", "g4f-sandbox", "start-desktop-sandbox", "sandbox-cli", "polli-sandbox", "polli", "sandbox-polli", "service", "settings", "config":
 		return true
 	}
 	if strings.HasPrefix(args[0], "-") {
