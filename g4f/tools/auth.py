@@ -34,7 +34,6 @@ class AuthManager:
     aliases = {
         "GeminiPro": "Gemini",
         "OpenaiAPI": "Openai",
-        "PuterJS": "Puter",
     }
 
     @classmethod

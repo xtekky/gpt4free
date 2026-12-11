@@ -526,24 +526,24 @@ kimi = Model(
 )
 
 ### "Perplexity" AI ###
-sonar = Model(name="sonar", base_provider="Perplexity AI", best_provider="PuterJS")
+sonar = Model(name="sonar", base_provider="Perplexity AI", best_provider="Perplexity")
 
 sonar_pro = Model(
-    name="sonar-pro", base_provider="Perplexity AI", best_provider="PuterJS"
+    name="sonar-pro", base_provider="Perplexity AI", best_provider="Perplexity"
 )
 
 sonar_reasoning = Model(
-    name="sonar-reasoning", base_provider="Perplexity AI", best_provider="PuterJS"
+    name="sonar-reasoning", base_provider="Perplexity AI", best_provider="Perplexity"
 )
 
 sonar_reasoning_pro = Model(
-    name="sonar-reasoning-pro", base_provider="Perplexity AI", best_provider="PuterJS"
+    name="sonar-reasoning-pro", base_provider="Perplexity AI", best_provider="Perplexity"
 )
 
 r1_1776 = Model(
     name="r1-1776",
     base_provider="Perplexity AI",
-    best_provider=IterListProvider(["Together", "PuterJS", "Perplexity"]),
+    best_provider=IterListProvider(["Together", "Perplexity"]),
 )
 
 ### "Nvidia" ###

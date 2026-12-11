@@ -39,7 +39,6 @@ PROVIDERS_LIST_2 = [
     "Qwen",
     "GLM",
     "OpenRouterFree",
-    "Puter",
 ]
 
 

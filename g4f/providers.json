@@ -880,22 +880,6 @@
     "login": false
   },
   {
-    "name": "Puter",
-    "label": "Puter.js",
-    "parent": null,
-    "image": 0,
-    "audio": 0,
-    "video": 0,
-    "vision": true,
-    "nodriver": false,
-    "hf_space": false,
-    "active_by_default": true,
-    "auth": true,
-    "login_url": "https://github.com/HeyPuter/puter-cli",
-    "live": 0,
-    "login": false
-  },
-  {
     "name": "Qwen",
     "label": "Qwen",
     "parent": null,

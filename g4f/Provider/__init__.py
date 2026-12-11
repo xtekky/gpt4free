@@ -81,7 +81,6 @@ class ProviderLoader:
         "Pollinations",
         "PollinationsAudio",
         "PollinationsImage",
-        "Puter",
         "Qwen",
         "QwenCode",
         "SearXNG",

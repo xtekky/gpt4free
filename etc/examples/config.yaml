@@ -22,7 +22,6 @@
 # Provider quota formats:
 #   PollinationsAI  → {"balance": float}
 #   Yupp            → {"credits": {"remaining": int, "total": int}}
-#   PuterJS         → raw metering JSON from the API
 #   GeminiCLI       → {"buckets": [...]}
 #   GithubCopilot   → usage details dict
 #
