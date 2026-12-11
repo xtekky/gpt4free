@@ -47,6 +47,11 @@ try:
 except ImportError:
     pass
 from .test_provider_routing import *
+try:
+    from .test_harness_protocols import *
+except ImportError:
+    pass
+from .test_harness_fixes import *
 from .test_lightpanda import *
 from .test_har import *
 from .test_langfuse_tracing import *

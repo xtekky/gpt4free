@@ -9,9 +9,7 @@ import traceback
 
 
 from pathlib import Path
-from typing import Optional, List, Dict
-from pathlib import Path
-from typing import Optional, List, Dict
+from typing import TYPE_CHECKING, Optional, List, Dict
 
 try:
     import aiohttp
@@ -21,8 +19,9 @@ except ImportError:
 from g4f.config import CONFIG_DIR, COOKIES_DIR
 from g4f import debug
 
-from g4f.config import CONFIG_DIR, COOKIES_DIR
-from g4f import debug
+if TYPE_CHECKING:
+    from g4f.client import AsyncClient
+    from g4f.providers.response import JsonConversation, MediaResponse
 
 CONVERSATION_FILE = CONFIG_DIR / "conversation.json"
 

@@ -395,7 +395,7 @@ def main():
         time.sleep(0.5)
 
     # Summary
-    print(f"\nConversion complete:")
+    print("\nConversion complete:")
     print(f"✓ Successful: {successful}")
     print(f"✗ Failed: {failed}")
 

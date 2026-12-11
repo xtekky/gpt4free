@@ -33,6 +33,7 @@ client ──HTTP──► g4f (Rust: axum server, auth, formatting, streaming, 
 
 ```bash
 pip install -r requirements-min.txt      # what the providers need
+pip install orjson                       # optional: ~3x faster provider bridge
 cd rust
 cargo run --release -p g4f-cli -- api    # http://localhost:1337/chat/ and /v1/*
 ```
@@ -202,6 +203,45 @@ Without them, CI signs with a throw-away key.
 
 The older Java container app in `projects/android` is still there. It runs a
 full Debian/PRoot environment, which the new app does not try to replace.
+
+## Performance
+
+The request path was profiled and optimised end to end:
+
+| Area | Change |
+| --- | --- |
+| Bridge writes | One writer task per worker; callers push bytes into a channel (no lock held across I/O) and queued lines are coalesced into a single write + flush |
+| Bridge hot path | The current writer is cached behind a plain mutex, so `request`/`cancel` never touch the async start-up lock, and cancelling never spawns a task |
+| Bridge reads | 256 KiB read buffer, one reused line buffer, envelope parsed straight from bytes (borrowed `type` field) |
+| Request encoding | Request lines are serialised directly instead of wrapping params in a new `Value` |
+| Python worker | `orjson` when installed (falls back to `json`), output buffered and flushed once per event-loop iteration, stdin read by an asyncio pipe reader instead of a thread hop per line, cached MRO lookups |
+| Formatter | `max_tokens` checks use an incremental char count (was O(n) per chunk, O(n²) per stream); chunks are moved instead of cloned; the completion id is built once; options are read without cloning the request body |
+| Caches | Model/provider data is shared via `Arc`, cache misses are single-flight, and the final JSON of list endpoints is cached as bytes |
+| Server | `TCP_NODELAY` on accepted sockets (streamed tokens are not delayed by Nagle), SSE frames serialised straight into a buffer, std mutexes instead of async ones for short critical sections |
+| Build | fat LTO, and mimalloc as the global allocator for the `g4f` binary (not on Android/musl) |
+| Providers | `OpenaiTemplate` fetches its model list in a thread on first use instead of blocking the worker's event loop |
+
+Measured on the same machine before and after (release builds; load generator on the same host):
+
+| Benchmark | Before | After |
+| --- | --- | --- |
+| Bridge round trips (`ping`, 64 concurrent) | 5.5k req/s | 75k req/s (`json`) / 116-145k req/s (`orjson`) |
+| Bridge streaming (32 streams) | 57k chunks/s | 350k chunks/s (`json`) / 1.2M chunks/s (`orjson`) |
+| Formatter, streaming with `max_tokens` (50k chunks) | 440 ms | 38 ms |
+| Formatter, non-streaming with `max_tokens` (50k chunks) | 345 ms | 1.9 ms |
+| `GET /v1/models` (64 concurrent) | 4.1k req/s | 66k req/s |
+| `GET /v1/providers` | 6.0k req/s | 44k req/s |
+| `GET /backend-api/v2/models` | 6.8k req/s | 30k req/s |
+| `GET /health` | 56k req/s | 73k req/s |
+
+Reproduce with:
+
+```bash
+pip install orjson                       # optional, recommended
+cargo run --release -p g4f-bridge --example bridge_bench
+cargo run --release -p g4f-core --example completion_bench
+cargo run --release -p g4f-server --example http_bench -- http://127.0.0.1:1337/v1/models 20000 64
+```
 
 ## Development
 

@@ -557,7 +557,7 @@ def main():
     mode_parser.add_argument(
         "mode",
         nargs="?",
-        choices=["api", "gui", "client", "mcp", "auth", "dev", "systray", "tray", "pa", "test", "version"],
+        choices=["api", "gui", "client", "mcp", "auth", "dev", "systray", "tray", "pa", "harness", "test", "version"],
         default="api",
         help="Mode to run g4f in (default: api).",
     )
@@ -618,6 +618,10 @@ def main():
         elif args.mode == "pa":
             parser = get_pa_parser()
             args = parser.parse_args(remaining)
+        elif args.mode == "harness":
+            from ..harness import parse_harness_args, run_harness_args
+
+            sys.exit(run_harness_args(parse_harness_args(remaining)))
         elif args.mode == "test" and remaining:
             from .. import debug; debug.logging = True
             from ..cookies import read_cookie_files; read_cookie_files()
@@ -653,7 +657,7 @@ def main():
 
 def generate_autocomplete():
     # Top-level commands and their subcommands/options
-    commands = ["api", "gui", "client", "mcp", "auth", "pa", "version"]
+    commands = ["api", "gui", "client", "mcp", "auth", "pa", "harness", "version"]
     auth_providers = ["gemini-cli", "antigravity", "qwencode", "github-copilot"]
     auth_subcommands = ["status", "login"]
     # Options for each command

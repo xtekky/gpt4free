@@ -15,6 +15,14 @@ Protocol: newline-delimited JSON over stdin/stdout.
   <- {"id": 1, "type": "end"}                         (always last)
 
   -> {"id": 1, "op": "cancel"}   cancels a running request.
+
+Performance:
+
+* orjson is used for the protocol when it is installed (falls back to json).
+* Outgoing messages are buffered and written with one syscall per event-loop
+  iteration instead of one write + flush per message.
+* stdin is read with an asyncio pipe reader (no thread hop per request) where
+  the platform supports it.
 """
 import asyncio
 import importlib
@@ -27,16 +35,75 @@ import traceback
 # Providers sometimes print().  Keep a private handle on the real stdout for the
 # protocol and point fd 1 / sys.stdout at stderr so stray prints can never
 # corrupt the JSON stream.
-_proto = os.fdopen(os.dup(1), "w", buffering=1, encoding="utf-8")
+_proto_fd = os.dup(1)
 os.dup2(2, 1)
 sys.stdout = sys.stderr
 
 PROTOCOL_VERSION = 1
 
+try:  # optional, several times faster than json for both directions
+    import orjson as _orjson
+except Exception:  # pragma: no cover - depends on the environment
+    _orjson = None
+
+
+def _dumps_json(msg) -> bytes:
+    return json.dumps(msg, ensure_ascii=False, default=_default).encode("utf-8", "replace")
+
+
+if _orjson is not None:
+    _ORJSON_OPTS = _orjson.OPT_NON_STR_KEYS | _orjson.OPT_SERIALIZE_NUMPY
+
+    def _dumps(msg) -> bytes:
+        try:
+            return _orjson.dumps(msg, default=_default, option=_ORJSON_OPTS)
+        except Exception:
+            # e.g. integers beyond 64 bits or exotic types: use the stdlib.
+            return _dumps_json(msg)
+
+    def _loads(data):
+        return _orjson.loads(data)
+else:
+    _dumps = _dumps_json
+
+    def _loads(data):
+        return json.loads(data)
+
+
+_out_buffer: list = []
+_flush_handle = None
+
+
+def _write_all(data: bytes) -> None:
+    view = memoryview(data)
+    while view:
+        written = os.write(_proto_fd, view)
+        view = view[written:]
+
+
+def flush() -> None:
+    """Write all buffered protocol messages now."""
+    global _flush_handle
+    _flush_handle = None
+    if not _out_buffer:
+        return
+    data = b"".join(_out_buffer)
+    _out_buffer.clear()
+    _write_all(data)
+
 
 def send(msg: dict) -> None:
-    _proto.write(json.dumps(msg, ensure_ascii=False, default=_default) + "\n")
-    _proto.flush()
+    global _flush_handle
+    _out_buffer.append(_dumps(msg) + b"\n")
+    if _flush_handle is not None:
+        return
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        flush()
+        return
+    # Coalesce everything sent during this loop iteration into one write.
+    _flush_handle = loop.call_soon(flush)
 
 
 def _default(obj):
@@ -59,8 +126,16 @@ def _default(obj):
     return str(obj)
 
 
+_mro_cache: dict = {}
+
+
 def _mro(obj) -> list:
-    return [cls.__name__ for cls in type(obj).__mro__ if cls is not object]
+    cls = type(obj)
+    names = _mro_cache.get(cls)
+    if names is None:
+        names = [c.__name__ for c in cls.__mro__ if c is not object]
+        _mro_cache[cls] = names
+    return names
 
 
 def encode_chunk(chunk) -> dict:
@@ -238,6 +313,15 @@ async def op_chat(params, rid):
             except Exception:
                 pass
     return None
+
+
+async def op_bench_stream(params, rid):
+    """Benchmark-only op (enabled with G4F_BRIDGE_BENCH=1): stream n text chunks."""
+    text = str(params.get("text") or "x")
+    for i in range(int(params.get("n") or 0)):
+        send({"id": rid, "type": "chunk", "chunk": encode_chunk(text)})
+        if i % 64 == 0:
+            await asyncio.sleep(0)
 
 
 async def op_images(params):
@@ -557,6 +641,8 @@ async def handle(msg):
     try:
         if op == "chat":
             await op_chat(params, rid)
+        elif op == "bench_stream" and os.environ.get("G4F_BRIDGE_BENCH"):
+            await op_bench_stream(params, rid)
         elif op in OPS:
             send({"id": rid, "type": "result", "data": await OPS[op](params)})
         else:
@@ -572,19 +658,45 @@ async def handle(msg):
         send({"id": rid, "type": "end"})
 
 
-async def main():
+async def _stdin_lines():
+    """Yield raw request lines from stdin."""
     loop = asyncio.get_running_loop()
-    send({"id": 0, "type": "ready", "data": await op_ping({})})
+    reader = None
+    if sys.platform != "win32":
+        try:
+            # Requests can carry base64 media, so allow very long lines.
+            reader = asyncio.StreamReader(limit=1 << 30)
+            await loop.connect_read_pipe(
+                lambda: asyncio.StreamReaderProtocol(reader), sys.stdin.buffer
+            )
+        except Exception:
+            reader = None
+    if reader is None:
+        stdin = sys.stdin.buffer
+        while True:
+            line = await loop.run_in_executor(None, stdin.readline)
+            if not line:
+                return
+            yield line
     while True:
-        line = await loop.run_in_executor(None, sys.stdin.readline)
+        line = await reader.readline()
         if not line:
-            break
+            return
+        yield line
+
+
+async def main():
+    send({"id": 0, "type": "ready", "data": await op_ping({})})
+    flush()
+    async for line in _stdin_lines():
         line = line.strip()
         if not line:
             continue
         try:
-            msg = json.loads(line)
+            msg = _loads(line)
         except ValueError:
+            continue
+        if not isinstance(msg, dict):
             continue
         if msg.get("op") == "cancel":
             task = tasks.get(msg.get("id"))
@@ -594,6 +706,7 @@ async def main():
         tasks[msg.get("id")] = asyncio.create_task(handle(msg))
     for task in list(tasks.values()):
         task.cancel()
+    flush()
 
 
 if __name__ == "__main__":
@@ -601,3 +714,8 @@ if __name__ == "__main__":
         asyncio.run(main())
     except KeyboardInterrupt:
         pass
+    finally:
+        try:
+            flush()
+        except OSError:
+            pass

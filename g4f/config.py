@@ -62,11 +62,11 @@ def get_cache_dir() -> str:
     return str(cache_dir)
 
 ORGANIZATION = "gpt4free"
-GITHUB_REPOSITORY = f"xtekky/gpt4free"
-STATIC_DOMAIN = f"g4f.dev"
+GITHUB_REPOSITORY = "xtekky/gpt4free"
+STATIC_DOMAIN = "g4f.dev"
 STATIC_URL = f"https://{STATIC_DOMAIN}/"
 REFFERER_URL = f"https://{STATIC_DOMAIN}/"
-SPACE_URL = f"https://g4f.space/"
+SPACE_URL = "https://g4f.space/"
 DIST_DIR = f"./{STATIC_DOMAIN}/dist"
 DEFAULT_MODEL = "openai/gpt-oss-120b"
 JSDELIVR_URL = "https://cdn.jsdelivr.net/"

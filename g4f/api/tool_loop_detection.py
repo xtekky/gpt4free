@@ -29,7 +29,7 @@ from ..typing import Messages
 # Thresholds (tunable via env vars if needed in the future).
 MAX_REPEATS_PER_QUERY = 2  # same call allowed at most twice
 EMPTY_RESULT_LOOP_THRESHOLD = 3  # 3+ empty results for same call => loop
-GLOBAL_TOOL_CALL_LIMIT = 100  # hard cap on total tool calls in one request
+GLOBAL_TOOL_CALL_LIMIT = 50  # hard cap on total tool calls in one request
 
 # Substrings that indicate an empty / failed tool result.
 EMPTY_RESULT_MARKERS = (

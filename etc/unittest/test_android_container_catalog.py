@@ -134,20 +134,23 @@ class AndroidContainerCatalogTests(unittest.TestCase):
         g4f = self.catalog["g4f"]
         build = g4f["prebuilt_build"]
         self.assertEqual(build["version"], "v3")
-        self.assertTrue(build["url"].startswith("asset:container/prebuilt/"))
-        self.assertTrue(build["url"].endswith(".tar.gz"))
+        # app/build.gradle copies the overlay into assets/container/prebuilt-tgz.
+        self.assertTrue(build["url"].startswith("asset:container/prebuilt-tgz/"))
+        self.assertTrue(build["url"].endswith(".tgz"))
         self.assertNotIn("/g4f-venv", " ".join(build["packages"]))
         self.assertNotIn("python3", " ".join(build["packages"]))
         self.assertIn("flask", build["pip"])
 
-        # Released APKs install from a pinned GitHub asset; the v3 overlay is
-        # an opt-in local regeneration path, not a normal build requirement.
+        # The APK bundles the pinned overlay (see copyPrebuilt in
+        # app/build.gradle); ContainerManager reads "asset:" URLs from the APK.
         prebuilt = g4f.get("prebuilt")
         self.assertIsNotNone(prebuilt)
-        self.assert_asset(prebuilt, "prebuilt")
-        self.assertIn("/releases/download/", prebuilt["url"])
-        self.assertNotEqual(prebuilt["url"], build["url"])
-        self.assertNotIn("prebuilt_abi", g4f)
+        self.assertEqual(prebuilt["url"], build["url"])
+        self.assertEqual(prebuilt["version"], build["version"])
+        self.assertRegex(prebuilt["sha256"], SHA256)
+        self.assertGreater(prebuilt.get("bytes", 0), 0)
+        # prepare_prebuilt.py pin_catalog() records the ABI the overlay was built for.
+        self.assertIn(g4f.get("prebuilt_abi"), ("arm64-v8a", "x86_64"))
 
         script = (ANDROID_PROJECT / "prepare_prebuilt.py").read_text(encoding="utf-8")
         for needle in ('"prebuilt_build"', "docker", "buildx", "FROM scratch AS base",

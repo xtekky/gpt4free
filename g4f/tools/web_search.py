@@ -67,5 +67,5 @@ def get_search_message(
     except (DDGSException, MissingRequirementsError) as e:
         if raise_search_exceptions:
             raise e
-        debug.error(f"Couldn't do web search:", e)
+        debug.error("Couldn't do web search:", e)
         return prompt

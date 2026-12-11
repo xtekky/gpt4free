@@ -32,6 +32,7 @@ import re
 import shutil
 import time
 import urllib.parse
+from pathlib import Path
 
 from .. import debug
 from ..har import sanitize_har_text

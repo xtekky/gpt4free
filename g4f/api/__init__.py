@@ -111,6 +111,7 @@ from g4f.providers.any_model_map import (
     video_models,
 )
 from g4f.config import AppConfig
+from .model_routing import resolve_model
 from g4f.client.factory import AbstractClientFactory
 from g4f import Provider
 from g4f.Provider import ProviderLoader
@@ -140,7 +141,6 @@ except ImportError:
     has_crypto = False
 
 logger = logging.getLogger(__name__)
-from .. import debug
 
 V1_LANDING_PAGE = """<!doctype html>
 <html lang="en">
@@ -1090,6 +1090,14 @@ class Api:
                         await self.security(request), "credentials", None
                     )
                     remove_authorization_header = True
+                if not user_g4f_api_key:
+                    # Harness-native auth headers: Anthropic (x-api-key),
+                    # Gemini (x-goog-api-key or ?key=).
+                    user_g4f_api_key = (
+                        request.headers.get("x-api-key")
+                        or request.headers.get("x-goog-api-key")
+                        or request.query_params.get("key")
+                    )
                 if not user_g4f_api_key or not secrets.compare_digest(
                     api_key, user_g4f_api_key
                 ):
@@ -1377,6 +1385,10 @@ class Api:
                 provider = f"{mode}:{provider}"
             if provider is not None:
                 config.provider = provider
+            if isinstance(config.provider, str) and config.provider.endswith("/v1"):
+                # Harness base URLs like /api/{provider}/v1 + /chat/completions
+                config.provider = config.provider[:-3] or None
+            config.model, config.provider = resolve_model(config.model, config.provider)
             if config.provider is None:
                 config.provider = AppConfig.provider
             try:
@@ -1412,7 +1424,7 @@ class Api:
                         is_data_an_media(config.image)
                     except ValueError as e:
                         return ErrorResponse.from_message(
-                            f"The image you send must be a data URI. Example: data:image/jpeg;base64,...",
+                            "The image you send must be a data URI. Example: data:image/jpeg;base64,...",
                             status_code=HTTP_422_UNPROCESSABLE_CONTENT,
                         )
                 if config.media is None:
@@ -1570,377 +1582,13 @@ class Api:
                 )
 
         # ------------------------------------------------------------------ #
-        # OpenAI Responses API  (/v1/responses)                               #
-        # https://platform.openai.com/docs/api-reference/responses            #
+        # Native harness protocols: Anthropic Messages (/v1/messages),        #
+        # OpenAI Responses (/v1/responses) and Gemini generateContent         #
+        # (/v1beta/models/{model}:generateContent). See harness_routes.py.    #
         # ------------------------------------------------------------------ #
-        @self.app.post("/v1/responses", responses=responses)
-        @self.app.post("/api/{provider:path}/responses", responses=responses)
-        async def create_response(
-            config: ResponsesConfig,
-            request: Request = None,
-            credentials: Annotated[
-                HTTPAuthorizationCredentials, Depends(Api.security)
-            ] | None = None,
-            provider: str | None = None,
-            x_user: Annotated[str | None, Header(alias="X-User")] | None = None,
-        ):
-            if provider is not None:
-                config.provider = provider
-            if config.provider is None:
-                config.provider = AppConfig.provider
-            try:
-                provider = AbstractClientFactory.create_provider(None, config.provider)
-            except ProviderNotFoundError:
-                return ErrorResponse.from_message(f"Provider not found: {config.provider}", 404)
-            try:
-                trace = tracing.RequestTrace()
-                if config.timeout is None:
-                    config.timeout = AppConfig.timeout
-                if config.stream_timeout is None and config.stream:
-                    config.stream_timeout = AppConfig.stream_timeout
-                if credentials is not None and len(credentials.credentials) > 8:
-                    config.api_key = credentials.credentials
+        from .harness_routes import register_protocol_routes
 
-                # Normalize `input` into a messages list.
-                messages = config.input
-                if isinstance(messages, str):
-                    messages = [{"role": "user", "content": messages}]
-                if config.instructions:
-                    messages = [
-                        {"role": "system", "content": config.instructions},
-                        *messages,
-                    ]
-
-                trace = tracing.start_request_trace(
-                    "responses",
-                    input=messages,
-                    model=config.model or AppConfig.model,
-                    provider=config.provider,
-                    model_parameters=tracing.model_parameters(config),
-                    metadata={"stream": config.stream},
-                    user_id=x_user,
-                )
-
-                response = self.client.chat.completions.create(
-                    **filter_none(
-                        **{
-                            "model": AppConfig.model,
-                            "provider": AppConfig.provider,
-                            "proxy": AppConfig.proxy,
-                            **(
-                                config.model_dump(exclude_none=True)
-                                if hasattr(config, "model_dump")
-                                else config.dict(exclude_none=True)
-                            ),
-                            **{
-                                "provider": provider,
-                                "messages": messages,
-                                "user": x_user,
-                            },
-                        },
-                        ignored=ProviderLoader.ignored,
-                    ),
-                )
-
-                if not config.stream:
-                    result = await response
-                    try:
-                        from g4f.providers.provider_router import ProviderRouter
-                        ProviderRouter.record_used(config.model or AppConfig.model, getattr(provider, "__name__", str(provider)))
-                    except Exception:
-                        pass
-                    trace.record_output(result)
-                    trace.finish()
-                    text = result.choices[0].message.content if result.choices else ""
-                    usage = getattr(result, "usage", None)
-                    if usage is not None and hasattr(usage, "model_dump"):
-                        usage = usage.model_dump()
-                    elif usage is not None and hasattr(usage, "dict"):
-                        usage = usage.dict()
-                    return JSONResponse(
-                        {
-                            "id": getattr(
-                                result, "id", f"resp_{secrets.token_hex(12)}"
-                            ),
-                            "object": "response",
-                            "created_at": getattr(result, "created", int(time.time())),
-                            "model": getattr(result, "model", config.model),
-                            "provider": getattr(provider, "__name__", config.provider),
-                            "output": [
-                                {
-                                    "type": "message",
-                                    "role": "assistant",
-                                    "content": [{"type": "output_text", "text": text}],
-                                }
-                            ],
-                            "output_text": text,
-                            "usage": usage,
-                        }
-                    )
-
-                first_chunk = await response.__anext__()
-                trace.record_output(first_chunk)
-
-                async def responses_streaming():
-                    yield f"data: {first_chunk.model_dump_json() if hasattr(first_chunk, 'model_dump_json') else first_chunk.json()}\n\n"
-                    try:
-                        async for chunk in response:
-                            if request is not None and await request.is_disconnected():
-                                debug.log("Client disconnected, aborting responses stream.")
-                                return
-                            if isinstance(chunk, BaseConversation):
-                                pass
-                            else:
-                                trace.record_output(chunk)
-                                yield f"data: {chunk.model_dump_json() if hasattr(chunk, 'model_dump_json') else chunk.json()}\n\n"
-                    except GeneratorExit:
-                        pass
-                    except RateLimitError as e:
-                        debug.error(e)
-                        trace.record_error(e)
-                        yield f"data: {format_exception(e, config)}\n\n"
-                        return
-                    except Exception as e:
-                        logger.exception(e)
-                        trace.record_error(e)
-                        yield f"data: {format_exception(e, config)}\n\n"
-                        return
-                    finally:
-                        trace.finish()
-                        if hasattr(response, "aclose"):
-                            try:
-                                await response.aclose()
-                            except Exception:
-                                pass
-                    yield "data: [DONE]\n\n"
-
-                headers = (
-                    getattr(first_chunk, "_headers").get_dict()
-                    if hasattr(first_chunk, "_headers")
-                    else {}
-                )
-                headers = {
-                    k.encode("latin-1", "ignore")
-                    .decode("latin-1"): v.encode("latin-1", "ignore")
-                    .decode("latin-1")
-                    for k, v in headers.items()
-                }
-                return StreamingResponse(
-                    responses_streaming(),
-                    media_type="text/event-stream",
-                    headers=headers,
-                )
-            except (ModelNotFoundError, ProviderNotFoundError) as e:
-                logger.exception(e)
-                trace.record_error(e)
-                trace.finish()
-                return ErrorResponse.from_exception(e, config, HTTP_404_NOT_FOUND)
-            except (MissingAuthError, NoValidHarFileError) as e:
-                logger.exception(e)
-                trace.record_error(e)
-                trace.finish()
-                return ErrorResponse.from_exception(e, config, HTTP_401_UNAUTHORIZED)
-            except RateLimitError as e:
-                trace.record_error(e)
-                trace.finish()
-                return ErrorResponse.from_exception(
-                    e, config, HTTP_429_TOO_MANY_REQUESTS
-                )
-            except Exception as e:
-                logger.exception(e)
-                trace.record_error(e)
-                trace.finish()
-                return ErrorResponse.from_exception(
-                    e, config, HTTP_500_INTERNAL_SERVER_ERROR
-                )
-
-        # ------------------------------------------------------------------ #
-        # Anthropic Messages API  (/v1/messages)                              #
-        # https://docs.anthropic.com/en/api/messages                          #
-        # ------------------------------------------------------------------ #
-        @self.app.post("/v1/messages", responses=responses)
-        @self.app.post("/api/{provider:path}/messages", responses=responses)
-        async def create_message(
-            config: MessagesConfig,
-            request: Request = None,
-            credentials: Annotated[
-                HTTPAuthorizationCredentials, Depends(Api.security)
-            ] = None,
-            provider: str = None,
-            x_user: Annotated[str | None, Header()] = None,
-        ):
-            if provider is not None:
-                config.provider = provider
-            if config.provider is None:
-                config.provider = AppConfig.provider
-            try:
-                provider = AbstractClientFactory.create_provider(None, config.provider)
-            except ProviderNotFoundError:
-                return ErrorResponse.from_message(f"Provider not found: {config.provider}", 404)
-            try:
-                trace = tracing.RequestTrace()
-                if config.timeout is None:
-                    config.timeout = AppConfig.timeout
-                if config.stream_timeout is None and config.stream:
-                    config.stream_timeout = AppConfig.stream_timeout
-                if credentials is not None and len(credentials.credentials) > 8:
-                    config.api_key = credentials.credentials
-
-                # Anthropic uses a top-level `system` field; fold it into messages.
-                messages = config.messages
-                if config.system:
-                    system_content = config.system
-                    if isinstance(system_content, list):
-                        system_content = " ".join(
-                            b.get("text", "") if isinstance(b, dict) else str(b)
-                            for b in system_content
-                        )
-                    messages = [
-                        {"role": "system", "content": system_content},
-                        *messages,
-                    ]
-
-                trace = tracing.start_request_trace(
-                    "messages",
-                    input=messages,
-                    model=config.model or AppConfig.model,
-                    provider=config.provider,
-                    model_parameters=tracing.model_parameters(config),
-                    metadata={"stream": config.stream},
-                    user_id=x_user,
-                    session_id=config.conversation_id,
-                )
-
-                response = self.client.chat.completions.create(
-                    **filter_none(
-                        **{
-                            "model": AppConfig.model,
-                            "provider": AppConfig.provider,
-                            "proxy": AppConfig.proxy,
-                            **(
-                                config.model_dump(exclude_none=True)
-                                if hasattr(config, "model_dump")
-                                else config.dict(exclude_none=True)
-                            ),
-                            **{
-                                "provider": provider,
-                                "messages": messages,
-                                "user": x_user,
-                            },
-                        },
-                        ignored=ProviderLoader.ignored,
-                    ),
-                )
-
-                if not config.stream:
-                    result = await response
-                    try:
-                        from g4f.providers.provider_router import ProviderRouter
-                        ProviderRouter.record_used(config.model or AppConfig.model, getattr(provider, "__name__", str(provider)))
-                    except Exception:
-                        pass
-                    trace.record_output(result)
-                    trace.finish()
-                    text = result.choices[0].message.content if result.choices else ""
-                    usage = getattr(result, "usage", None)
-                    input_tokens = getattr(usage, "prompt_tokens", 0) or 0
-                    output_tokens = getattr(usage, "completion_tokens", 0) or 0
-                    return JSONResponse(
-                        {
-                            "id": getattr(result, "id", f"msg_{secrets.token_hex(12)}"),
-                            "type": "message",
-                            "role": "assistant",
-                            "model": getattr(result, "model", config.model),
-                            "provider": getattr(provider, "__name__", config.provider),
-                            "content": [{"type": "text", "text": text}],
-                            "stop_reason": getattr(
-                                result.choices[0], "finish_reason", None
-                            )
-                            if result.choices
-                            else None,
-                            "stop_sequence": None,
-                            "usage": {
-                                "input_tokens": input_tokens,
-                                "output_tokens": output_tokens,
-                            },
-                        }
-                    )
-
-                first_chunk = await response.__anext__()
-                trace.record_output(first_chunk)
-
-                async def messages_streaming():
-                    yield f"data: {first_chunk.model_dump_json() if hasattr(first_chunk, 'model_dump_json') else first_chunk.json()}\n\n"
-                    try:
-                        async for chunk in response:
-                            if request is not None and await request.is_disconnected():
-                                debug.log("Client disconnected, aborting messages stream.")
-                                return
-                            if isinstance(chunk, BaseConversation):
-                                pass
-                            else:
-                                trace.record_output(chunk)
-                                yield f"data: {chunk.model_dump_json() if hasattr(chunk, 'model_dump_json') else chunk.json()}\n\n"
-                    except GeneratorExit:
-                        pass
-                    except RateLimitError as e:
-                        debug.error(e)
-                        trace.record_error(e)
-                        yield f"data: {format_exception(e, config)}\n\n"
-                        return
-                    except Exception as e:
-                        logger.exception(e)
-                        trace.record_error(e)
-                        yield f"data: {format_exception(e, config)}\n\n"
-                        return
-                    finally:
-                        trace.finish()
-                        if hasattr(response, "aclose"):
-                            try:
-                                await response.aclose()
-                            except Exception:
-                                pass
-                    yield "data: [DONE]\n\n"
-
-                headers = (
-                    getattr(first_chunk, "_headers").get_dict()
-                    if hasattr(first_chunk, "_headers")
-                    else {}
-                )
-                headers = {
-                    k.encode("latin-1", "ignore")
-                    .decode("latin-1"): v.encode("latin-1", "ignore")
-                    .decode("latin-1")
-                    for k, v in headers.items()
-                }
-                return StreamingResponse(
-                    messages_streaming(),
-                    media_type="text/event-stream",
-                    headers=headers,
-                )
-            except (ModelNotFoundError, ProviderNotFoundError) as e:
-                logger.exception(e)
-                trace.record_error(e)
-                trace.finish()
-                return ErrorResponse.from_exception(e, config, HTTP_404_NOT_FOUND)
-            except (MissingAuthError, NoValidHarFileError) as e:
-                logger.exception(e)
-                trace.record_error(e)
-                trace.finish()
-                return ErrorResponse.from_exception(e, config, HTTP_401_UNAUTHORIZED)
-            except RateLimitError as e:
-                trace.record_error(e)
-                trace.finish()
-                return ErrorResponse.from_exception(
-                    e, config, HTTP_429_TOO_MANY_REQUESTS
-                )
-            except Exception as e:
-                logger.exception(e)
-                trace.record_error(e)
-                trace.finish()
-                return ErrorResponse.from_exception(
-                    e, config, HTTP_500_INTERNAL_SERVER_ERROR
-                )
+        register_protocol_routes(self)
 
         responses = {
             HTTP_200_OK: {"model": ImagesResponse},

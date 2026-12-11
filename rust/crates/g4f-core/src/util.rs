@@ -20,8 +20,19 @@ pub fn unix_time() -> u64 {
 /// not report usage. The Python client counted *chunks* instead, which made
 /// usage numbers and max_tokens meaningless.
 pub fn estimate_tokens(text: &str) -> u64 {
-    let chars = text.chars().count() as u64;
-    chars.div_ceil(4)
+    char_count(text).div_ceil(4)
+}
+
+/// Number of chars (Unicode scalar values) in `text`.
+///
+/// Counts the bytes that are not UTF-8 continuation bytes, which the compiler
+/// vectorises; noticeably faster than `chars().count()` on long content.
+#[inline]
+pub fn char_count(text: &str) -> u64 {
+    text.as_bytes()
+        .iter()
+        .filter(|&&b| (b as i8) >= -0x40)
+        .count() as u64
 }
 
 /// Estimate prompt tokens from an OpenAI messages array.
@@ -136,6 +147,16 @@ mod tests {
         assert_eq!(estimate_tokens(""), 0);
         assert_eq!(estimate_tokens("abcd"), 1);
         assert_eq!(estimate_tokens("abcde"), 2);
+        for s in [
+            "",
+            "abc",
+            "привет",
+            "日本語テキスト",
+            "emoji 🚀🦀 mix",
+            "a\u{10FFFF}b",
+        ] {
+            assert_eq!(char_count(s), s.chars().count() as u64, "{s}");
+        }
         let m = serde_json::json!([{"role": "user", "content": "abcdefgh"}, {"role": "user", "content": [{"type": "text", "text": "abcd"}]}]);
         assert_eq!(estimate_messages_tokens(&m), 3);
     }

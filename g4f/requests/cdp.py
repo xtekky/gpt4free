@@ -2414,7 +2414,7 @@ return (
                 debug.log(f"Clicked button with text: {text}")
                 return True
         except Exception as e:
-            debug.error(f"Failed to click accept button:", e)
+            debug.error("Failed to click accept button:", e)
         return False
 
     async def bypass_turnstile(self):

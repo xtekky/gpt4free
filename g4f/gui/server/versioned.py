@@ -28,7 +28,7 @@ from ...tools.files import secure_filename
 
 GITHUB_API = "https://api.github.com"
 SITE_REPOSITORY = f"{ORGANIZATION}/{STATIC_DOMAIN}"
-SOURCE_REPOSITORY = f"xtekky/gpt4free"
+SOURCE_REPOSITORY = "xtekky/gpt4free"
 _JSDELIVR_BASE = f"https://cdn.jsdelivr.net/gh/{SITE_REPOSITORY}"
 _RAW_BASE = f"https://raw.githubusercontent.com/{SITE_REPOSITORY}"
 

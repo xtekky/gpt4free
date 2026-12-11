@@ -121,7 +121,7 @@ def scrape_page(session: requests.Session, query: str, page: int) -> list[dict]:
         if resp.status_code == 429:
             import time
 
-            print(f" [429 Rate Limit] Retrying in 5s...", end="", flush=True)
+            print(" [429 Rate Limit] Retrying in 5s...", end="", flush=True)
             time.sleep(5)
             continue
         resp.raise_for_status()
@@ -447,7 +447,7 @@ def print_table(endpoints: list[dict], validated: bool = True) -> None:
     label = "alive" if validated else "found"
     print(f"\n{'=' * 70}")
     print(f"  OLLAMA SERVERS ({len(endpoints)} {label})")
-    print(f"  [*] Created specifically for g4f OllamaSwarm Provider")
+    print("  [*] Created specifically for g4f OllamaSwarm Provider")
     print("=" * 70)
     print(f"  {'ENDPOINT':<26} {'SPEED':<12} {'MODELS'}")
     print(f"  {'─' * 26} {'─' * 12} {'─' * 30}")
@@ -468,7 +468,7 @@ def print_table(endpoints: list[dict], validated: bool = True) -> None:
     print("=" * 70)
 
     if model_counts:
-        print(f"\n  [+] MODEL SUMMARY (Top 15):")
+        print("\n  [+] MODEL SUMMARY (Top 15):")
         sorted_models = sorted(model_counts.items(), key=lambda x: x[1], reverse=True)
         for i, (m, count) in enumerate(sorted_models[:15]):
             print(f"      {i+1}. {m:<30} : {count} servers")

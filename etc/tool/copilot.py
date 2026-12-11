@@ -231,7 +231,7 @@ def main():
         github = Github(GITHUB_TOKEN)
         pull = get_pr_details(github)
         if not pull:
-            print(f"No PR number found")
+            print("No PR number found")
             exit()
         diff = get_diff(pull.diff_url)
     except Exception as e:

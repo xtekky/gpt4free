@@ -6,7 +6,19 @@
 //! stdin/stdout using newline-delimited JSON. The worker is restarted on
 //! demand if it dies, and in-flight requests get a clean error instead of
 //! hanging forever.
+//!
+//! Performance notes:
+//!
+//! * Writes go through a dedicated writer task. Callers only push bytes into a
+//!   channel (no lock is held across I/O), and the writer coalesces everything
+//!   queued into one `write` + `flush`, so N concurrent requests cost far
+//!   fewer syscalls than N.
+//! * The current writer handle is cached behind a plain mutex, so the hot path
+//!   (`request`, `cancel`) never touches the async start-up lock.
+//! * The reader uses a large buffer, reuses one line buffer and parses the
+//!   envelope straight from bytes without an intermediate `String`.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -16,9 +28,9 @@ use std::time::Duration;
 
 use g4f_core::{BridgeError, RawChunk};
 use serde::Deserialize;
-use serde_json::{json, Value};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, ChildStdin, Command};
+use serde_json::Value;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, BufWriter};
+use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::{mpsc, Mutex};
 
 /// The worker script, embedded so the binary is self-contained.
@@ -94,10 +106,10 @@ pub enum Event {
 }
 
 #[derive(Deserialize)]
-struct Incoming {
+struct Incoming<'a> {
     id: u64,
-    #[serde(rename = "type")]
-    kind: String,
+    #[serde(rename = "type", borrow)]
+    kind: Cow<'a, str>,
     #[serde(default)]
     chunk: Option<RawChunk>,
     #[serde(default)]
@@ -107,16 +119,24 @@ struct Incoming {
 }
 
 type Pending = Arc<StdMutex<HashMap<u64, mpsc::UnboundedSender<Event>>>>;
+type LineSender = mpsc::UnboundedSender<Vec<u8>>;
+
+/// Read buffer for the worker's protocol pipe. Streams of many small chunks
+/// and large single results (base64 media) both benefit from a big buffer.
+const READ_BUFFER: usize = 256 * 1024;
+const WRITE_BUFFER: usize = 64 * 1024;
 
 struct Worker {
-    stdin: ChildStdin,
     _child: Child,
     generation: u64,
 }
 
 struct Inner {
     cfg: BridgeConfig,
+    /// Serialises worker (re)starts. Never held while sending requests.
     worker: Mutex<Option<Worker>>,
+    /// (generation, writer) for the running worker: the lock-free-ish fast path.
+    sender: StdMutex<Option<(u64, LineSender)>>,
     pending: Pending,
     next_id: AtomicU64,
     generation: Arc<AtomicU64>,
@@ -129,12 +149,69 @@ pub struct Bridge {
     inner: Arc<Inner>,
 }
 
+fn lock<T>(m: &StdMutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Writer task: owns the worker's stdin and coalesces queued lines.
+async fn write_loop(stdin: ChildStdin, mut rx: mpsc::UnboundedReceiver<Vec<u8>>) {
+    let mut out = BufWriter::with_capacity(WRITE_BUFFER, stdin);
+    while let Some(line) = rx.recv().await {
+        if out.write_all(&line).await.is_err() {
+            return;
+        }
+        // Batch everything that is already queued into the same flush.
+        while let Ok(line) = rx.try_recv() {
+            if out.write_all(&line).await.is_err() {
+                return;
+            }
+        }
+        if out.flush().await.is_err() {
+            return;
+        }
+    }
+}
+
+/// Read one protocol line into `buf` (without the trailing newline).
+/// Returns false on EOF or error.
+async fn read_line(reader: &mut BufReader<ChildStdout>, buf: &mut Vec<u8>) -> bool {
+    buf.clear();
+    match reader.read_until(b'\n', buf).await {
+        Ok(0) | Err(_) => false,
+        Ok(_) => {
+            if buf.last() == Some(&b'\n') {
+                buf.pop();
+            }
+            true
+        }
+    }
+}
+
+/// Serialise a request envelope directly, without building an intermediate
+/// `Value` around (possibly large) params.
+fn encode_request(id: u64, op: &str, params: Option<&Value>) -> Result<Vec<u8>, BridgeError> {
+    let mut line = Vec::with_capacity(64);
+    line.extend_from_slice(b"{\"id\":");
+    line.extend_from_slice(id.to_string().as_bytes());
+    line.extend_from_slice(b",\"op\":");
+    serde_json::to_writer(&mut line, op)
+        .map_err(|e| BridgeError::new("SerializationError", e.to_string()))?;
+    if let Some(params) = params {
+        line.extend_from_slice(b",\"params\":");
+        serde_json::to_writer(&mut line, params)
+            .map_err(|e| BridgeError::new("SerializationError", e.to_string()))?;
+    }
+    line.extend_from_slice(b"}\n");
+    Ok(line)
+}
+
 impl Bridge {
     pub fn new(cfg: BridgeConfig) -> Self {
         Self {
             inner: Arc::new(Inner {
                 cfg,
                 worker: Mutex::new(None),
+                sender: StdMutex::new(None),
                 pending: Arc::new(StdMutex::new(HashMap::new())),
                 next_id: AtomicU64::new(1),
                 generation: Arc::new(AtomicU64::new(0)),
@@ -145,7 +222,7 @@ impl Bridge {
 
     /// Information sent by the worker on start-up (g4f version, python version).
     pub fn info(&self) -> Option<Value> {
-        self.inner.info.lock().ok().and_then(|g| g.clone())
+        lock(&self.inner.info).clone()
     }
 
     /// Start the worker now (otherwise it starts on the first request).
@@ -155,10 +232,16 @@ impl Bridge {
     }
 
     pub async fn is_alive(&self) -> bool {
-        let guard = self.inner.worker.lock().await;
-        guard
+        self.current_sender().is_some()
+    }
+
+    /// Writer of the running worker, if it is still the current generation.
+    fn current_sender(&self) -> Option<LineSender> {
+        let current = self.inner.generation.load(Ordering::SeqCst);
+        lock(&self.inner.sender)
             .as_ref()
-            .is_some_and(|w| w.generation == self.inner.generation.load(Ordering::SeqCst))
+            .filter(|(generation, tx)| *generation == current && !tx.is_closed())
+            .map(|(_, tx)| tx.clone())
     }
 
     fn worker_path(&self) -> std::io::Result<PathBuf> {
@@ -178,7 +261,9 @@ impl Bridge {
 
     async fn ensure_worker(&self, guard: &mut Option<Worker>) -> Result<(), StartError> {
         let current = self.inner.generation.load(Ordering::SeqCst);
-        if guard.as_ref().is_some_and(|w| w.generation == current) {
+        if guard.as_ref().is_some_and(|w| w.generation == current)
+            && self.current_sender().is_some()
+        {
             return Ok(());
         }
         let script = self
@@ -232,12 +317,13 @@ impl Bridge {
             .stdout
             .take()
             .ok_or_else(|| StartError::Spawn("no stdout".into()))?;
-        let mut lines = BufReader::new(stdout).lines();
+        let mut reader = BufReader::with_capacity(READ_BUFFER, stdout);
+        let mut buf: Vec<u8> = Vec::with_capacity(8 * 1024);
 
         // Wait for the ready message.
         let ready = tokio::time::timeout(self.inner.cfg.startup_timeout, async {
-            while let Some(line) = lines.next_line().await.map_err(|e| e.to_string())? {
-                if let Ok(msg) = serde_json::from_str::<Incoming>(&line) {
+            while read_line(&mut reader, &mut buf).await {
+                if let Ok(msg) = serde_json::from_slice::<Incoming>(&buf) {
                     if msg.kind == "ready" {
                         return Ok(msg.data.unwrap_or(Value::Null));
                     }
@@ -248,21 +334,24 @@ impl Bridge {
         .await
         .map_err(|_| StartError::NotReady("timeout".into()))?
         .map_err(StartError::NotReady)?;
-        if let Ok(mut info) = self.inner.info.lock() {
-            *info = Some(ready);
-        }
+        *lock(&self.inner.info) = Some(ready);
 
         let generation = current + 1;
         self.inner.generation.store(generation, Ordering::SeqCst);
+
+        let (tx, rx) = mpsc::unbounded_channel::<Vec<u8>>();
+        tokio::spawn(write_loop(stdin, rx));
+        *lock(&self.inner.sender) = Some((generation, tx));
+
         let pending = self.inner.pending.clone();
         let gen_counter = self.inner.generation.clone();
         tokio::spawn(async move {
-            while let Ok(Some(line)) = lines.next_line().await {
-                let Ok(msg) = serde_json::from_str::<Incoming>(&line) else {
+            while read_line(&mut reader, &mut buf).await {
+                let Ok(msg) = serde_json::from_slice::<Incoming>(&buf) else {
                     tracing::debug!("bridge: ignoring non-protocol line");
                     continue;
                 };
-                let event = match msg.kind.as_str() {
+                let event = match &*msg.kind {
                     "chunk" => msg.chunk.map(Event::Chunk),
                     "result" => Some(Event::Result(msg.data.unwrap_or(Value::Null))),
                     "error" => {
@@ -274,13 +363,13 @@ impl Bridge {
                     _ => None,
                 };
                 let Some(event) = event else { continue };
-                let mut map = pending.lock().unwrap_or_else(|p| p.into_inner());
-                let is_end = matches!(event, Event::End);
-                if let Some(tx) = map.get(&msg.id) {
+                let mut map = lock(&pending);
+                if matches!(event, Event::End) {
+                    if let Some(tx) = map.remove(&msg.id) {
+                        let _ = tx.send(event);
+                    }
+                } else if let Some(tx) = map.get(&msg.id) {
                     let _ = tx.send(event);
-                }
-                if is_end {
-                    map.remove(&msg.id);
                 }
             }
             // Worker died: fail everything in flight and force a restart.
@@ -293,7 +382,7 @@ impl Bridge {
                 Ordering::SeqCst,
                 Ordering::SeqCst,
             );
-            let mut map = pending.lock().unwrap_or_else(|p| p.into_inner());
+            let mut map = lock(&pending);
             for (_, tx) in map.drain() {
                 let _ = tx.send(Event::Error(BridgeError::new(
                     "WorkerCrashed",
@@ -302,52 +391,63 @@ impl Bridge {
                 let _ = tx.send(Event::End);
             }
         });
-        // Bump again if the reader already marked a crash; store worker.
         *guard = Some(Worker {
-            stdin,
             _child: child,
             generation,
         });
         Ok(())
     }
 
-    async fn send_line(&self, msg: &Value) -> Result<(), BridgeError> {
+    /// Writer for the running worker, starting (or restarting) it if needed.
+    async fn sender(&self) -> Result<LineSender, BridgeError> {
+        if let Some(tx) = self.current_sender() {
+            return Ok(tx);
+        }
         let mut guard = self.inner.worker.lock().await;
         self.ensure_worker(&mut guard)
             .await
             .map_err(|e| BridgeError::new("BridgeUnavailable", e.to_string()))?;
-        let worker = guard.as_mut().expect("worker started");
-        let mut line = serde_json::to_vec(msg)
-            .map_err(|e| BridgeError::new("SerializationError", e.to_string()))?;
-        line.push(b'\n');
-        if let Err(e) = worker.stdin.write_all(&line).await {
-            *guard = None;
-            self.inner.generation.fetch_add(1, Ordering::SeqCst);
-            return Err(BridgeError::new("BridgeUnavailable", e.to_string()));
+        self.current_sender()
+            .ok_or_else(|| BridgeError::new("BridgeUnavailable", "worker is not running"))
+    }
+
+    fn mark_dead(&self, tx: &LineSender) {
+        let mut slot = lock(&self.inner.sender);
+        if let Some((generation, current)) = slot.as_ref() {
+            if current.same_channel(tx) {
+                let _ = self.inner.generation.compare_exchange(
+                    *generation,
+                    generation + 1,
+                    Ordering::SeqCst,
+                    Ordering::SeqCst,
+                );
+                *slot = None;
+            }
         }
-        let _ = worker.stdin.flush().await;
+    }
+
+    async fn send_line(&self, line: Vec<u8>) -> Result<(), BridgeError> {
+        let tx = self.sender().await?;
+        if tx.send(line).is_err() {
+            self.mark_dead(&tx);
+            return Err(BridgeError::new(
+                "BridgeUnavailable",
+                "the Python provider worker is not accepting requests",
+            ));
+        }
         Ok(())
     }
 
     /// Start a request and get a stream of events for it. Dropping the
     /// returned handle before it ended cancels the request in Python.
     pub async fn request(&self, op: &str, params: Value) -> Result<RequestHandle, BridgeError> {
-        let id = self.inner.next_id.fetch_add(1, Ordering::SeqCst);
+        let id = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
+        let line = encode_request(id, op, Some(&params))?;
+        drop(params);
         let (tx, rx) = mpsc::unbounded_channel();
-        self.inner
-            .pending
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .insert(id, tx);
-        if let Err(e) = self
-            .send_line(&json!({"id": id, "op": op, "params": params}))
-            .await
-        {
-            self.inner
-                .pending
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .remove(&id);
+        lock(&self.inner.pending).insert(id, tx);
+        if let Err(e) = self.send_line(line).await {
+            lock(&self.inner.pending).remove(&id);
             return Err(e);
         }
         Ok(RequestHandle {
@@ -374,16 +474,16 @@ impl Bridge {
     }
 
     fn cancel(&self, id: u64) {
-        self.inner
-            .pending
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .remove(&id);
-        let this = self.clone();
-        if let Ok(rt) = tokio::runtime::Handle::try_current() {
-            rt.spawn(async move {
-                let _ = this.send_line(&json!({"id": id, "op": "cancel"})).await;
-            });
+        // Only an in-flight request on the running worker can be cancelled; if
+        // the worker is gone there is nothing left to stop. This is a plain
+        // channel send, so dropping a handle never spawns a task.
+        if lock(&self.inner.pending).remove(&id).is_none() {
+            return;
+        }
+        if let Some(tx) = self.current_sender() {
+            if let Ok(line) = encode_request(id, "cancel", None) {
+                let _ = tx.send(line);
+            }
         }
     }
 }

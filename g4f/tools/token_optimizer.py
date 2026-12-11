@@ -218,7 +218,7 @@ def optimize_messages(
                 # Upstream did not report savings; estimate from byte delta.
                 return 0, logs
         except Exception as exc:
-            debug.error(f"token_optimizer.optimize_messages failed:", exc)
+            debug.error("token_optimizer.optimize_messages failed:", exc)
             # Fall through to the vendored fallback.
 
     # Vendored fallback: compress each message's string content.
