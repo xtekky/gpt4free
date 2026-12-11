@@ -11,15 +11,18 @@ import android.content.Intent;
 import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
+import android.provider.MediaStore;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -32,9 +35,16 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.core.content.FileProvider;
+
+import java.io.File;
+import java.io.IOException;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /** Entry point for the Debian container version of the app. */
@@ -43,6 +53,10 @@ public final class ContainerActivity extends Activity {
     private static final String TAG = "g4f-container-ui";
     private static final int NOTIFICATION_REQUEST = 3301;
     private static final int MOBILE_MCP_CAMERA_REQUEST = 3302;
+    private static final int FILE_CHOOSER_REQUEST = 3303;
+
+    private ValueCallback<Uri[]> filePathCallback;
+    private Uri cameraImageUri;
 
     private ContainerService service;
     private boolean bound;
@@ -849,6 +863,59 @@ public final class ContainerActivity extends Activity {
             public void onHideCustomView() {
                 hideFullscreen();
             }
+
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
+                                             FileChooserParams params) {
+                if (filePathCallback != null) {
+                    filePathCallback.onReceiveValue(null);
+                }
+                filePathCallback = callback;
+                cameraImageUri = null;
+
+                try {
+                    Intent fileIntent = params.createIntent();
+                    String[] acceptTypes = params.getAcceptTypes();
+                    boolean allowMultiple = params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE;
+                    boolean wantsImages = acceptsImages(acceptTypes);
+                    boolean wantsVideo = acceptsVideo(acceptTypes);
+                    boolean wantsAudio = acceptsAudio(acceptTypes);
+                    boolean wantsOnlyImages = wantsImages && !wantsVideo && !wantsAudio && !acceptsAll(acceptTypes);
+
+                    if (allowMultiple && Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR2) {
+                        fileIntent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                    }
+
+                    ArrayList<Intent> extraIntents = new ArrayList<>();
+                    if (params.isCaptureEnabled() || wantsImages || wantsOnlyImages) {
+                        Intent cameraIntent = createCameraIntent();
+                        if (cameraIntent != null) extraIntents.add(cameraIntent);
+                    }
+                    if (wantsVideo && !wantsOnlyImages) {
+                        Intent videoIntent = new Intent(MediaStore.ACTION_VIDEO_CAPTURE);
+                        if (videoIntent.resolveActivity(getPackageManager()) != null) {
+                            extraIntents.add(videoIntent);
+                        }
+                    }
+
+                    Intent chooserIntent = new Intent(Intent.ACTION_CHOOSER);
+                    chooserIntent.putExtra(Intent.EXTRA_INTENT, fileIntent);
+                    if (!extraIntents.isEmpty()) {
+                        chooserIntent.putExtra(Intent.EXTRA_INITIAL_INTENTS,
+                                extraIntents.toArray(new Intent[0]));
+                    }
+                    CharSequence title = params.getTitle();
+                    chooserIntent.putExtra(Intent.EXTRA_TITLE,
+                            title != null && title.length() > 0 ? title
+                                    : (wantsOnlyImages ? "Select or take a photo" : "Select a file"));
+                    startActivityForResult(chooserIntent, FILE_CHOOSER_REQUEST);
+                } catch (Exception e) {
+                    filePathCallback = null;
+                    cameraImageUri = null;
+                    return false;
+                }
+                return true;
+            }
         });
         contentView.addJavascriptInterface(new DesktopBridge(), "AndroidDesktop");
         contentView.addJavascriptInterface(new AutomationBridge(), "G4FAutomation");
@@ -915,11 +982,59 @@ public final class ContainerActivity extends Activity {
             WebSettings s = aw.getSettings();
             s.setJavaScriptEnabled(true);
             s.setDomStorageEnabled(true);
+            s.setAllowFileAccess(true);
+            s.setAllowContentAccess(true);
             if (contentView != null) {
                 s.setUserAgentString(contentView.getSettings().getUserAgentString());
             }
             aw.setWebViewClient(new WebViewClient());
-            aw.setWebChromeClient(new WebChromeClient());
+            aw.setWebChromeClient(new WebChromeClient() {
+                @Override
+                public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
+                                                 FileChooserParams params) {
+                    if (filePathCallback != null) {
+                        filePathCallback.onReceiveValue(null);
+                    }
+                    filePathCallback = callback;
+                    cameraImageUri = null;
+                    try {
+                        Intent fileIntent = params.createIntent();
+                        String[] acceptTypes = params.getAcceptTypes();
+                        boolean allowMultiple = params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE;
+                        boolean wantsImages = acceptsImages(acceptTypes);
+                        boolean wantsVideo = acceptsVideo(acceptTypes);
+                        boolean wantsAudio = acceptsAudio(acceptTypes);
+                        boolean wantsOnlyImages = wantsImages && !wantsVideo && !wantsAudio && !acceptsAll(acceptTypes);
+                        if (allowMultiple && Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR2) {
+                            fileIntent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                        }
+                        ArrayList<Intent> extraIntents = new ArrayList<>();
+                        if (params.isCaptureEnabled() || wantsImages || wantsOnlyImages) {
+                            Intent cameraIntent = createCameraIntent();
+                            if (cameraIntent != null) extraIntents.add(cameraIntent);
+                        }
+                        if (wantsVideo && !wantsOnlyImages) {
+                            Intent videoIntent = new Intent(MediaStore.ACTION_VIDEO_CAPTURE);
+                            if (videoIntent.resolveActivity(getPackageManager()) != null) extraIntents.add(videoIntent);
+                        }
+                        Intent chooserIntent = new Intent(Intent.ACTION_CHOOSER);
+                        chooserIntent.putExtra(Intent.EXTRA_INTENT, fileIntent);
+                        if (!extraIntents.isEmpty()) {
+                            chooserIntent.putExtra(Intent.EXTRA_INITIAL_INTENTS, extraIntents.toArray(new Intent[0]));
+                        }
+                        CharSequence title = params.getTitle();
+                        chooserIntent.putExtra(Intent.EXTRA_TITLE,
+                                title != null && title.length() > 0 ? title
+                                        : (wantsOnlyImages ? "Select or take a photo" : "Select a file"));
+                        startActivityForResult(chooserIntent, FILE_CHOOSER_REQUEST);
+                    } catch (Exception e) {
+                        filePathCallback = null;
+                        cameraImageUri = null;
+                        return false;
+                    }
+                    return true;
+                }
+            });
 
             FrameLayout container = new FrameLayout(this);
             container.addView(aw, new FrameLayout.LayoutParams(
@@ -1107,6 +1222,94 @@ public final class ContainerActivity extends Activity {
             startService(intent);
         }
         bindService(intent, connection, Context.BIND_AUTO_CREATE);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == FILE_CHOOSER_REQUEST) {
+            Uri[] results = null;
+            if (resultCode == RESULT_OK) {
+                results = parseFileChooserResult(data);
+                if ((results == null || results.length == 0) && cameraImageUri != null) {
+                    results = new Uri[]{ cameraImageUri };
+                }
+            }
+            if (filePathCallback != null) {
+                filePathCallback.onReceiveValue(results);
+                filePathCallback = null;
+            }
+            cameraImageUri = null;
+        } else {
+            super.onActivityResult(requestCode, resultCode, data);
+        }
+    }
+
+    private Uri[] parseFileChooserResult(Intent data) {
+        if (data == null) return null;
+        ClipData clip = data.getClipData();
+        if (clip != null && clip.getItemCount() > 0) {
+            ArrayList<Uri> uris = new ArrayList<>();
+            for (int i = 0; i < clip.getItemCount(); i++) {
+                Uri uri = clip.getItemAt(i).getUri();
+                if (uri != null) uris.add(uri);
+            }
+            if (!uris.isEmpty()) return uris.toArray(new Uri[0]);
+        }
+        Uri uri = data.getData();
+        if (uri != null) return new Uri[]{ uri };
+        return null;
+    }
+
+    private Intent createCameraIntent() {
+        Intent cameraIntent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+        if (cameraIntent.resolveActivity(getPackageManager()) == null) return null;
+        try {
+            File imageFile = createCameraImageFile();
+            cameraImageUri = FileProvider.getUriForFile(
+                    this,
+                    getPackageName() + ".fileprovider",
+                    imageFile);
+            cameraIntent.putExtra(MediaStore.EXTRA_OUTPUT, cameraImageUri);
+            cameraIntent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            cameraIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            return cameraIntent;
+        } catch (Exception e) {
+            cameraImageUri = null;
+            return null;
+        }
+    }
+
+    private File createCameraImageFile() throws IOException {
+        File dir = new File(getCacheDir(), "camera");
+        if (!dir.exists() && !dir.mkdirs()) {
+            throw new IOException("Could not create camera capture directory");
+        }
+        String ts = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+        return File.createTempFile("g4f_capture_" + ts + "_", ".jpg", dir);
+    }
+
+    private static boolean acceptsImages(String[] acceptTypes) { return acceptsType(acceptTypes, "image/"); }
+    private static boolean acceptsVideo(String[] acceptTypes) { return acceptsType(acceptTypes, "video/"); }
+    private static boolean acceptsAudio(String[] acceptTypes) { return acceptsType(acceptTypes, "audio/"); }
+
+    private static boolean acceptsAll(String[] acceptTypes) {
+        if (acceptTypes == null || acceptTypes.length == 0) return true;
+        for (String type : acceptTypes) {
+            if (type == null) continue;
+            String t = type.trim();
+            if (t.isEmpty() || "*/*".equals(t)) return true;
+        }
+        return false;
+    }
+
+    private static boolean acceptsType(String[] acceptTypes, String prefix) {
+        if (acceptTypes == null) return false;
+        for (String type : acceptTypes) {
+            if (type == null) continue;
+            String t = type.trim().toLowerCase(Locale.US);
+            if (t.startsWith(prefix)) return true;
+        }
+        return false;
     }
 
     @Override
