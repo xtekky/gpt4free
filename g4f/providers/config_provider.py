@@ -33,7 +33,6 @@ that can reference the following variables:
 
   * ``PollinationsAI``: ``{"balance": float}``
   * ``Yupp``:            ``{"credits": {"remaining": int, "total": int}}``
-  * ``PuterJS``:         raw JSON from the provider's metering API.
   * ``GeminiCLI``:       ``{"buckets": [...]}``
 
   Access nested fields with dot-notation: ``quota.balance``,

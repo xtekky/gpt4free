@@ -76,7 +76,6 @@ Access any field with **dot-notation**:
 |----------|---------------------|-------------------|
 | `PollinationsAI` | `{"balance": float}` | `quota.balance > 0` |
 | `Yupp` | `{"credits": {"remaining": int, "total": int}}` | `quota.credits.remaining > 100` |
-| `PuterJS` | raw metering JSON from the API | `quota.total_requests < 1000` |
 | `GeminiCLI` | `{"buckets": [...]}` | `error_count < 3` |
 | `GithubCopilot` | usage details dict | `error_count < 5` |
 
