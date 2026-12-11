@@ -1,7 +1,8 @@
 import unittest
 import json
 
-from g4f.client import Client, AsyncClient, ChatCompletion
+from g4f.client import Client, AsyncClient
+from g4f.client.stubs import ChatCompletion
 from g4f.Provider import Copilot, DDG
 
 DEFAULT_MESSAGES = [

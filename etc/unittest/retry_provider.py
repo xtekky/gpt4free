@@ -4,7 +4,8 @@ import importlib
 import unittest
 
 import g4f.Provider as Provider
-from g4f.client import AsyncClient, ChatCompletion, ChatCompletionChunk
+from g4f.client import AsyncClient
+from g4f.client.stubs import ChatCompletion, ChatCompletionChunk
 from g4f.providers.retry_provider import IterListProvider, _resolve_model
 from g4f.Provider import ProviderLoader
 from .mocks import (

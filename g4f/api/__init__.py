@@ -84,7 +84,8 @@ from g4f.requests.tracking import add_request_sink
 
 import g4f
 import g4f.debug
-from g4f.client import AsyncClient, ChatCompletion, ImagesResponse
+from g4f.client import AsyncClient
+from g4f.client.stubs import ChatCompletion, ImagesResponse
 from g4f.providers.response import BaseConversation, JsonConversation
 from g4f.client.helper import filter_none
 from g4f.config import DEFAULT_PORT, DEFAULT_TIMEOUT

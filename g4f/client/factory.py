@@ -220,3 +220,117 @@ class AbstractClientFactory:
             and not api_key.startswith("g4f_")
             and not api_key.startswith("gfs_")
         )
+
+
+class ClientFactory(AbstractClientFactory):
+    """
+    Factory class for creating Client and AsyncClient instances with various provider configurations.
+
+    Supports:
+    - Named providers (e.g., "PollinationsAI", "DeepInfra")
+    - Custom providers with custom API base URLs
+    - Live providers (dynamically loaded providers)
+
+    Example usage:
+        # Create client with a named provider
+        client = ClientFactory.create_client("PollinationsAI")
+
+        # Create client with custom provider
+        client = ClientFactory.create_client(
+            base_url="https://api.example.com/v1",
+            api_key="your-api-key"
+        )
+
+        # Create async client
+        async_client = ClientFactory.create_async_client("PollinationsAI")
+    """
+
+    @classmethod
+    def create_client(
+        cls,
+        provider: Union[str, Type[BaseProvider], None] = None,
+        media_provider: Union[str, Type[BaseProvider], None] = None,
+        base_url: str = None,
+        api_key: str = None,
+        proxies: Union[dict, str] = None,
+        **kwargs,
+    ) -> "Client":
+        """
+        Create a synchronous Client instance.
+
+        Args:
+            provider: Provider name(s), class(es), or None for default
+            media_provider: Provider for media/image generation
+            base_url: API base URL for custom provider
+            api_key: API key for authentication
+            proxies: Proxy configuration
+            **kwargs: Additional arguments passed to Client
+
+        Returns:
+            Configured Client instance
+
+        Example:
+            # Named provider
+            client = ClientFactory.create_client("PollinationsAI")
+
+            # Custom provider
+            client = ClientFactory.create_client(
+                base_url="https://api.openai.com/v1",
+                api_key="sk-..."
+            )
+        """
+        from . import Client
+
+        return Client(
+            provider=cls.create_provider(None, provider, base_url, api_key, **kwargs),
+            media_provider=media_provider,
+            api_key=api_key,
+            base_url=base_url,
+            proxies=proxies,
+            **kwargs,
+        )
+
+    @classmethod
+    def create_async_client(
+        cls,
+        provider: Union[str, Type[BaseProvider], None] = None,
+        media_provider: Union[str, Type[BaseProvider], None] = None,
+        base_url: str = None,
+        api_key: str = None,
+        proxies: Union[dict, str] = None,
+        **kwargs,
+    ) -> "AsyncClient":
+        """
+        Create an asynchronous AsyncClient instance.
+
+        Args:
+            provider: Provider name(s), class(es), or None for default
+            media_provider: Provider for media/image generation
+            base_url: API base URL for custom provider
+            api_key: API key for authentication
+            proxies: Proxy configuration
+            **kwargs: Additional arguments passed to AsyncClient
+
+        Returns:
+            Configured AsyncClient instance
+
+        Example:
+            # Named provider
+            client = ClientFactory.create_async_client("PollinationsAI")
+
+            # Custom provider
+            client = ClientFactory.create_async_client(
+                base_url="https://api.openai.com/v1",
+                api_key="sk-..."
+            )
+        """
+        from . import AsyncClient
+
+        return AsyncClient(
+            provider=cls.create_provider(None, provider, base_url, api_key, **kwargs),
+            media_provider=media_provider,
+            api_key=api_key,
+            base_url=base_url,
+            proxies=proxies,
+            **kwargs,
+        )

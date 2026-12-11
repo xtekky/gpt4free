@@ -297,7 +297,7 @@ async def run_args(input_val, args):
         set_cookies_dir(str(args.cookies_dir))
         read_cookie_files()
 
-        from g4f.client import ClientFactory
+        from g4f.client.factory import ClientFactory
 
         client = ClientFactory.create_async_client(provider=conv.provider)
 

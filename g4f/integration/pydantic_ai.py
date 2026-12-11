@@ -19,7 +19,8 @@ import pydantic_ai.models.openai
 
 pydantic_ai.models.openai.NOT_GIVEN = None
 
-from ..client import AsyncClient, ChatCompletion
+from ..client import AsyncClient
+from ..client.stubs import ChatCompletion
 
 
 @dataclass(init=False)

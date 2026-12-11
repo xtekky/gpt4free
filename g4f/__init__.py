@@ -9,7 +9,8 @@ from . import debug, version
 __version__ = version.utils.current_version
 
 from .models import Model
-from .client import Client, AsyncClient, ClientFactory, create_custom_provider
+from .client import Client, AsyncClient
+from .client.factory import ClientFactory, create_custom_provider
 from .typing import Messages, CreateResult, AsyncResult, ImageType
 from .cookies import get_cookies, get_cookies_async, set_cookies
 from .providers.types import ProviderType
