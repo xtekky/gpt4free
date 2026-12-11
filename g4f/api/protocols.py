@@ -305,7 +305,7 @@ def _budget_to_effort(budget: Optional[int]) -> str:
     for limit, effort in _EFFORT_BY_BUDGET:
         if budget <= limit:
             return effort
-    return "x-high"
+    return "xhigh"
 
 
 def _anthropic_image_part(block: dict) -> Optional[dict]:
@@ -753,8 +753,8 @@ def responses_request_to_chat(body: dict, history: Optional[list] = None) -> dic
     }
     reasoning = body.get("reasoning") or {}
     effort = reasoning.get("effort") if isinstance(reasoning, dict) else None
-    effort = {"minimal": "low", "xhigh": "x-high"}.get(effort, effort)
-    if effort in ("none", "low", "medium", "high", "x-high"):
+    effort = {"minimal": "low", "xhigh": "xhigh"}.get(effort, effort)
+    if effort in ("none", "low", "medium", "high", "xhigh"):
         kwargs["reasoning_effort"] = effort
     text = body.get("text") or {}
     fmt = text.get("format") if isinstance(text, dict) else None

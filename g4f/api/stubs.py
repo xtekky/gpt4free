@@ -44,7 +44,7 @@ class RequestConfig(BaseModel):
         ],
     )
     reasoning_effort: Optional[
-        Literal["none", "low", "medium", "high", "x-high"]
+        Literal["none", "low", "medium", "high", "xhigh"]
     ] = None
     logit_bias: Optional[dict] = None
     audio: Optional[dict] = None
@@ -110,7 +110,7 @@ class MessagesConfig(BaseModel):
     web_search: Optional[Union[str, bool]] = None
     response_format: Optional[dict] = None
     reasoning_effort: Optional[
-        Literal["none", "low", "medium", "high", "x-high"]
+        Literal["none", "low", "medium", "high", "xhigh"]
     ] = None
     raw: bool = False
     extra_body: Optional[dict] = None

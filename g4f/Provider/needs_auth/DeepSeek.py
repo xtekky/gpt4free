@@ -837,7 +837,7 @@ class DeepSeek(AsyncAuthedProvider, ProviderModelMixin):
             web_search: bool = False,
             media: list = None,
             reasoning_effort: Optional[
-                Literal["none", "low", "medium", "high", "x-high"]
+                Literal["none", "low", "medium", "high", "xhigh"]
             ] = None,
             delete_session: bool = False,
             auto_continue: bool = True,
