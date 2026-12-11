@@ -2,7 +2,7 @@
 import openai
 
 openai.api_key = ""
-openai.api_base = "http://localhost:1337"
+openai.base_url = "http://localhost:1337"
 
 
 def main():
@@ -19,7 +19,7 @@ def main():
         # stream
         for token in chat_completion:
             content = token["choices"][0]["delta"].get("content")
-            if content != None:
+            if content is not None:
                 print(content, end="", flush=True)
 
 

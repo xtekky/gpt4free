@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=OpenScreen
+Comment=OpenScreen screen recorder and demo editor — installs on first click, then opens on the desktop
+Exec=xfce4-terminal --disable-server --maximize --hide-borders --hide-menubar --title=OpenScreen --icon=g4f-sandbox-openscreen --command="/usr/local/bin/sandbox-cli openscreen"
+Icon=g4f-sandbox-openscreen
+Terminal=false
+Categories=X-G4F-Sandbox;X-G4F-Media;
+Keywords=openscreen;screen;recorder;video;demos;desktop;;
+StartupNotify=false

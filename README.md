@@ -1,677 +1,581 @@
-![g4f](g4f.png)
+# GPT4Free (g4f)
 
-<a href='https://ko-fi.com/xtekky' target='_blank'><img height='35' style='border:0px;height:46px;' src='https://az743702.vo.msecnd.net/cdn/kofi3.png?v=0' border='0' alt='Buy Me a Coffee at ko-fi.com' />
-<div id="top"></div>
+[![PyPI](https://img.shields.io/pypi/v/g4f)](https://pypi.org/project/g4f) [![Docker Hub](https://img.shields.io/badge/docker-hlohaus789%2Fg4f-blue)](https://hub.docker.com/r/hlohaus789/g4f) [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-red.svg)](https://www.gnu.org/licenses/gpl-3.0.txt) [![PyPI Downloads](https://static.pepy.tech/personalized-badge/g4f?period=total&units=INTERNATIONAL_SYSTEM&left_color=GREY&right_color=GREEN&left_text=downloads)](https://pepy.tech/projects/g4f) ![GitHub Repo stars](https://img.shields.io/github/stars/xtekky/gpt4free)
 
-> By using this repository or any code related to it, you agree to the [legal notice](LEGAL_NOTICE.md). The author is not responsible for any copies, forks, re-uploads made by other users, or anything else related to GPT4Free. This is the author's only account and repository. To prevent impersonation or irresponsible actions, please comply with the GNU GPL license this Repository uses.
+<p align="center">
+  <!--img src="https://g4f.dev/docs/images/477107515-7f60c240-00fa-4c37-bf7f-ae5cc20906a1.png" alt="GPT4Free logo" height="200" /-->
 
-> [!Note]
-> Latest pypi version: [`0.1.9.2`](https://pypi.org/project/g4f/0.1.9.2)
-```sh
-pip install -U g4f
+
+  [<img alt="Community Day 2026" src="https://g4f.dev/community-day-2026/awards/Start.jpeg" />](https://g4f.dev/community-day-2026/awards/)
+
+</p>
+
+<p align="center">
+  <span style="background: linear-gradient(45deg, #12c2e9, #c471ed, #f64f59); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">
+    <strong>Created by <a href="https://github.com/xtekky">@xtekky</a>,<br> maintained by <a href="https://github.com/hlohaus">@hlohaus</a></strong>
+  </span>
+</p>
+<p align="center">
+<span>Support the project on</span>
+      <a href="https://github.com/sponsors/hlohaus" target="_blank" rel="noopener noreferrer">
+        GitHub Sponsors
+      </a>
+      ❤️
+</p>
+<p align="center">
+Live demo & docs: https://g4f.dev | Documentation: https://g4f.dev/docs
+</p>
+
+---
+
+> **🦀 Rust edition:** the server, CLI, web-GUI backend and a new Android/desktop app (Tauri) are rewritten in Rust in [`rust/`](rust/README.md). The providers stay in Python and are unchanged.
+>
+> ```bash
+> pip install -r requirements-min.txt && cd rust && cargo run --release -p g4f-cli -- api
+> ```
+
+---
+
+GPT4Free (g4f) is a community-driven project that aggregates multiple accessible providers and interfaces to make working with modern LLMs and media-generation models easier and more flexible. GPT4Free aims to offer multi-provider support, local GUI, OpenAI-compatible REST APIs, and convenient Python and JavaScript clients — all under a community-first license.
+
+This README is a consolidated, improved, and complete guide to installing, running, and contributing to GPT4Free.
+
+Table of contents
+- [What’s included](#whats-included)
+- [Quick links](#quick-links)
+- [Requirements & compatibility](#requirements--compatibility)
+- [Installation](#installation)
+  - [Docker (recommended)](#docker-recommended)
+  - [Slim Docker image](#slim-docker-image)
+  - [Sandbox desktop (Docker)](#sandbox-desktop-docker)
+  - [Windows (.exe)](#windows-exe)
+  - [Python (pip / from source / partial installs)](#python-pip--from-source--partial-installs)
+- [Running the app](#running-the-app)
+  - [GUI (web client)](#gui-web-client)
+  - [FastAPI / Inference API](#fastapi--inference-api)
+  - [CLI](#cli)
+  - [Optional provider login (desktop in container)](#optional-provider-login-desktop-in-container)
+- [Using the Python client](#using-the-python-client)
+  - [Synchronous text example](#synchronous-text-example)
+  - [Image generation example](#image-generation-example)
+  - [Async client example](#async-client-example)
+- [Using GPT4Free.js (browser JS client)](#using-gpt4freejs-browser-js-client)
+- [Providers & models (overview)](#providers--models-overview)
+- [Local inference & media](#local-inference--media)
+- [Configuration & customization](#configuration--customization)
+- [Running on smartphone](#running-on-smartphone)
+- [Inference API (OpenAI‑compatible)](#interference-api-openai-compatible)
+- [Examples & common patterns](#examples--common-patterns)
+- [Contributing](#contributing)
+  - [How to create a new provider](#how-to-create-a-new-provider)
+  - [How AI can help you write code](#how-ai-can-help-you-write-code)
+- [Security, privacy & takedown policy](#security-privacy--takedown-policy)
+- [Credits, contributors & attribution](#credits-contributors--attribution)
+- [Powered-by highlights](#powered-by-highlights)
+- [Changelog & releases](#changelog--releases)
+- [Manifesto / Project principles](#manifesto--project-principles)
+- [License](#license)
+- [Contact & sponsorship](#contact--sponsorship)
+- [Appendix: Quick commands & examples](#appendix-quick-commands--examples)
+
+---
+
+## What’s included
+- Python client library and async client.
+- Optional local web GUI.
+- FastAPI-based OpenAI-compatible API (Inference API).
+- Official browser JS client (g4f.dev distribution).
+- Docker images (full and slim).
+- Multi-provider adapters (LLMs, media providers, local inference backends).
+- Tooling for image/audio/video generation and media persistence.
+
+---
+
+## Quick links
+- Website & docs: https://g4f.dev | https://g4f.dev/docs  
+- PyPI: https://pypi.org/project/g4f  
+- Docker image: https://hub.docker.com/r/hlohaus789/g4f  
+- Releases: https://github.com/xtekky/gpt4free/releases  
+- Issues: https://github.com/xtekky/gpt4free/issues  
+- Community: Telegram (https://telegram.me/g4f_channel) · Discord News (https://discord.gg/5E39JUWUFa) · Discord Support (https://discord.gg/qXA4Wf4Fsm)
+
+---
+
+## Related projects
+- [g4f-go](g4f-go/README.md) – Self-contained Go launcher for g4f (downloads CPython + g4f on demand; includes the `g4f-go sandbox` launcher for Docker, Podman and udocker)
+- [ws-bridge](projects/ws-bridge/) – WhatsApp bridge for g4f, g4f-go, OpenCode, Pi, shell, image generation, YouTube media, voice transcription and host URL opening with debounced jobs and live output
+- [remote_desktop](projects/remote-desktop/) – WebRTC-based remote desktop host/viewer
+- [sandbox-desktop](https://g4f.dev/docs/sandbox-desktop) – TigerVNC + Xfce + noVNC desktop in Docker with preinstalled coding agents ([menu/tool list](docker/sandbox-menu/README.md), [start script](bin/start-sandbox-desktop.sh), [Dockerfile](docker/Dockerfile-sandbox-desktop))
+
+---
+
+## Requirements & compatibility
+- Python 3.10+ recommended.
+- Google Chrome/Chromium for providers using browser automation.
+- Docker for containerized deployment.
+- Works on x86_64 and arm64 (slim image supports both).
+- Some provider adapters may require platform-specific tooling (Chrome/Chromium, etc.). Check provider docs for details.
+
+---
+
+## Installation
+
+### Docker (recommended)
+1. Install Docker: https://docs.docker.com/get-docker/
+2. Create persistent directories:
+   - Example (Linux/macOS):
+     ```bash
+     mkdir -p ${PWD}/har_and_cookies ${PWD}/generated_media
+     sudo chown -R 1200:1201 ${PWD}/har_and_cookies ${PWD}/generated_media
+     ```
+3. Pull image:
+   ```bash
+   docker pull hlohaus789/g4f
+   ```
+4. Run container:
+   ```bash
+   docker run -p 8080:8080 -p 7900:7900 \
+     --shm-size="2g" \
+     -v ${PWD}/har_and_cookies:/app/har_and_cookies \
+     -v ${PWD}/generated_media:/app/generated_media \
+     hlohaus789/g4f:latest
+   ```
+Notes:
+- Port 8080 serves GUI/API; 7900 can expose a VNC-like desktop for provider logins (optional).
+- Increase --shm-size for heavier browser automation tasks.
+
+### Slim Docker image (x64 & arm64)
+```bash
+mkdir -p ${PWD}/har_and_cookies ${PWD}/generated_media
+chown -R 1000:1000 ${PWD}/har_and_cookies ${PWD}/generated_media
+
+docker run \
+  -p 1337:8080 -p 8080:8080 \
+  -v ${PWD}/har_and_cookies:/app/har_and_cookies \
+  -v ${PWD}/generated_media:/app/generated_media \
+  hlohaus789/g4f:latest-slim
+```
+Notes:
+- The slim image can update the g4f package on startup and installs additional dependencies as needed.
+- In this example, the Inference API is mapped to 1337.
+
+### Sandbox desktop (Docker)
+A full Xfce desktop (TigerVNC + noVNC) with the g4f API and a one-click
+**one-click** menu for 100+ AI tools and providers — coding agents,
+browsers, gateways, local runtimes and assistants. See
+[docs/sandbox-desktop](https://g4f.dev/docs/sandbox-desktop) for the start script,
+clipboard, scaling, app volume, user id, password and domain-routing options,
+and [docker/sandbox-menu/README.md](docker/sandbox-menu/README.md) for the
+menu, the tool list and the settings.
+
+```bash
+docker run -d --name g4f-sandbox-desktop \
+  --cap-add NET_ADMIN \
+  -p 127.0.0.1:8080:8080 -p 127.0.0.1:5900:5900 \
+  --shm-size="2gb" \
+  -v ${PWD}:/app/gpt4free \
+  -v ${PWD}/sandbox-home/.config:/home/pn/.config \
+  -v ${PWD}/sandbox-home/.local:/home/pn/.local \
+  hlohaus789/g4f:latest-sandbox-desktop
+```
+- Desktop (browser): http://127.0.0.1:8080/desktop/ · API: http://127.0.0.1:8080/ · Direct VNC: `127.0.0.1:5900`
+- The ports bind to `127.0.0.1` by default (localhost only, not every host
+  interface). Set `SANDBOX_BIND_ADDR=0.0.0.0` to expose the desktop on the LAN;
+  `bin/start-sandbox-desktop.sh --bind <addr>` does the same.
+- The image starts an egress firewall (needs `--cap-add NET_ADMIN`): the
+  sandbox can reach the public internet, but connections to private,
+  link-local and reserved networks — the host LAN, other Docker networks and
+  cloud metadata — are rejected. Loopback inside the container stays usable,
+  so the g4f API, its `*.g4f.local` router and local gateways keep working.
+  Replies to connections that come in from the host are allowed, so the
+  published desktop/API ports stay reachable even though the host address is
+  in a blocked range; the filter only stops the sandbox from starting such
+  connections itself. Outbound file-sharing/sync protocols (SMB, NetBIOS,
+  NFS, AFP, FTP/TFTP, rsync, iSCSI, rpcbind) and common crypto-mining pool
+  ports are rejected too. Host-side services reached through
+  `host.docker.internal`, `172.17.0.1` or the host's LAN address are blocked
+  as well; run them inside the sandbox or set `SANDBOX_BLOCK_LOCAL_NETWORK=0`
+  to disable the filter for a trusted setup. If the filter cannot be installed
+  the sandbox still starts with a warning; set `SANDBOX_FIREWALL_STRICT=1` to
+  make that fatal.
+- `-v ${PWD}:/app/gpt4free` mounts your app into the sandbox at the path the
+  image's editable g4f install points at, so the API serves your code and the
+  agents can edit it. Mount at `/app/gpt4free`, not `/app`.
+- `-v ${PWD}/sandbox-home/.config:/home/pn/.config` and `…/.local:/home/pn/.local`
+  keep agent configs, credentials, caches and the sandbox settings across
+  container restarts — without them every new container starts with an empty
+  home and every tool asks for its login again. Do not mount over `/home/pn`
+  itself: the embedded Python and g4f runtime live in `/home/pn/.g4f`.
+- To give the agents a throwaway profile instead, point `HOME` at a mounted
+  directory: `-v ${PWD}/agent-home:/home/pn/work` plus **Sandbox Settings** →
+  `sandbox-cli settings --home /home/pn/work`.
+- `bin/start-sandbox-desktop.sh` wraps the same run (and
+  `docker/docker-compose.sandbox-desktop.yml`) with `--build`, `--pull`,
+  `--port`, `--bind`, `--app-dir`, `--user-id`, `--api-key`,
+  `--domain-suffix`, `--no-domain-router`, `shell`, `logs` and `stop`.
+  `--api-key KEY` protects the desktop/API with a password (any username
+  works in the browser login); see
+  [docs/sandbox-desktop](https://g4f.dev/docs/sandbox-desktop).
+- The sandbox user (`pn`) runs with uid/gid 1000 by default. On a host whose
+  user has another id, build the image with
+  `--build-arg G4F_USER_ID="$(id -u)"` (or run
+  `bin/start-sandbox-desktop.sh --user-id "$(id -u)"`; it rebuilds when the
+  existing image was built for a different id). Matching the id keeps the
+  bind-mounted `sandbox-home` and files written under `/app/gpt4free` owned by
+  your host user.
+
+#### Sandbox launcher (`g4f-go sandbox`)
+
+Download `g4f-go` from the release assets for Windows, Linux, macOS or Termux
+(amd64/arm64). The `sandbox` subcommand requires only Docker, Podman or, on
+Termux/Android, udocker; it does not embed the image and pulls it on demand:
+
+```bash
+g4f-go sandbox                    # small API-only sandbox (latest-slim)
+g4f-go sandbox --desktop          # full desktop image, pulled on first use
+g4f-go sandbox --desktop install chrome
+g4f-go sandbox-cli list           # shorthand for `g4f-go sandbox --desktop cli`
+g4f-go sandbox status
+g4f-go sandbox down
 ```
 
-## 🆕 What's New
-- <a href="./README-DE.md"><img src="https://img.shields.io/badge/öffnen in-🇩🇪 deutsch-bleu.svg" alt="Öffnen en DE"></a>
-- Join our Telegram Channel: [t.me/g4f_channel](https://telegram.me/g4f_channel)
-- Join our Discord Group: [discord.gg/XfybzPXPH5](https://discord.gg/XfybzPXPH5)
-- Explore the g4f Documentation (unfinished): [g4f.mintlify.app](https://g4f.mintlify.app) | Contribute to the docs via: [github.com/xtekky/gpt4free-docs](https://github.com/xtekky/gpt4free-docs)
+The default API-only mode uses the multi-arch `latest-slim` image; `--desktop`
+pulls `latest-sandbox-desktop` only when the desktop is requested. Tools are
+installed on demand from the sandbox menu or with
+`g4f-go sandbox --desktop install <tool>`. On Termux/Android the same command
+uses udocker (installed with pip on first use) to run those images without
+root; the native API-only backend is still available with `--backend termux`.
+See [g4f-go](g4f-go/README.md) and the
+[sandbox desktop documentation](https://g4f.dev/docs/sandbox-desktop).
 
-## 📚 Table of Contents
+### Python Installation (pip / from source / partial installs)
 
-- [🆕 What's New](#-whats-new)
-- [📚 Table of Contents](#-table-of-contents)
-- [🛠️ Getting Started](#️-getting-started)
-    - [Prerequisites:](#prerequisites)
-    - [Setting up the project:](#setting-up-the-project)
-      - [Install using pypi](#install-using-pypi)
-      - [or](#or)
-      - [Setting up with Docker:](#setting-up-with-docker)
-- [💡 Usage](#-usage)
-  - [The `g4f` Package](#the-g4f-package)
-    - [ChatCompletion](#chatcompletion)
-      - [Completion](#completion)
-      - [Providers](#providers)
-      - [Cookies Required](#cookies-required)
-      - [Async Support](#async-support)
-      - [Proxy and Timeout Support](#proxy-and-timeout-support)
-  - [Interference openai-proxy API (Use with openai python package)](#interference-openai-proxy-api-use-with-openai-python-package)
-    - [Run interference API from PyPi package](#run-interference-api-from-pypi-package)
-    - [Run interference API from repo](#run-interference-api-from-repo)
-- [🚀 Providers and Models](#-providers-and-models)
-  - [GPT-4](#gpt-4)
-  - [GPT-3.5](#gpt-35)
-  - [Other](#other)
-  - [Models](#models)
-- [🔗 Related GPT4Free Projects](#-related-gpt4free-projects)
-- [🤝 Contribute](#-contribute)
-    - [Create Provider with AI Tool](#create-provider-with-ai-tool)
-    - [Create Provider](#create-provider)
-- [🙌 Contributors](#-contributors)
-- [©️ Copyright](#️-copyright)
-- [⭐ Star History](#-star-history)
-- [📄 License](#-license)
+Prerequisites:
+- Python 3.10+ (https://www.python.org/downloads/)
+- Chrome/Chromium for some providers.
 
-## 🛠️ Getting Started
-
-#### Prerequisites:
-
-1. [Download and install Python](https://www.python.org/downloads/) (Version 3.10+ is recommended).
-
-#### Setting up the project:
-
-##### Install using pypi
-
-```
-pip install -U g4f
+Install from PyPI (recommended):
+```bash
+pip install -U g4f[all]
 ```
 
-##### or
+Partial installs
+- To install only specific functionality, use optional extras groups. See [docs/requirements](https://g4f.dev/docs/requirements) in the project docs.
 
-1. Clone the GitHub repository:
-
-```
+Install from source:
+```bash
 git clone https://github.com/xtekky/gpt4free.git
-```
-
-2. Navigate to the project directory:
-
-```
 cd gpt4free
-```
-
-3. (Recommended) Create a Python virtual environment:
-You can follow the [Python official documentation](https://docs.python.org/3/tutorial/venv.html) for virtual environments.
-
-
-```
-python3 -m venv venv
-```
-
-4. Activate the virtual environment:
-   - On Windows:
-   ```
-   .\venv\Scripts\activate
-   ```
-   - On macOS and Linux:
-   ```
-   source venv/bin/activate
-   ```
-5. Install the required Python packages from `requirements.txt`:
-
-```
 pip install -r requirements.txt
+pip install -e .
 ```
 
-6. Create a `test.py` file in the root folder and start using the repo, further Instructions are below
+Notes:
+- Some features require Chrome/Chromium or other tools; follow provider-specific docs.
 
-```py
-import g4f
+---
 
-...
+## Running the app
+
+### GUI (web client)
+- Run via Python:
+```python
+from g4f.gui import run_gui
+run_gui()
 ```
-
-##### Setting up with Docker:
-
-If you have Docker installed, you can easily set up and run the project without manually installing dependencies.
-
-1. First, ensure you have both Docker and Docker Compose installed.
-
-   - [Install Docker](https://docs.docker.com/get-docker/)
-   - [Install Docker Compose](https://docs.docker.com/compose/install/)
-
-2. Clone the GitHub repo:
-
+- Or via CLI:
 ```bash
-git clone https://github.com/xtekky/gpt4free.git
+python -m g4f.cli gui --port 8080 --debug
 ```
+- Open: http://localhost:8080/chat/
 
-3. Navigate to the project directory:
-
+### FastAPI / Inference API
+- Start FastAPI server:
 ```bash
-cd gpt4free
+python -m g4f --port 8080 --debug
 ```
+- If using slim docker mapping, Inference API may be available at `http://localhost:1337/v1`
+- Swagger UI: `http://localhost:1337/docs`
 
-4. Build the Docker image:
-
+### CLI
+- Start GUI server:
 ```bash
-docker-compose build
+python -m g4f.cli gui --port 8080 --debug
 ```
 
-5. Start the service using Docker Compose:
+### MCP Server
+GPT4Free now includes a Model Context Protocol (MCP) server that allows AI assistants like Claude to access web search, scraping, and image generation capabilities.
 
+**Starting the MCP server (stdio mode):**
 ```bash
-docker-compose up
+# Using g4f command
+g4f mcp
+
+# Or using Python module
+python -m g4f.mcp
 ```
 
-Your server will now be running at `http://localhost:1337`. You can interact with the API or run your tests as you would normally.
-
-To stop the Docker containers, simply run:
-
+**Starting the MCP server (HTTP mode):**
 ```bash
-docker-compose down
+# Start HTTP server on port 8765
+g4f mcp --http --port 8765
+
+# Custom host and port
+g4f mcp --http --host 127.0.0.1 --port 3000
 ```
 
-> [!Note]
-> When using Docker, any changes you make to your local files will be reflected in the Docker container thanks to the volume mapping in the `docker-compose.yml` file. If you add or remove dependencies, however, you'll need to rebuild the Docker image using `docker-compose build`.
+HTTP mode provides:
+- `POST http://localhost:8765/mcp` - JSON-RPC endpoint
+- `GET http://localhost:8765/health` - Health check
 
-## 💡 Usage
+**Configuring with Claude Desktop:**
 
-### The `g4f` Package
-
-#### ChatCompletion
-
-```python
-import g4f
-
-g4f.debug.logging = True  # Enable logging
-g4f.check_version = False  # Disable automatic version checking
-print(g4f.version)  # Check version
-print(g4f.Provider.Ails.params)  # Supported args
-
-# Automatic selection of provider
-
-# Streamed completion
-response = g4f.ChatCompletion.create(
-    model="gpt-3.5-turbo",
-    messages=[{"role": "user", "content": "Hello"}],
-    stream=True,
-)
-
-for message in response:
-    print(message, flush=True, end='')
-
-# Normal response
-response = g4f.ChatCompletion.create(
-    model=g4f.models.gpt_4,
-    messages=[{"role": "user", "content": "Hello"}],
-)  # Alternative model setting
-
-print(response)
+Add to your `claude_desktop_config.json`:
+```json
+{
+  "mcpServers": {
+    "gpt4free": {
+      "command": "python",
+      "args": ["-m", "g4f.mcp"]
+    }
+  }
+}
 ```
 
-##### Completion
+**Available MCP Tools:**
+- `web_search` - Search the web using DuckDuckGo
+- `web_scrape` - Extract text content from web pages  
+- `image_generation` - Generate images from text prompts
+- `polli_publish_app` - Publish a built app from the workspace to
+  `https://<name>.pollinations.app` with the Pollinations CLI
 
-```python
-import g4f
+For detailed MCP documentation, see [g4f/mcp/README.md](g4f/mcp/README.md)
 
-allowed_models = [
-    'code-davinci-002',
-    'text-ada-001',
-    'text-babbage-001',
-    'text-curie-001',
-    'text-davinci-002',
-    'text-davinci-003'
-]
+### Optional provider login (desktop within container)
+- Accessible at:
+  ```
+  http://localhost:7900/?autoconnect=1&resize=scale&password=secret
+  ```
+- Useful for logging into web-based providers to obtain cookies/HAR files.
 
-response = g4f.Completion.create(
-    model='text-davinci-003',
-    prompt='say this is a test'
-)
+---
 
-print(response)
+## Using the Python client
+
+Install:
+```bash
+pip install -U g4f[all]
 ```
 
-##### Providers
-
+Synchronous text example:
 ```python
-import g4f
+from g4f.client import Client
 
-from g4f.Provider import (
-    AItianhu,
-    Aichat,
-    Bard,
-    Bing,
-    ChatBase,
-    ChatgptAi,
-    OpenaiChat,
-    Vercel,
-    You,
-    Yqcloud,
+client = Client()
+response = client.chat.completions.create(
+    model="auto",
+    messages=[{"role": "user", "content": "Hello, how are you?"}],
+    web_search=False
 )
-
-# Set with provider
-response = g4f.ChatCompletion.create(
-    model="gpt-3.5-turbo",
-    provider=g4f.Provider.Aichat,
-    messages=[{"role": "user", "content": "Hello"}],
-    stream=True,
-)
-
-for message in response:
-    print(message)
+print(response.choices[0].message.content)
+```
+Expected:
+```
+Hello! How can I assist you today?
 ```
 
-##### Using Browser
-
-Some providers using a a browser to bypass the bot protection. They using the selenium webdriver to control the browser. The browser settings and the login data are saved in a custom directory. If the headless mode is enabled, the browser windows are loaded invisibly. For performance reasons, it is recommended to reuse the browser instances and close them yourself at the end:
-
+Image generation example:
 ```python
-import g4f
-from undetected_chromedriver import Chrome, ChromeOptions
-from g4f.Provider import (
-    Bard,
-    Poe,
-    AItianhuSpace,
-    MyShell,
-    Phind,
-    PerplexityAi,
-)
+from g4f.client import Client
 
-options = ChromeOptions()
-options.add_argument("--incognito");
-webdriver = Chrome(options=options, headless=True)
-for idx in range(10):
-    response = g4f.ChatCompletion.create(
-        model=g4f.models.default,
-        provider=g4f.Provider.Phind,
-        messages=[{"role": "user", "content": "Suggest me a name."}],
-        webdriver=webdriver
-    )
-    print(f"{idx}:", response)
-webdriver.quit()
+client = Client()
+response = client.images.generate(
+    model="flux",
+    prompt="a white siamese cat",
+    response_format="url"
+)
+print(f"Generated image URL: {response.data[0].url}")
 ```
 
-##### Cookies Required
-
-Cookies are essential for the proper functioning of some service providers. It is imperative to maintain an active session, typically achieved by logging into your account.
-
-When running the g4f package locally, the package automatically retrieves cookies from your web browser using the `get_cookies` function. However, if you're not running it locally, you'll need to provide the cookies manually by passing them as parameters using the `cookies` parameter.
-
+Async client example:
 ```python
-import g4f
-
-from g4f.Provider import (
-    Bing,
-    HuggingChat,
-    OpenAssistant,
-)
-
-# Usage
-response = g4f.ChatCompletion.create(
-    model=g4f.models.default,
-    messages=[{"role": "user", "content": "Hello"}],
-    provider=Bing,
-    #cookies=g4f.get_cookies(".google.com"),
-    cookies={"cookie_name": "value", "cookie_name2": "value2"},
-    auth=True
-)
-```
-
-##### Async Support
-
-To enhance speed and overall performance, execute providers asynchronously. The total execution time will be determined by the duration of the slowest provider's execution.
-
-```python
-import g4f
+from g4f.client import AsyncClient
 import asyncio
 
-_providers = [
-    g4f.Provider.Aichat,
-    g4f.Provider.ChatBase,
-    g4f.Provider.Bing,
-    g4f.Provider.GptGo,
-    g4f.Provider.You,
-    g4f.Provider.Yqcloud,
-]
-
-async def run_provider(provider: g4f.Provider.BaseProvider):
-    try:
-        response = await g4f.ChatCompletion.create_async(
-            model=g4f.models.default,
-            messages=[{"role": "user", "content": "Hello"}],
-            provider=provider,
-        )
-        print(f"{provider.__name__}:", response)
-    except Exception as e:
-        print(f"{provider.__name__}:", e)
-        
-async def run_all():
-    calls = [
-        run_provider(provider) for provider in _providers
-    ]
-    await asyncio.gather(*calls)
-
-asyncio.run(run_all())
-```
-
-##### Proxy and Timeout Support
-
-All providers support specifying a proxy and increasing timeout in the create functions.
-
-```python
-import g4f
-
-response = g4f.ChatCompletion.create(
-    model=g4f.models.default,
-    messages=[{"role": "user", "content": "Hello"}],
-    proxy="http://host:port",
-    # or socks5://user:pass@host:port
-    timeout=120,  # in secs
-)
-
-print(f"Result:", response)
-```
-
-### Interference openai-proxy API (Use with openai python package)
-
-#### Run interference API from PyPi package
-
-```python
-from g4f.api import run_api
-
-run_api()
-```
-
-#### Run interference API from repo
-
-If you want to use the embedding function, you need to get a Hugging Face token. You can get one at [Hugging Face Tokens](https://huggingface.co/settings/tokens). Make sure your role is set to write. If you have your token, just use it instead of the OpenAI api-key.
-
-Run server:
-
-```sh
-g4f api
-```
-
-or
-
-```sh
-python -m g4f.api.run
-```
-
-```python
-import openai
-
-# Set your Hugging Face token as the API key if you use embeddings
-# If you don't use embeddings, leave it empty
-openai.api_key = "YOUR_HUGGING_FACE_TOKEN"  # Replace with your actual token
-
-# Set the API base URL if needed, e.g., for a local development environment
-openai.api_base = "http://localhost:1337/v1"
-
-def main():
-    chat_completion = openai.ChatCompletion.create(
-        model="gpt-3.5-turbo",
-        messages=[{"role": "user", "content": "write a poem about a tree"}],
-        stream=True,
+async def main():
+    client = AsyncClient()
+    response = await client.chat.completions.create(
+        model="auto",
+        messages=[{"role": "user", "content": "Explain quantum computing briefly"}],
     )
+    print(response.choices[0].message.content)
 
-    if isinstance(chat_completion, dict):
-        # Not streaming
-        print(chat_completion.choices[0].message.content)
-    else:
-        # Streaming
-        for token in chat_completion:
-            content = token["choices"][0]["delta"].get("content")
-            if content is not None:
-                print(content, end="", flush=True)
-
-if __name__ == "__main__":
-    main()
+asyncio.run(main())
 ```
 
-## 🚀 Providers and Models
+Notes:
+- See the full API reference for streaming, tool-calling patterns, and advanced options: https://g4f.dev/docs/client
 
-### GPT-4
+---
 
-| Website | Provider | GPT-3.5 | GPT-4 | Stream | Status | Auth |
-| ------  | -------  | ------- | ----- | ------ | ------ | ---- |
-| [bing.com](https://bing.com/chat) | `g4f.Provider.Bing` | ❌ | ✔️ | ✔️ | ![Active](https://img.shields.io/badge/Active-brightgreen) | ❌ |
-| [chat.geekgpt.org](https://chat.geekgpt.org) | `g4f.Provider.GeekGpt` | ✔️ | ✔️ | ✔️ | ![Unknown](https://img.shields.io/badge/Unknown-grey) | ❌ |
-| [gptchatly.com](https://gptchatly.com) | `g4f.Provider.GptChatly` | ✔️ | ✔️ | ❌ | ![Unknown](https://img.shields.io/badge/Unknown-grey) | ❌ |
-| [liaobots.site](https://liaobots.site) | `g4f.Provider.Liaobots` | ✔️ | ✔️ | ✔️ | ![Unknown](https://img.shields.io/badge/Unknown-grey) | ❌ |
-| [www.phind.com](https://www.phind.com) | `g4f.Provider.Phind` | ❌ | ✔️ | ✔️ | ![Unknown](https://img.shields.io/badge/Unknown-grey) | ❌ |
-| [raycast.com](https://raycast.com) | `g4f.Provider.Raycast` | ✔️ | ✔️ | ✔️ | ![Unknown](https://img.shields.io/badge/Unknown-grey) | ✔️ |
+## Using GPT4Free.js (browser JS client)
+Use the official JS client in the browser—no backend required.
 
-### GPT-3.5
+Example:
+```html
+<script type="module">
+  import Client from 'https://g4f.dev/dist/js/client.js';
 
-| Website | Provider | GPT-3.5 | GPT-4 | Stream | Status | Auth |
-| ------  | -------  | ------- | ----- | ------ | ------ | ---- |
-| [www.aitianhu.com](https://www.aitianhu.com) | `g4f.Provider.AItianhu` | ✔️ | ❌ | ✔️ | ![Unknown](https://img.shields.io/badge/Unknown-grey) | ❌ |
-| [chat3.aiyunos.top](https://chat3.aiyunos.top/) | `g4f.Provider.AItianhuSpace` | ✔️ | ❌ | ✔️ | ![Unknown](https://img.shields.io/badge/Unknown-grey) | ❌ |
-| [e.aiask.me](https://e.aiask.me) | `g4f.Provider.AiAsk` | ✔️ | ❌ | ✔️ | ![Unknown](https://img.shields.io/badge/Unknown-grey) | ❌ |
-| [chat-gpt.org](https://chat-gpt.org/chat) | `g4f.Provider.Aichat` | ✔️ | ❌ | ❌ | ![Unknown](https://img.shields.io/badge/Unknown-grey) | ❌ |
-| [www.chatbase.co](https://www.chatbase.co) | `g4f.Provider.ChatBase` | ✔️ | ❌ | ✔️ | ![Active](https://img.shields.io/badge/Active-brightgreen) | ❌ |
-| [chatforai.store](https://chatforai.store) | `g4f.Provider.ChatForAi` | ✔️ | ❌ | ✔️ | ![Unknown](https://img.shields.io/badge/Unknown-grey) | ❌ |
-| [chatgpt.ai](https://chatgpt.ai) | `g4f.Provider.ChatgptAi` | ✔️ | ❌ | ✔️ | ![Active](https://img.shields.io/badge/Active-brightgreen) | ❌ |
-| [chatgptx.de](https://chatgptx.de) | `g4f.Provider.ChatgptX` | ✔️ | ❌ | ✔️ | ![Unknown](https://img.shields.io/badge/Unknown-grey) | ❌ |
-| [chat-shared2.zhile.io](https://chat-shared2.zhile.io) | `g4f.Provider.FakeGpt` | ✔️ | ❌ | ✔️ | ![Active](https://img.shields.io/badge/Active-brightgreen) | ❌ |
-| [freegpts1.aifree.site](https://freegpts1.aifree.site/) | `g4f.Provider.FreeGpt` | ✔️ | ❌ | ✔️ | ![Active](https://img.shields.io/badge/Active-brightgreen) | ❌ |
-| [gptalk.net](https://gptalk.net) | `g4f.Provider.GPTalk` | ✔️ | ❌ | ✔️ | ![Active](https://img.shields.io/badge/Active-brightgreen) | ❌ |
-| [ai18.gptforlove.com](https://ai18.gptforlove.com) | `g4f.Provider.GptForLove` | ✔️ | ❌ | ✔️ | ![Active](https://img.shields.io/badge/Active-brightgreen) | ❌ |
-| [gptgo.ai](https://gptgo.ai) | `g4f.Provider.GptGo` | ✔️ | ❌ | ✔️ | ![Active](https://img.shields.io/badge/Active-brightgreen) | ❌ |
-| [hashnode.com](https://hashnode.com) | `g4f.Provider.Hashnode` | ✔️ | ❌ | ✔️ | ![Active](https://img.shields.io/badge/Active-brightgreen) | ❌ |
-| [app.myshell.ai](https://app.myshell.ai/chat) | `g4f.Provider.MyShell` | ✔️ | ❌ | ✔️ | ![Unknown](https://img.shields.io/badge/Unknown-grey) | ❌ |
-| [noowai.com](https://noowai.com) | `g4f.Provider.NoowAi` | ✔️ | ❌ | ✔️ | ![Unknown](https://img.shields.io/badge/Unknown-grey) | ❌ |
-| [chat.openai.com](https://chat.openai.com) | `g4f.Provider.OpenaiChat` | ✔️ | ❌ | ✔️ | ![Unknown](https://img.shields.io/badge/Unknown-grey) | ✔️ |
-| [theb.ai](https://theb.ai) | `g4f.Provider.Theb` | ✔️ | ❌ | ✔️ | ![Unknown](https://img.shields.io/badge/Unknown-grey) | ✔️ |
-| [sdk.vercel.ai](https://sdk.vercel.ai) | `g4f.Provider.Vercel` | ✔️ | ❌ | ✔️ | ![Unknown](https://img.shields.io/badge/Unknown-grey) | ❌ |
-| [you.com](https://you.com) | `g4f.Provider.You` | ✔️ | ❌ | ✔️ | ![Active](https://img.shields.io/badge/Active-brightgreen) | ❌ |
-| [chat9.yqcloud.top](https://chat9.yqcloud.top/) | `g4f.Provider.Yqcloud` | ✔️ | ❌ | ✔️ | ![Unknown](https://img.shields.io/badge/Unknown-grey) | ❌ |
-| [chat.acytoo.com](https://chat.acytoo.com) | `g4f.Provider.Acytoo` | ✔️ | ❌ | ✔️ | ![Inactive](https://img.shields.io/badge/Inactive-red) | ❌ |
-| [aibn.cc](https://aibn.cc) | `g4f.Provider.Aibn` | ✔️ | ❌ | ✔️ | ![Inactive](https://img.shields.io/badge/Inactive-red) | ❌ |
-| [ai.ls](https://ai.ls) | `g4f.Provider.Ails` | ✔️ | ❌ | ✔️ | ![Inactive](https://img.shields.io/badge/Inactive-red) | ❌ |
-| [chatgpt4online.org](https://chatgpt4online.org) | `g4f.Provider.Chatgpt4Online` | ✔️ | ❌ | ✔️ | ![Inactive](https://img.shields.io/badge/Inactive-red) | ❌ |
-| [chat.chatgptdemo.net](https://chat.chatgptdemo.net) | `g4f.Provider.ChatgptDemo` | ✔️ | ❌ | ✔️ | ![Inactive](https://img.shields.io/badge/Inactive-red) | ❌ |
-| [chatgptduo.com](https://chatgptduo.com) | `g4f.Provider.ChatgptDuo` | ✔️ | ❌ | ❌ | ![Inactive](https://img.shields.io/badge/Inactive-red) | ❌ |
-| [chatgptfree.ai](https://chatgptfree.ai) | `g4f.Provider.ChatgptFree` | ✔️ | ❌ | ❌ | ![Inactive](https://img.shields.io/badge/Inactive-red) | ❌ |
-| [chatgptlogin.ai](https://chatgptlogin.ai) | `g4f.Provider.ChatgptLogin` | ✔️ | ❌ | ✔️ | ![Inactive](https://img.shields.io/badge/Inactive-red) | ❌ |
-| [cromicle.top](https://cromicle.top) | `g4f.Provider.Cromicle` | ✔️ | ❌ | ✔️ | ![Inactive](https://img.shields.io/badge/Inactive-red) | ❌ |
-| [gptgod.site](https://gptgod.site) | `g4f.Provider.GptGod` | ✔️ | ❌ | ✔️ | ![Inactive](https://img.shields.io/badge/Inactive-red) | ❌ |
-| [opchatgpts.net](https://opchatgpts.net) | `g4f.Provider.Opchatgpts` | ✔️ | ❌ | ✔️ | ![Inactive](https://img.shields.io/badge/Inactive-red) | ❌ |
-| [chat.ylokh.xyz](https://chat.ylokh.xyz) | `g4f.Provider.Ylokh` | ✔️ | ❌ | ✔️ | ![Inactive](https://img.shields.io/badge/Inactive-red) | ❌ |
+  const client = new Client();
+  const result = await client.chat.completions.create({
+      model: 'auto',  // Or "glm-5.3", "kimi-k3", etc.
+      messages: [{ role: 'user', content: 'Explain quantum computing' }]
+  });
+  console.log(result.choices[0].message.content);
+</script>
+```
 
-### Other
+Notes:
+- The JS client is distributed via the g4f.dev CDN for easy usage. Review CORS considerations and usage limits.
 
-| Website | Provider | GPT-3.5 | GPT-4 | Stream | Status | Auth |
-| ------  | -------  | ------- | ----- | ------ | ------ | ---- |
-| [bard.google.com](https://bard.google.com) | `g4f.Provider.Bard` | ❌ | ❌ | ❌ | ![Unknown](https://img.shields.io/badge/Unknown-grey) | ✔️ |
-| [deepinfra.com](https://deepinfra.com) | `g4f.Provider.DeepInfra` | ❌ | ❌ | ✔️ | ![Active](https://img.shields.io/badge/Active-brightgreen) | ❌ |
-| [huggingface.co](https://huggingface.co/chat) | `g4f.Provider.HuggingChat` | ❌ | ❌ | ✔️ | ![Active](https://img.shields.io/badge/Active-brightgreen) | ✔️ |
-| [www.llama2.ai](https://www.llama2.ai) | `g4f.Provider.Llama2` | ❌ | ❌ | ✔️ | ![Unknown](https://img.shields.io/badge/Unknown-grey) | ❌ |
-| [open-assistant.io](https://open-assistant.io/chat) | `g4f.Provider.OpenAssistant` | ❌ | ❌ | ✔️ | ![Inactive](https://img.shields.io/badge/Inactive-red) | ✔️ |
+---
 
-### Models
+## Providers & models (overview)
+- GPT4Free integrates many providers including (but not limited to) OpenAI-compatible endpoints, PerplexityLabs, Gemini, MetaAI, Pollinations (media), and local inference backends.
+- Model availability and behavior depend on provider capabilities. See the providers doc for current, supported provider/model lists: https://g4f.dev/docs/providers-and-models
 
-| Model                                   | Base Provider | Provider            | Website                                     |
-| --------------------------------------- | ------------- | ------------------- | ------------------------------------------- |
-| palm                                    | Google        | g4f.Provider.Bard   | [bard.google.com](https://bard.google.com/) |
-| h2ogpt-gm-oasst1-en-2048-falcon-7b-v3   | Hugging Face  | g4f.Provider.H2o    | [www.h2o.ai](https://www.h2o.ai/)           |
-| h2ogpt-gm-oasst1-en-2048-falcon-40b-v1  | Hugging Face  | g4f.Provider.H2o    | [www.h2o.ai](https://www.h2o.ai/)           |
-| h2ogpt-gm-oasst1-en-2048-open-llama-13b | Hugging Face  | g4f.Provider.H2o    | [www.h2o.ai](https://www.h2o.ai/)           |
-| claude-instant-v1                       | Anthropic     | g4f.Provider.Vercel | [sdk.vercel.ai](https://sdk.vercel.ai/)     |
-| claude-v1                               | Anthropic     | g4f.Provider.Vercel | [sdk.vercel.ai](https://sdk.vercel.ai/)     |
-| claude-v2                               | Anthropic     | g4f.Provider.Vercel | [sdk.vercel.ai](https://sdk.vercel.ai/)     |
-| command-light-nightly                   | Cohere        | g4f.Provider.Vercel | [sdk.vercel.ai](https://sdk.vercel.ai/)     |
-| command-nightly                         | Cohere        | g4f.Provider.Vercel | [sdk.vercel.ai](https://sdk.vercel.ai/)     |
-| gpt-neox-20b                            | Hugging Face  | g4f.Provider.Vercel | [sdk.vercel.ai](https://sdk.vercel.ai/)     |
-| oasst-sft-1-pythia-12b                  | Hugging Face  | g4f.Provider.Vercel | [sdk.vercel.ai](https://sdk.vercel.ai/)     |
-| oasst-sft-4-pythia-12b-epoch-3.5        | Hugging Face  | g4f.Provider.Vercel | [sdk.vercel.ai](https://sdk.vercel.ai/)     |
-| santacoder                              | Hugging Face  | g4f.Provider.Vercel | [sdk.vercel.ai](https://sdk.vercel.ai/)     |
-| bloom                                   | Hugging Face  | g4f.Provider.Vercel | [sdk.vercel.ai](https://sdk.vercel.ai/)     |
-| flan-t5-xxl                             | Hugging Face  | g4f.Provider.Vercel | [sdk.vercel.ai](https://sdk.vercel.ai/)     |
-| code-davinci-002                        | OpenAI        | g4f.Provider.Vercel | [sdk.vercel.ai](https://sdk.vercel.ai/)     |
-| gpt-3.5-turbo-16k                       | OpenAI        | g4f.Provider.Vercel | [sdk.vercel.ai](https://sdk.vercel.ai/)     |
-| gpt-3.5-turbo-16k-0613                  | OpenAI        | g4f.Provider.Vercel | [sdk.vercel.ai](https://sdk.vercel.ai/)     |
-| gpt-4-0613                              | OpenAI        | g4f.Provider.Vercel | [sdk.vercel.ai](https://sdk.vercel.ai/)     |
-| text-ada-001                            | OpenAI        | g4f.Provider.Vercel | [sdk.vercel.ai](https://sdk.vercel.ai/)     |
-| text-babbage-001                        | OpenAI        | g4f.Provider.Vercel | [sdk.vercel.ai](https://sdk.vercel.ai/)     |
-| text-curie-001                          | OpenAI        | g4f.Provider.Vercel | [sdk.vercel.ai](https://sdk.vercel.ai/)     |
-| text-davinci-002                        | OpenAI        | g4f.Provider.Vercel | [sdk.vercel.ai](https://sdk.vercel.ai/)     |
-| text-davinci-003                        | OpenAI        | g4f.Provider.Vercel | [sdk.vercel.ai](https://sdk.vercel.ai/)     |
-| llama13b-v2-chat                        | Replicate     | g4f.Provider.Vercel | [sdk.vercel.ai](https://sdk.vercel.ai/)     |
-| llama7b-v2-chat                         | Replicate     | g4f.Provider.Vercel | [sdk.vercel.ai](https://sdk.vercel.ai/)     |
+Provider requirements may include:
+- API keys or tokens (for authenticated providers)
+- Browser cookies / HAR files for providers scraped via browser automation
+- Chrome/Chromium or headless browser tooling
+- Local model binaries and runtime (for local inference)
 
-## 🔗 Related GPT4Free Projects
+---
 
-<table>
-  <thead align="center">
-    <tr border: none;>
-      <td><b>🎁 Projects</b></td>
-      <td><b>⭐ Stars</b></td>
-      <td><b>📚 Forks</b></td>
-      <td><b>🛎 Issues</b></td>
-      <td><b>📬 Pull requests</b></td>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td><a href="https://github.com/xtekky/gpt4free"><b>gpt4free</b></a></td>
-      <td><a href="https://github.com/xtekky/gpt4free/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/xtekky/gpt4free?style=flat-square&labelColor=343b41"/></a></td>
-      <td><a href="https://github.com/xtekky/gpt4free/network/members"><img alt="Forks" src="https://img.shields.io/github/forks/xtekky/gpt4free?style=flat-square&labelColor=343b41"/></a></td>
-      <td><a href="https://github.com/xtekky/gpt4free/issues"><img alt="Issues" src="https://img.shields.io/github/issues/xtekky/gpt4free?style=flat-square&labelColor=343b41"/></a></td>
-      <td><a href="https://github.com/xtekky/gpt4free/pulls"><img alt="Pull Requests" src="https://img.shields.io/github/issues-pr/xtekky/gpt4free?style=flat-square&labelColor=343b41"/></a></td>
-    </tr>
-      <td><a href="https://github.com/xiangsx/gpt4free-ts"><b>gpt4free-ts</b></a></td>
-      <td><a href="https://github.com/xiangsx/gpt4free-ts/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/xiangsx/gpt4free-ts?style=flat-square&labelColor=343b41"/></a></td>
-      <td><a href="https://github.com/xiangsx/gpt4free-ts/network/members"><img alt="Forks" src="https://img.shields.io/github/forks/xiangsx/gpt4free-ts?style=flat-square&labelColor=343b41"/></a></td>
-      <td><a href="https://github.com/xiangsx/gpt4free-ts/issues"><img alt="Issues" src="https://img.shields.io/github/issues/xiangsx/gpt4free-ts?style=flat-square&labelColor=343b41"/></a></td>
-      <td><a href="https://github.com/xiangsx/gpt4free-ts/pulls"><img alt="Pull Requests" src="https://img.shields.io/github/issues-pr/xiangsx/gpt4free-ts?style=flat-square&labelColor=343b41"/></a></td>
-    </tr>
-     <tr>
-      <td><a href="https://github.com/zukixa/cool-ai-stuff/"><b>Free AI API's & Potential Providers List</b></a></td>
-      <td><a href="https://github.com/zukixa/cool-ai-stuff/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/zukixa/cool-ai-stuff?style=flat-square&labelColor=343b41"/></a></td>
-      <td><a href="https://github.com/zukixa/cool-ai-stuff/network/members"><img alt="Forks" src="https://img.shields.io/github/forks/zukixa/cool-ai-stuff?style=flat-square&labelColor=343b41"/></a></td>
-      <td><a href="https://github.com/zukixa/cool-ai-stuff/issues"><img alt="Issues" src="https://img.shields.io/github/issues/zukixa/cool-ai-stuff?style=flat-square&labelColor=343b41"/></a></td>
-      <td><a href="https://github.com/zukixa/cool-ai-stuff/pulls"><img alt="Pull Requests" src="https://img.shields.io/github/issues-pr/zukixa/cool-ai-stuff?style=flat-square&labelColor=343b41"/></a></td>
-    </tr>
-    <tr>
-    <tr>
-      <td><a href="https://github.com/xtekky/chatgpt-clone"><b>ChatGPT-Clone</b></a></td>
-      <td><a href="https://github.com/xtekky/chatgpt-clone/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/xtekky/chatgpt-clone?style=flat-square&labelColor=343b41"/></a></td>
-      <td><a href="https://github.com/xtekky/chatgpt-clone/network/members"><img alt="Forks" src="https://img.shields.io/github/forks/xtekky/chatgpt-clone?style=flat-square&labelColor=343b41"/></a></td>
-      <td><a href="https://github.com/xtekky/chatgpt-clone/issues"><img alt="Issues" src="https://img.shields.io/github/issues/xtekky/chatgpt-clone?style=flat-square&labelColor=343b41"/></a></td>
-      <td><a href="https://github.com/xtekky/chatgpt-clone/pulls"><img alt="Pull Requests" src="https://img.shields.io/github/issues-pr/xtekky/chatgpt-clone?style=flat-square&labelColor=343b41"/></a></td>
-    </tr>
-    <tr>
-      <td><a href="https://github.com/mishalhossin/Discord-Chatbot-Gpt4Free"><b>ChatGpt Discord Bot</b></a></td>
-      <td><a href="https://github.com/mishalhossin/Discord-Chatbot-Gpt4Free/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/mishalhossin/Discord-Chatbot-Gpt4Free?style=flat-square&labelColor=343b41"/></a></td>
-      <td><a href="https://github.com/mishalhossin/Discord-Chatbot-Gpt4Free/network/members"><img alt="Forks" src="https://img.shields.io/github/forks/mishalhossin/Discord-Chatbot-Gpt4Free?style=flat-square&labelColor=343b41"/></a></td>
-      <td><a href="https://github.com/mishalhossin/Discord-Chatbot-Gpt4Free/issues"><img alt="Issues" src="https://img.shields.io/github/issues/mishalhossin/Discord-Chatbot-Gpt4Free?style=flat-square&labelColor=343b41"/></a></td>
-      <td><a href="https://github.com/mishalhossin/Coding-Chatbot-Gpt4Free/pulls"><img alt="Pull Requests" src="https://img.shields.io/github/issues-pr/mishalhossin/Discord-Chatbot-Gpt4Free?style=flat-square&labelColor=343b41"/></a></td>
-<tr>
-  <td><a href="https://github.com/SamirXR/Nyx-Bot"><b>Nyx-Bot (Discord)</b></a></td>
-  <td><a href="https://github.com/SamirXR/Nyx-Bot/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/SamirXR/Nyx-Bot?style=flat-square&labelColor=343b41"/></a></td>
-  <td><a href="https://github.com/SamirXR/Nyx-Bot/network/members"><img alt="Forks" src="https://img.shields.io/github/forks/SamirXR/Nyx-Bot?style=flat-square&labelColor=343b41"/></a></td>
-  <td><a href="https://github.com/SamirXR/Nyx-Bot/issues"><img alt="Issues" src="https://img.shields.io/github/issues/SamirXR/Nyx-Bot?style=flat-square&labelColor=343b41"/></a></td>
-  <td><a href="https://github.com/SamirXR/Nyx-Bot/pulls"><img alt="Pull Requests" src="https://img.shields.io/github/issues-pr/SamirXR/Nyx-Bot?style=flat-square&labelColor=343b41"/></a></td>
-</tr>
-    </tr>
-    <tr>
-      <td><a href="https://github.com/MIDORIBIN/langchain-gpt4free"><b>LangChain gpt4free</b></a></td>
-      <td><a href="https://github.com/MIDORIBIN/langchain-gpt4free/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/MIDORIBIN/langchain-gpt4free?style=flat-square&labelColor=343b41"/></a></td>
-      <td><a href="https://github.com/MIDORIBIN/langchain-gpt4free/network/members"><img alt="Forks" src="https://img.shields.io/github/forks/MIDORIBIN/langchain-gpt4free?style=flat-square&labelColor=343b41"/></a></td>
-      <td><a href="https://github.com/MIDORIBIN/langchain-gpt4free/issues"><img alt="Issues" src="https://img.shields.io/github/issues/MIDORIBIN/langchain-gpt4free?style=flat-square&labelColor=343b41"/></a></td>
-      <td><a href="https://github.com/MIDORIBIN/langchain-gpt4free/pulls"><img alt="Pull Requests" src="https://img.shields.io/github/issues-pr/MIDORIBIN/langchain-gpt4free?style=flat-square&labelColor=343b41"/></a></td>
-    </tr>
-    <tr>
-      <td><a href="https://github.com/HexyeDEV/Telegram-Chatbot-Gpt4Free"><b>ChatGpt Telegram Bot</b></a></td>
-      <td><a href="https://github.com/HexyeDEV/Telegram-Chatbot-Gpt4Free/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/HexyeDEV/Telegram-Chatbot-Gpt4Free?style=flat-square&labelColor=343b41"/></a></td>
-      <td><a href="https://github.com/HexyeDEV/Telegram-Chatbot-Gpt4Free/network/members"><img alt="Forks" src="https://img.shields.io/github/forks/HexyeDEV/Telegram-Chatbot-Gpt4Free?style=flat-square&labelColor=343b41"/></a></td>
-      <td><a href="https://github.com/HexyeDEV/Telegram-Chatbot-Gpt4Free/issues"><img alt="Issues" src="https://img.shields.io/github/issues/HexyeDEV/Telegram-Chatbot-Gpt4Free?style=flat-square&labelColor=343b41"/></a></td>
-      <td><a href="https://github.com/HexyeDEV/Telegram-Chatbot-Gpt4Free/pulls"><img alt="Pull Requests" src="https://img.shields.io/github/issues-pr/HexyeDEV/Telegram-Chatbot-Gpt4Free?style=flat-square&labelColor=343b41"/></a></td>
-    </tr>
-        <tr>
-      <td><a href="https://github.com/Lin-jun-xiang/chatgpt-line-bot"><b>ChatGpt Line Bot</b></a></td>
-      <td><a href="https://github.com/Lin-jun-xiang/chatgpt-line-bot/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/Lin-jun-xiang/chatgpt-line-bot?style=flat-square&labelColor=343b41"/></a></td>
-      <td><a href="https://github.com/Lin-jun-xiang/chatgpt-line-bot/network/members"><img alt="Forks" src="https://img.shields.io/github/forks/Lin-jun-xiang/chatgpt-line-bot?style=flat-square&labelColor=343b41"/></a></td>
-      <td><a href="https://github.com/Lin-jun-xiang/chatgpt-line-bot/issues"><img alt="Issues" src="https://img.shields.io/github/issues/Lin-jun-xiang/chatgpt-line-bot?style=flat-square&labelColor=343b41"/></a></td>
-      <td><a href="https://github.com/Lin-jun-xiang/chatgpt-line-bot/pulls"><img alt="Pull Requests" src="https://img.shields.io/github/issues-pr/Lin-jun-xiang/chatgpt-line-bot?style=flat-square&labelColor=343b41"/></a></td>
-    </tr>
-    <tr>
-      <td><a href="https://github.com/Lin-jun-xiang/action-translate-readme"><b>Action Translate Readme</b></a></td>
-      <td><a href="https://github.com/Lin-jun-xiang/action-translate-readme/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/Lin-jun-xiang/action-translate-readme?style=flat-square&labelColor=343b41"/></a></td>
-      <td><a href="https://github.com/Lin-jun-xiang/action-translate-readme/network/members"><img alt="Forks" src="https://img.shields.io/github/forks/Lin-jun-xiang/action-translate-readme?style=flat-square&labelColor=343b41"/></a></td>
-      <td><a href="https://github.com/Lin-jun-xiang/action-translate-readme/issues"><img alt="Issues" src="https://img.shields.io/github/issues/Lin-jun-xiang/action-translate-readme?style=flat-square&labelColor=343b41"/></a></td>
-      <td><a href="https://github.com/Lin-jun-xiang/action-translate-readme/pulls"><img alt="Pull Requests" src="https://img.shields.io/github/issues-pr/Lin-jun-xiang/action-translate-readme?style=flat-square&labelColor=343b41"/></a></td>
-    </tr>
-    <tr>
-      <td><a href="https://github.com/Lin-jun-xiang/docGPT-streamlit"><b>Langchain Document GPT</b></a></td>
-      <td><a href="https://github.com/Lin-jun-xiang/docGPT-streamlit/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/Lin-jun-xiang/docGPT-streamlit?style=flat-square&labelColor=343b41"/></a></td>
-      <td><a href="https://github.com/Lin-jun-xiang/docGPT-streamlit/network/members"><img alt="Forks" src="https://img.shields.io/github/forks/Lin-jun-xiang/docGPT-streamlit?style=flat-square&labelColor=343b41"/></a></td>
-      <td><a href="https://github.com/Lin-jun-xiang/docGPT-streamlit/issues"><img alt="Issues" src="https://img.shields.io/github/issues/Lin-jun-xiang/docGPT-streamlit?style=flat-square&labelColor=343b41"/></a></td>
-      <td><a href="https://github.com/Lin-jun-xiang/docGPT-streamlit/pulls"><img alt="Pull Requests" src="https://img.shields.io/github/issues-pr/Lin-jun-xiang/docGPT-streamlit?style=flat-square&labelColor=343b41"/></a></td>
-    </tr>
-  </tbody>
-</table>
+## Local inference & media
+- GPT4Free supports local inference backends. See [docs/local](https://g4f.dev/docs/local) for supported runtimes and hardware guidance.
+- Media generation (image, audio, video) is supported through providers (e.g., Pollinations). See [docs/media](https://g4f.dev/docs/media) for formats, options, and sample usage.
 
-## 🤝 Contribute
+---
 
-#### Create Provider with AI Tool
+## Configuration & customization
+- Configure via environment variables, CLI flags, or config files. See [docs/config](https://g4f.dev/docs/config).
+- To reduce install size, use partial requirement groups. See [docs/requirements](https://g4f.dev/docs/requirements).
+- Provider selection: learn how to set defaults and override per-request at [docs/selecting_a_provider](https://g4f.dev/docs/selecting_a_provider).
+- Persistence: HAR files, cookies, and generated media persist in mapped directories (e.g., har_and_cookies, generated_media).
 
-Call in your terminal the `create_provider.py` script:
+---
+
+## Running on smartphone
+- The web GUI is responsive and can be accessed from a phone by visiting your host IP:8080 or via a tunnel. See [docs/guides/phone](https://g4f.dev/docs/guides/phone).
+
+---
+
+## Inference API (OpenAI‑compatible)
+- The Inference API enables OpenAI-like workflows routed through GPT4Free provider selection.
+- Docs: [docs/interference-api](https://g4f.dev/docs/interference-api)
+- Default endpoint (example slim docker): `http://localhost:1337/v1`
+- Swagger UI: `http://localhost:1337/docs`
+
+## Coding-agent harnesses (Claude Code, Codex, Gemini & more)
+- Route any supported harness to models from any supported provider. 12 harnesses: Claude Code, Codex, Pi, OpenCode, Cline, Hermes, DeepSeek Harness, Grok Build, Muse Code, Aider, Antigravity CLI and VS Code Chat.
+- Native streaming, tool use and interleaved thinking are preserved for every API.
+- Claude Code: route the Fable, Opus, Sonnet and Haiku tiers to any model (`--opus`, `G4F_CLAUDE_OPUS_MODEL`, or `claude_code:` in `config.yaml`).
+- Four APIs, any model: Anthropic Messages (`/v1/messages`), OpenAI Chat Completions (`/v1/chat/completions`), OpenAI Responses (`/v1/responses`) and Gemini (`/v1beta/models/{model}:generateContent`).
 ```bash
-python etc/tool/create_provider.py
+g4f harness list
+g4f harness claude-code --opus GeminiCLI:gemini-2.5-pro --haiku Ollama:qwen3 --run
+g4f harness codex --model Pollinations:openai --print
 ```
-1. Enter your name for the new provider.
-2. Copy and paste the `cURL` command from your browser developer tools.
-3. Let the AI ​​create the provider for you.
-4. Customize the provider according to your needs.
+- Guide incl. "Use The API Directly": [docs/harnesses.md](docs/harnesses.md)
 
-#### Create Provider
+---
 
-1. Check out the current [list of potential providers](https://github.com/zukixa/cool-ai-stuff#ai-chat-websites), or find your own provider source!
-2. Create a new file in [g4f/Provider](./g4f/Provider) with the name of the Provider
-3. Implement a class that extends [BaseProvider](./g4f/Provider/base_provider.py).
+## Examples & common patterns
+- Streaming completions, stopping criteria, system messages, and tool-calling patterns are documented in:
+  - [docs/client](https://g4f.dev/docs/client)
+  - [docs/async_client](https://g4f.dev/docs/async_client)
+  - [docs/requests](https://g4f.dev/docs/requests)
+- Integrations (LangChain, PydanticAI): [docs/pydantic_ai](https://g4f.dev/docs/pydantic_ai)
+- Legacy examples: [docs/legacy](https://g4f.dev/docs/legacy)
 
-```py
-from __future__ import annotations
+---
 
-from ..typing import AsyncResult, Messages
-from .base_provider import AsyncGeneratorProvider
+## Contributing
+Contributions are welcome — new providers, features, docs, and fixes are appreciated.
 
-class HogeService(AsyncGeneratorProvider):
-    url                   = "https://chat-gpt.com"
-    working               = True
-    supports_gpt_35_turbo = True
+How to contribute:
+1. Fork the repository.
+2. Create a branch for your change.
+3. Run tests and linters.
+4. Open a Pull Request with a clear description and tests/examples if applicable.
 
-    @classmethod
-    async def create_async_generator(
-        cls,
-        model: str,
-        messages: Messages,
-        proxy: str = None,
-        **kwargs
-    ) -> AsyncResult:
-        yield ""
+Repository: https://github.com/xtekky/gpt4free
+
+### How to create a new provider
+- Read the guide: [docs/guides/create_provider](https://g4f.dev/docs/guides/create_provider)
+- Typical steps:
+  - Implement a provider adapter in `g4f/Provider/`
+  - Add configuration and dependency notes
+  - Include tests and usage examples
+  - Respect third‑party code licenses and attribute appropriately
+
+### How AI can help you write code
+- See: [docs/guides/help_me](https://g4f.dev/docs/guides/help_me) for prompt templates and workflows to accelerate development.
+
+---
+
+## Security, privacy & takedown policy
+- Do not store or share sensitive credentials. Use per-provider recommended security practices.
+- Conversations are stored locally on your device by default; server/cloud synchronization (Secret Storage) is strictly opt-in and client-side encrypted.
+- If your site appears in the project’s links and you want it removed, send proof of ownership to https://g4f.dev/community and it will be removed promptly.
+- For production, secure the server with HTTPS, authentication, and firewall rules. Limit access to provider credentials and cookie/HAR storage.
+
+---
+
+## Credits, contributors & attribution
+- Core creators: [@xtekky](https://github.com/xtekky) (original), maintained by [@hlohaus](https://github.com/hlohaus).
+- Full contributor graph: https://github.com/xtekky/gpt4free/graphs/contributors
+
+Many more contributors are acknowledged in the repository.
+
+---
+
+## Powered-by highlights
+- Pollinations AI — generative media: https://github.com/pollinations/pollinations
+- MoneyPrinter V2 — example project using GPT4Free: https://github.com/FujiwaraChoki/MoneyPrinterV2
+- For a full list of projects and sites using GPT4Free, see: [docs/powered-by](https://g4f.dev/docs/powered-by)
+
+---
+
+## Changelog & releases
+- Releases and full changelog: https://github.com/xtekky/gpt4free/releases
+- Subscribe to Discord/Telegram for announcements.
+
+---
+
+## Manifesto / Project principles
+GPT4Free is guided by community principles:
+1. Open access to AI tooling and models.
+2. Collaboration across providers and projects.
+3. Opposition to monopolistic, closed systems that restrict creativity.
+4. Community-centered development and broad access to AI technologies.
+5. Promote innovation, creativity, and accessibility.
+
+https://g4f.dev/manifesto
+
+---
+
+## License
+This program is licensed under the GNU General Public License v3.0 (GPLv3). See the full license: https://www.gnu.org/licenses/gpl-3.0.txt
+
+Summary:
+- You may redistribute and/or modify under the terms of GPLv3.
+- The program is provided WITHOUT ANY WARRANTY.
+
+Copyright notice
 ```
-
-4. Here, you can adjust the settings, for example, if the website does support streaming, set `supports_stream` to `True`...
-5. Write code to request the provider in `create_async_generator` and `yield` the response, _even if_ it's a one-time response, do not hesitate to look at other providers for inspiration
-6. Add the Provider Name in [`g4f/Provider/__init__.py`](./g4f/Provider/__init__.py)
-
-```py
-from .HogeService import HogeService
-
-__all__ = [
-  HogeService,
-]
-```
-
-7. You are done !, test the provider by calling it:
-
-```py
-import g4f
-
-response = g4f.ChatCompletion.create(model='gpt-3.5-turbo', provider=g4f.Provider.PROVIDERNAME,
-                                    messages=[{"role": "user", "content": "test"}], stream=g4f.Provider.PROVIDERNAME.supports_stream)
-
-for message in response:
-    print(message, flush=True, end='')
-```
-
-## 🙌 Contributors
-
-A list of the contributors is available [here](https://github.com/xtekky/gpt4free/graphs/contributors)   
-The [`Vercel.py`](https://github.com/xtekky/gpt4free/blob/main/g4f/Provider/Vercel.py) file contains code from [vercel-llm-api](https://github.com/ading2210/vercel-llm-api) by [@ading2210](https://github.com/ading2210), which is licensed under the [GNU GPL v3](https://www.gnu.org/licenses/gpl-3.0.txt)   
-Top 1 Contributor: [@hlohaus](https://github.com/hlohaus)
-
-## ©️ Copyright
-
-This program is licensed under the [GNU GPL v3](https://www.gnu.org/licenses/gpl-3.0.txt)
-
-```
-xtekky/gpt4free: Copyright (C) 2023 xtekky
+xtekky/gpt4free: Copyright (C) 2025 xtekky
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -682,29 +586,79 @@ This program is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with this program.  If not, see <https://www.gnu.org/licenses/>.
 ```
 
-## ⭐ Star History
+---
 
-<a href="https://github.com/xtekky/gpt4free/stargazers">
-        <img width="500" alt="Star History Chart" src="https://api.star-history.com/svg?repos=xtekky/gpt4free&type=Date">
-</a>
+## Contact & sponsorship
+- Maintainers: https://github.com/hlohaus
+- Community & contact: https://g4f.dev/community
+- Sponsorship: https://github.com/sponsors/hlohaus  
+- Issues & feature requests: https://github.com/xtekky/gpt4free/issues  
 
-## 📄 License
+---
 
-<table>
-  <tr>
-     <td>
-       <p align="center"> <img src="https://upload.wikimedia.org/wikipedia/commons/thumb/9/93/GPLv3_Logo.svg/1200px-GPLv3_Logo.svg.png" width="80%"></img>
-    </td>
-    <td> 
-      <img src="https://img.shields.io/badge/License-GNU_GPL_v3.0-red.svg"/> <br> 
-This project is licensed under <a href="./LICENSE">GNU_GPL_v3.0</a>.
-    </td>
-  </tr>
-</table>
+## Appendix: Quick commands & examples
 
-<p align="right">(<a href="#top">🔼 Back to top</a>)</p>
+Install g4f-go (launcher):
+```bash
+curl -fsSL https://raw.githubusercontent.com/xtekky/gpt4free/main/bin/install.sh | bash
+```
+
+Drop a file to AnonDrop and get a share link:
+```bash
+bin/anondrop screenshot.png
+bin/anondrop screenshot.png --direct    # direct file URL
+bin/anondrop direct https://anondrop.io/abc123
+# large files, remote URLs and account operations
+bin/anondrop drop disk.img --chunked
+bin/anondrop remote https://example.com/report.pdf
+bin/anondrop register && bin/anondrop list --direct
+```
+See [docs/anondrop.md](docs/anondrop.md) for keys, `--json` output and options.
+
+Install (pip):
+```bash
+pip install -U g4f[all]
+```
+
+Run GUI (Python):
+```bash
+python -m g4f.cli gui --port 8080 --debug
+# or
+python -c "from g4f.gui import run_gui; run_gui()"
+```
+
+Docker (full):
+```bash
+docker pull hlohaus789/g4f
+docker run -p 8080:8080 -p 7900:7900 \
+  --shm-size="2g" \
+  -v ${PWD}/har_and_cookies:/app/har_and_cookies \
+  -v ${PWD}/generated_media:/app/generated_media \
+  hlohaus789/g4f:latest
+```
+
+Docker (slim):
+```bash
+docker run -p 1337:8080 -p 8080:8080 \
+  -v ${PWD}/har_and_cookies:/app/har_and_cookies \
+  -v ${PWD}/generated_media:/app/generated_media \
+  hlohaus789/g4f:latest-slim
+```
+
+Python usage patterns:
+- `client.chat.completions.create(...)`
+- `client.images.generate(...)`
+- Async variants via `AsyncClient`
+
+Docs & deeper reading
+- Full docs: https://g4f.dev/docs  
+- Client API docs: https://g4f.dev/docs/client  
+- Async client docs: https://g4f.dev/docs/async_client  
+- Provider guides: https://g4f.dev/docs/providers  
+- Local inference: https://g4f.dev/docs/local
+
+---
+
+Thank you for using and contributing to GPT4Free — together we make powerful AI tooling accessible, flexible, and community-driven.

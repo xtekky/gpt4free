@@ -1,49 +1,33 @@
-# Default ignored files
-/shelf/
-/workspace.xml
-# Editor-based HTTP Client requests
-/httpRequests/
-# Datasource local storage ignored files
-/dataSources/
-/dataSources.local.xml
-
-# Ignore local python virtual environment
-venv/
-
-# Ignore streamlit_chat_app.py conversations pickle
-conversations.pkl
-*.pkl
-
-# Ignore accounts created by api's
-accounts.txt
-
-.idea/
-**/__pycache__/
-__pycache__/
-
-dist/
-*.log
-*.pyc
-*.egg-info/
-*.egg
-*.egg-info
+dist
+__pycache__
+generated_media
+site-packages
+node_modules
+.wrangler/
+g4f.egg-info
+models
+pyvenv.cfg
+lib64
+/.idea
+container/
+g4f.exe
+har_and_cookies
+playground
+.vscode
+.gradle
+windows
+assets
+.wwebjs_cache
 build
-
-test.py
-update.py
-cookie.json
-notes.txt
-close_issues.py
-xxx.py
-lab.py
-lab.js
-bing.py
-bing2.py
-.DS_Store
-lab/*
-lab
-tstt.py
-providerstest.py
-prv.py
-# Emacs crap
-*~
+!/projects/android/app/src/main/java/dev/g4f/android/container/
+# Gradle/CMake native build cache; it stores absolute local paths and breaks
+# CI builds when committed. AGP regenerates it from src/main/cpp/CMakeLists.txt.
+/projects/android/app/.cxx/
+# PRoot/loader binaries are extracted from pinned .deb files at build time.
+/projects/android/app/src/main/jniLibs/
+# Polli's Go embeds are generated from bin/ by g4f-go/sync-assets.sh.
+/g4f-go/polli/assets/
+g4f.dev
+# Android signing keys must never be committed
+*.jks
+*.keystore

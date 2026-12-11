@@ -1,0 +1,17 @@
+[package]
+name = "g4f-client"
+description = "Async OpenAI-compatible client for a gpt4free server (used by the CLI and the app)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+reqwest.workspace = true
+futures.workspace = true
+thiserror.workspace = true
+bytes.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true

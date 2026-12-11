@@ -1,0 +1,754 @@
+name: Build All Packages
+
+on:
+  push:
+    tags:
+      - '*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to build (leave empty for auto)'
+        required: false
+        type: string
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      is_release: ${{ steps.version.outputs.is_release }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Determine version
+        id: version
+        run: |
+          if [[ "${GIT_REF}" =~ ^refs/tags/ ]]; then
+            G4F_VERSION="${REF_NAME}"
+            IS_RELEASE="true"
+          elif [[ -n "${{ inputs.version }}" ]]; then
+            G4F_VERSION="${{ inputs.version }}"
+            IS_RELEASE="false"
+          else
+            G4F_VERSION="0.0.0-dev"
+            IS_RELEASE="false"
+          fi
+          echo "version=${G4F_VERSION}" >> $GITHUB_OUTPUT
+          echo "is_release=${IS_RELEASE}" >> $GITHUB_OUTPUT
+          echo "Building version: ${G4F_VERSION}"
+
+        env:
+          GIT_REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+  # PyPI Package
+  build-pypi:
+    runs-on: ubuntu-latest
+    needs: prepare
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Install build tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install build twine
+      - name: Build package
+        env:
+          G4F_VERSION: ${{ needs.prepare.outputs.version }}
+        run: python -m build
+      - name: Verify package
+        run: |
+          python -m twine check dist/*
+          ls -la dist/
+      - name: Upload PyPI package artifact (combined)
+        uses: actions/upload-artifact@v4
+        with:
+          name: pypi-package
+          path: dist/
+      - name: Upload PyPI build artifacts (individual)
+        run: |
+          for f in dist/*; do
+            echo "Uploading $f"
+          done
+        shell: bash
+      - name: Upload wheel artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pypi-wheel
+          path: dist/*.whl
+      - name: Upload sdist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pypi-sdist
+          path: dist/*.tar.gz
+
+  # Rust CLI (g4f-rs) - cross-compiled native binaries on one runner
+  build-g4f-rs:
+    name: Build g4f-rs (cross-compile)
+    runs-on: ubuntu-latest
+    needs: prepare
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu,aarch64-unknown-linux-gnu,x86_64-apple-darwin,aarch64-apple-darwin,x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: Install cross-compilation tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu mingw-w64 zip xz-utils curl
+          python3 -m pip install --upgrade pip
+          python3 -m pip install ziglang
+          cargo install cargo-zigbuild --locked
+      - name: Install macOS SDK (for darwin cross-linking)
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /opt/macos-sdk
+          curl -sSL "https://github.com/phracker/MacOSX-SDKs/releases/download/11.3/MacOSX11.3.sdk.tar.xz" -o /tmp/MacOSX11.3.sdk.tar.xz
+          sudo tar -xJf /tmp/MacOSX11.3.sdk.tar.xz -C /opt/macos-sdk
+          echo "SDKROOT=/opt/macos-sdk/MacOSX11.3.sdk" >> "$GITHUB_ENV"
+      - name: Build g4f-rs (all targets)
+        working-directory: rust
+        shell: bash
+        env:
+          SDKROOT: /opt/macos-sdk/MacOSX11.3.sdk
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+        run: |
+          set -euo pipefail
+          cargo zigbuild --release --target x86_64-unknown-linux-gnu -p g4f-cli
+          cargo zigbuild --release --target aarch64-unknown-linux-gnu -p g4f-cli
+          cargo zigbuild --release --target x86_64-apple-darwin -p g4f-cli
+          cargo zigbuild --release --target aarch64-apple-darwin -p g4f-cli
+          cargo zigbuild --release --target x86_64-pc-windows-gnu -p g4f-cli
+      - name: Package g4f-rs
+        shell: bash
+        env:
+          G4F_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist-g4f-rs
+          package() {
+            local target="$1" ext="$2" archive="$3"
+            local bin="rust/target/${target}/release/g4f${ext}"
+            local outbin="g4f-rs${ext}"
+            local stage="dist-g4f-rs/.stage-${target}"
+            mkdir -p "$stage"
+            cp "$bin" "$stage/${outbin}"
+            if [ "$archive" = "zip" ]; then
+              (cd "$stage" && zip -q "../g4f-rs-${G4F_VERSION}-${target}.zip" "${outbin}")
+            else
+              tar -C "$stage" -czf "dist-g4f-rs/g4f-rs-${G4F_VERSION}-${target}.tar.gz" "${outbin}"
+            fi
+            rm -rf "$stage"
+          }
+          package x86_64-unknown-linux-gnu "" tar.gz
+          package aarch64-unknown-linux-gnu "" tar.gz
+          package x86_64-apple-darwin "" tar.gz
+          package aarch64-apple-darwin "" tar.gz
+          package x86_64-pc-windows-gnu ".exe" zip
+          ls -la dist-g4f-rs/
+      - name: Upload g4f-rs artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: g4f-rs
+          path: dist-g4f-rs/*
+          if-no-files-found: error
+
+  # Tauri Rust app (Android APK)
+  build-g4f-app-android:
+    name: Build g4f-app (Android APK)
+    runs-on: ubuntu-latest
+    needs: prepare
+    env:
+      NDK_VERSION: "27.2.12479018"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v4.0.4
+        with:
+          packages: "platform-tools"
+      - name: Install NDK
+        run: |
+          sdkmanager --install "ndk;${NDK_VERSION}" "build-tools;34.0.0" "platforms;android-34"
+          echo "NDK_HOME=${ANDROID_HOME}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust/apps/g4f-app/src-tauri
+      - name: Install Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
+      - name: Generate Android project and icons
+        working-directory: rust/apps/g4f-app/src-tauri
+        run: |
+          cargo tauri android init --ci
+          # Generate the launcher icons after `android init` so Tauri writes them
+          # into gen/android; the desktop bundle icons come from the same g4f.svg.
+          cargo tauri icon icons/g4f-icon.json
+      - name: Build APK
+        working-directory: rust/apps/g4f-app/src-tauri
+        run: cargo tauri android build --apk --target aarch64 armv7 x86_64
+      - name: Sign APK
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          BT="${ANDROID_HOME}/build-tools/34.0.0"
+          APK=$(find rust/apps/g4f-app/src-tauri/gen/android -name "*-unsigned.apk" | head -n1)
+          if [ -z "$APK" ]; then
+            APK=$(find rust/apps/g4f-app/src-tauri/gen/android -name "*.apk" | head -n1)
+          fi
+          test -n "$APK"
+          if [ -n "${KEYSTORE_B64:-}" ]; then
+            printf '%s' "$KEYSTORE_B64" | tr -d '\r\n \t' | base64 -d > release.jks
+            KEYSTORE_PASSWORD="$(printf '%s' "${KEYSTORE_PASSWORD:-}" | tr -d '\r\n')"
+            KEY_ALIAS="$(printf '%s' "${KEY_ALIAS:-}" | tr -d '\r\n')"
+            KEY_PASSWORD="$(printf '%s' "${KEY_PASSWORD:-}" | tr -d '\r\n')"
+            if [ -z "$KEY_ALIAS" ]; then
+              KEY_ALIAS="$(keytool -list -keystore release.jks -storepass "$KEYSTORE_PASSWORD" 2>/dev/null | sed -n 's/^\([^,]*\),.*PrivateKeyEntry.*/\1/p' | head -n1)"
+              KEY_ALIAS="${KEY_ALIAS:-g4f}"
+            fi
+            if [ -z "$KEY_PASSWORD" ]; then
+              KEY_PASSWORD="$KEYSTORE_PASSWORD"
+            fi
+          else
+            # No signing secret configured: use a throw-away key so the APK is installable.
+            KEYSTORE_PASSWORD=android
+            KEY_ALIAS=g4f
+            KEY_PASSWORD=android
+            keytool -genkeypair -keystore release.jks -storepass "$KEYSTORE_PASSWORD" -keypass "$KEY_PASSWORD" \
+              -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=G4F CI"
+          fi
+          "$BT/zipalign" -f -p 4 "$APK" aligned.apk
+          "$BT/apksigner" sign --ks release.jks --ks-pass "pass:$KEYSTORE_PASSWORD" --ks-key-alias "$KEY_ALIAS" --key-pass "pass:$KEY_PASSWORD" --out g4f-app.apk aligned.apk
+          "$BT/apksigner" verify g4f-app.apk
+      - name: Upload g4f-app Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: g4f-app-android-apk
+          path: g4f-app.apk
+          if-no-files-found: error
+
+  # Executables (built with g4f-go, no Nuitka)
+  # Cross-compiles the Go launcher on ubuntu-latest for every OS/arch.
+  # The embedded CPython runtime zips are generated by fetch-python.sh
+  # (linux) / fetched & merged per-platform (windows, darwin, freebsd).
+  build-g4f-go:
+    runs-on: ubuntu-latest
+    needs: prepare
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          # The android-arm64 cross-build needs -checklinkname=0 for anet,
+          # which is only available in Go 1.23+.
+          go-version: "1.23"
+          cache-dependency-path: g4f-go/go.mod
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install tooling
+        run: |
+          python -m pip install --upgrade pip
+          pip install requests aiohttp brotli pycryptodome nest-asyncio2
+          sudo apt-get update
+          sudo apt-get install -y rsync zip
+      - name: Fetch & merge Python runtimes (all platforms)
+        working-directory: g4f-go
+        env:
+          G4F_VERSION: ${{ needs.prepare.outputs.version }}
+        run: ./fetch-python.sh
+      - name: Verify embedded Python bundle is up to date
+        working-directory: g4f-go
+        run: |
+          ./sync-bundle.sh
+          if ! git diff --quiet -- bundle; then
+            echo "::error::g4f-go/bundle is out of date. Run g4f-go/sync-bundle.sh and commit the result."
+            git --no-pager diff --stat -- bundle
+            exit 1
+          fi
+      - name: Cross-compile g4f-go launchers (all platforms)
+        working-directory: g4f-go
+        env:
+          G4F_VERSION: ${{ needs.prepare.outputs.version }}
+        run: ./build-all.sh
+      - name: Upload g4f-go executables (combined)
+        uses: actions/upload-artifact@v4
+        with:
+          name: g4f-go
+          path: g4f-go/dist/*
+      - name: Upload g4f-go executables (individual per platform)
+        run: |
+          for zip in g4f-go/dist/*.zip; do
+            base="$(basename "$zip" .zip)"
+            echo "Uploading $zip as artifact g4f-go-${base}"
+          done
+        shell: bash
+      - name: Upload g4f-go windows-amd64
+        uses: actions/upload-artifact@v4
+        with:
+          name: g4f-go-windows-amd64
+          path: g4f-go/dist/g4f-go-*-windows-amd64.zip
+          if-no-files-found: error
+      - name: Upload g4f-go linux-amd64
+        uses: actions/upload-artifact@v4
+        with:
+          name: g4f-go-linux-amd64
+          path: g4f-go/dist/g4f-go-*-linux-amd64.zip
+          if-no-files-found: error
+      - name: Upload g4f-go linux-arm64
+        uses: actions/upload-artifact@v4
+        with:
+          name: g4f-go-linux-arm64
+          path: g4f-go/dist/g4f-go-*-linux-arm64.zip
+          if-no-files-found: error
+      - name: Upload g4f-go darwin-arm64
+        uses: actions/upload-artifact@v4
+        with:
+          name: g4f-go-darwin-arm64
+          path: g4f-go/dist/g4f-go-*-darwin-arm64.zip
+          if-no-files-found: error
+      - name: Upload g4f-go darwin-amd64
+        uses: actions/upload-artifact@v4
+        with:
+          name: g4f-go-darwin-amd64
+          path: g4f-go/dist/g4f-go-*-darwin-amd64.zip
+          if-no-files-found: error
+      - name: Upload g4f-go android-arm64
+        uses: actions/upload-artifact@v4
+        with:
+          name: g4f-go-android-arm64
+          path: g4f-go/dist/g4f-go-*-android-arm64.zip
+          if-no-files-found: error
+
+  # Android App APK
+  build-android:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    # The Android build copies the Linux g4f-go launchers into the container
+    # bin/ and into the v3 prebundle, so it must wait for the Go artifacts.
+    needs: [prepare, build-g4f-go]
+    # Optional stable release key. When these secrets exist, every release is
+    # signed with the same key, so APKs can be installed as updates. Without
+    # them the build falls back to the throwaway debug key (users must
+    # uninstall before switching versions). See projects/android/README.md.
+    #
+    # Secrets: ANDROID_KEYSTORE_BASE64 (required to enable signing),
+    # ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD.
+    env:
+      G4F_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+
+      - name: Install Android NDK and CMake
+        uses: android-actions/setup-android@v4.0.4
+        with:
+          # v3 installed the removed SDK `tools` package by default and failed
+          # with "Failed to find package 'tools'". The command-line tools that
+          # replace it are installed by the action itself.
+          packages: 'platform-tools'
+
+      - name: Install native build tools
+        run: |
+          set -euo pipefail
+          sdkmanager "ndk;26.3.11579264" "cmake;3.22.1"
+          echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/26.3.11579264" >> "$GITHUB_ENV"
+
+      # prepare_prebuilt.py cross-builds the Debian arm64 overlay with buildx.
+      # The hosted runner has Docker, but not the binfmt handlers needed to
+      # execute arm64 binaries during the RUN steps.
+      - name: Set up QEMU for the container prebundle
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Download g4f-go executables
+        uses: actions/download-artifact@v4
+        with:
+          name: g4f-go
+          path: g4f-go/dist
+
+      - name: Verify g4f-go executables
+        run: |
+          set -euo pipefail
+          test -f g4f-go/dist/linux-arm64/g4f-go
+          test -f g4f-go/dist/linux-amd64/g4f-go
+          ls -lh g4f-go/dist/linux-*/g4f-go
+
+      - name: Decode and verify release keystore
+        if: env.G4F_KEYSTORE_BASE64 != ''
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          # Secrets keep whatever was pasted, including trailing newlines.
+          storepass="$(printf '%s' "${KEYSTORE_PASSWORD:-}" | tr -d '\r\n')"
+          keypass="$(printf '%s' "${KEY_PASSWORD:-}" | tr -d '\r\n')"
+          alias="${KEY_ALIAS:-g4f}"
+          alias="$(printf '%s' "$alias" | tr -d '\r\n')"
+          keystore="$RUNNER_TEMP/g4f-release.jks"
+
+          if [ -z "$storepass" ]; then
+            echo "::error::ANDROID_KEYSTORE_PASSWORD is empty"
+            exit 1
+          fi
+          if [ -z "$keypass" ]; then
+            keypass="$storepass"
+          fi
+
+          printf '%s' "$G4F_KEYSTORE_BASE64" | tr -d '\r\n \t' | base64 -d > "$keystore"
+
+          if ! keytool -list -keystore "$keystore" -storepass "$storepass" >/dev/null 2>&1; then
+            echo "::error::ANDROID_KEYSTORE_PASSWORD does not open the keystore (check for a typo or stray whitespace)"
+            exit 1
+          fi
+          if ! keytool -certreq -alias "$alias" -keystore "$keystore" \
+                 -storepass "$storepass" -keypass "$keypass" >/dev/null 2>&1; then
+            echo "::error::Cannot read key '$alias': ANDROID_KEY_ALIAS or ANDROID_KEY_PASSWORD is wrong"
+            keytool -list -keystore "$keystore" -storepass "$storepass" | grep -E "PrivateKeyEntry|SecretKeyEntry" || true
+            exit 1
+          fi
+
+          {
+            echo "G4F_KEYSTORE=$keystore"
+            echo "G4F_KEYSTORE_PASSWORD=$storepass"
+            echo "G4F_KEY_ALIAS=$alias"
+            echo "G4F_KEY_PASSWORD=$keypass"
+          } >> "$GITHUB_ENV"
+          echo "Release key '$alias' verified"
+
+      # assembleRelease does not generate the overlay on its own: the catalog
+      # pins an APK asset (asset:container/prebuilt/...) and ContainerManager
+      # refuses to install without it. Build and copy the prebundle first so
+      # the assets are merged into the APK with a matching checksum.
+      - name: Build container prebundle for the APK
+        working-directory: projects/android
+        run: |
+          set -euo pipefail
+          chmod +x gradlew || true
+          if [ -f "./gradlew" ]; then
+            ./gradlew copyPrebuiltAssets --no-daemon
+          else
+            gradle copyPrebuiltAssets --no-daemon
+          fi
+          test -s app/src/main/assets/container/prebuilt-tgz/g4f-bookworm-overlay-v3.tgz
+          python3 -c 'import json; print(json.load(open("app/src/main/assets/container/catalog.json"))["g4f"]["prebuilt"]["url"])'
+
+      - name: Build Android APK
+        working-directory: projects/android
+        env:
+          G4F_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          chmod +x gradlew || true
+          if [ -f "./gradlew" ]; then
+            ./gradlew assembleRelease -PappVersionName="${G4F_VERSION}" --no-daemon
+          else
+            gradle assembleRelease -PappVersionName="${G4F_VERSION}" --no-daemon
+          fi
+
+      # Fail the job here instead of shipping an APK whose Install button
+      # reports "Missing bundled asset container/prebuilt/...".
+      - name: Verify the APK ships the container prebundle
+        run: |
+          set -euo pipefail
+          apk="$(find projects/android/app/build/outputs/apk/release -name '*.apk' -print -quit)"
+          test -n "$apk"
+          python3 - "$apk" <<'PY'
+          import hashlib
+          import json
+          import sys
+          import zipfile
+
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              prebuilt = json.loads(apk.read("assets/container/catalog.json"))["g4f"]["prebuilt"]
+              url = prebuilt["url"]
+              if not url.startswith("asset:"):
+                  raise SystemExit(f"catalog does not pin a bundled overlay: {url}")
+              path = "assets/" + url[len("asset:"):]
+              info = apk.getinfo(path)
+              if info.file_size != prebuilt["bytes"]:
+                  raise SystemExit(f"overlay size mismatch: {info.file_size} != {prebuilt['bytes']}")
+              digest = hashlib.sha256()
+              with apk.open(path) as overlay:
+                  for chunk in iter(lambda: overlay.read(1 << 20), b""):
+                      digest.update(chunk)
+              if digest.hexdigest() != prebuilt["sha256"]:
+                  raise SystemExit("overlay sha256 mismatch")
+              print(f"verified bundled overlay {path} ({info.file_size} bytes)")
+          PY
+
+      - name: Prepare APK release artifacts
+        run: |
+          mkdir -p dist-android
+          find projects/android/app/build/outputs/apk -name "*.apk" -exec cp -v {} dist-android/g4f-${{ needs.prepare.outputs.version }}.apk \; || true
+          ls -la dist-android/
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: g4f-android-apk
+          path: dist-android/*.apk
+          if-no-files-found: error
+
+  # Browser Extension (Chrome/Edge MV3, loadable zip)
+  build-extension:
+    runs-on: ubuntu-latest
+    needs: prepare
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Package browser extension
+        env:
+          G4F_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          mkdir -p dist-extension
+          cd projects/browser-extension
+          zip -r "${GITHUB_WORKSPACE}/dist-extension/g4f-browser-extension-${G4F_VERSION}.zip" . \
+            -x "*.md" -x ".git*"
+          cd "${GITHUB_WORKSPACE}"
+          unzip -l "dist-extension/g4f-browser-extension-${G4F_VERSION}.zip" | head -20
+
+      - name: Upload browser extension artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: g4f-browser-extension
+          path: dist-extension/*.zip
+          if-no-files-found: error
+
+  # Docker Images
+  build-docker:
+    runs-on: ubuntu-latest
+    needs: prepare
+    if: needs.prepare.outputs.is_release == 'true'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Get metadata for Docker
+        id: metadata
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
+        with:
+          images: |
+            hlohaus789/g4f
+      - name: Log in to Docker Hub
+        uses: docker/login-action@f4ef78c080cd8ba55a85445d5b36e214a81df20a
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+      - name: Build and push armv7 image
+        uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5
+        with:
+            context: .
+            file: docker/Dockerfile-armv7
+            platforms: linux/arm/v7
+            push: true
+            provenance: mode=max
+            sbom: true
+            tags: |
+              hlohaus789/g4f:latest-armv7
+              hlohaus789/g4f:${{ needs.prepare.outputs.version }}-armv7
+            labels: ${{ steps.metadata.outputs.labels }}
+            build-args: |
+              G4F_VERSION=${{ needs.prepare.outputs.version }}
+      - name: Build and push slim images
+        uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5
+        with:
+          context: .
+          file: docker/Dockerfile-slim
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: mode=max
+          sbom: true
+          tags: |
+            hlohaus789/g4f:latest-slim
+            hlohaus789/g4f:${{ needs.prepare.outputs.version }}-slim
+          labels: ${{ steps.metadata.outputs.labels }}
+          build-args: |
+            G4F_VERSION=${{ needs.prepare.outputs.version }}
+      - name: Build and push sandbox desktop image
+        uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5
+        with:
+          context: .
+          file: docker/Dockerfile-sandbox-desktop
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: mode=max
+          sbom: true
+          tags: |
+            hlohaus789/g4f:latest-sandbox-desktop
+            hlohaus789/g4f:${{ needs.prepare.outputs.version }}-sandbox-desktop
+          labels: ${{ steps.metadata.outputs.labels }}
+
+  # Release Creation
+  create-release:
+    runs-on: ubuntu-latest
+    needs: [prepare, build-pypi, build-g4f-rs, build-g4f-go, build-android, build-g4f-app-android, build-extension]
+    if: needs.prepare.outputs.is_release == 'true'
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download PyPI artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: pypi-package
+          path: ./release/pypi
+      - name: Download g4f-go artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: g4f-go
+          path: ./release/g4f-go
+      - name: Download individual g4f-go platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: ./release/g4f-go/individual
+          pattern: g4f-go-*
+          merge-multiple: true
+      - name: Download g4f-rs artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: g4f-rs
+          path: ./release/g4f-rs
+      - name: Download Android APK artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: g4f-android-apk
+          path: ./release/android
+      - name: Download g4f-app Android APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: g4f-app-android-apk
+          path: ./release/g4f-app-android
+      - name: Download browser extension artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: g4f-browser-extension
+          path: ./release/extension
+      - name: Flatten all release assets
+        run: |
+          mkdir -p ./release/flat
+          find ./release -type f | sort
+          cp -v ./release/pypi/* ./release/flat/ 2>/dev/null || true
+          cp -v ./release/g4f-go/*.zip ./release/flat/ 2>/dev/null || true
+          cp -v ./release/g4f-go/dist/*.zip ./release/flat/ 2>/dev/null || true
+          cp -v ./release/g4f-go/individual/* ./release/flat/ 2>/dev/null || true
+          cp -v ./release/g4f-rs/* ./release/flat/ 2>/dev/null || true
+          cp -v ./release/android/* ./release/flat/ 2>/dev/null || true
+          cp -v ./release/g4f-app-android/* ./release/flat/g4f-app-${{ needs.prepare.outputs.version }}.apk 2>/dev/null || true
+          cp -v ./release/extension/* ./release/flat/ 2>/dev/null || true
+          echo "--- Final release assets ---"
+          find ./release/flat -type f | sort
+      - name: Create Release with Assets
+        uses: softprops/action-gh-release@153bb8e04406b158c6c84fc1615b65b24149a1fe # v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.version }}
+          name: Release ${{ needs.prepare.outputs.version }}
+          append_body: true
+          body: |
+            ### Download Options
+
+            **Python Package:**
+            - PyPI: `pip install g4f==${{ needs.prepare.outputs.version }}`
+
+            **Executables (g4f-rs, native Rust, no Python runtime required):**
+            - Linux x64: `g4f-rs-${{ needs.prepare.outputs.version }}-x86_64-unknown-linux-gnu.tar.gz`
+            - Linux ARM64: `g4f-rs-${{ needs.prepare.outputs.version }}-aarch64-unknown-linux-gnu.tar.gz`
+            - macOS x64: `g4f-rs-${{ needs.prepare.outputs.version }}-x86_64-apple-darwin.tar.gz`
+            - macOS ARM64: `g4f-rs-${{ needs.prepare.outputs.version }}-aarch64-apple-darwin.tar.gz`
+            - Windows x64: `g4f-rs-${{ needs.prepare.outputs.version }}-x86_64-pc-windows-gnu.zip`
+
+            **Executables (g4f-go, self-contained with embedded Python):**
+            - Windows amd64: `g4f-go-${{ needs.prepare.outputs.version }}-windows-amd64.zip`
+            - Linux x64: `g4f-go-${{ needs.prepare.outputs.version }}-linux-amd64.zip`
+            - Linux ARM64: `g4f-go-${{ needs.prepare.outputs.version }}-linux-arm64.zip`
+            - Android/Termux arm64: `g4f-go-${{ needs.prepare.outputs.version }}-android-arm64.zip` (uses Termux's `python` package)
+            - macOS x64: `g4f-go-${{ needs.prepare.outputs.version }}-darwin-amd64.zip`
+            - macOS ARM64: `g4f-go-${{ needs.prepare.outputs.version }}-darwin-arm64.zip`
+            - FreeBSD amd64: `g4f-go-${{ needs.prepare.outputs.version }}-freebsd-amd64.zip`
+            - Sandbox: `g4f-go sandbox` starts the small API-only image (`latest-slim`); `g4f-go sandbox --desktop` pulls the full desktop image only when needed. Termux/Android uses udocker automatically.
+
+            **Android App:**
+            - Android APK (container app): `g4f-${{ needs.prepare.outputs.version }}.apk`
+            - Android APK (Tauri Rust app): `g4f-app-${{ needs.prepare.outputs.version }}.apk`
+
+            **Browser Extension (Chrome/Edge):**
+            - `g4f-browser-extension-${{ needs.prepare.outputs.version }}.zip` (unzip, then load unpacked via `chrome://extensions`)
+
+            **System Packages:**
+            - WinGet: `winget install gpt4free`
+
+            **Docker:**
+            - `docker pull hlohaus789/g4f:${{ needs.prepare.outputs.version }}`
+            - `docker pull hlohaus789/g4f:${{ needs.prepare.outputs.version }}-slim`
+            - `docker pull hlohaus789/g4f:${{ needs.prepare.outputs.version }}-sandbox-desktop`
+
+            **Docker sandboxed AI tools sets (one-click install, 100+ different AI tools):**
+            - `docker pull hlohaus789/g4f:${{ needs.prepare.outputs.version }}-sandbox-desktop` — a full Xfce desktop (TigerVNC + noVNC) with the g4f API and a one-click menu for 100+ different AI tools: coding agents (OpenCode, Copilot CLI, Hermes, Aider, …), chat UIs, image/audio/video tools and gateways.
+            - Desktop + API: `http://localhost:8080/desktop/` — API: `http://localhost:8080`
+            - Mount your own app at `/app/gpt4free` and persist agent settings:
+              ```bash
+              docker run -d --name g4f-sandbox-desktop \
+                -p 8080:8080 -p 5900:5900 --shm-size="2gb" \
+                -v ${PWD}:/app/gpt4free \
+                -v ${PWD}/sandbox-home/.config:/home/pn/.config \
+                -v ${PWD}/sandbox-home/.local:/home/pn/.local \
+                hlohaus789/g4f:${{ needs.prepare.outputs.version }}-sandbox-desktop
+              ```
+            - Docs: [docker/sandbox-menu/README.md](https://github.com/xtekky/gpt4free/blob/main/docker/sandbox-menu/README.md)
+          draft: false
+          prerelease: false
+          files: ./release/flat/*
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+
+  # Publish to PyPI (only for releases)
+  # publish-pypi:
+  #   runs-on: ubuntu-latest
+  #   needs: [prepare, build-pypi, create-release]
+  #   if: needs.prepare.outputs.is_release == 'true'
+  #   environment:
+  #     name: pypi
+  #     url: https://pypi.org/p/g4f
+  #   permissions:
+  #     id-token: write
+  #   steps:
+  #     - name: Download PyPI artifacts
+  #       uses: actions/download-artifact@v4
+  #       with:
+  #         name: pypi-package
+  #         path: dist/
+  #     - name: Publish to PyPI
+  #       uses: pypa/gh-action-pypi-publish@release/v1

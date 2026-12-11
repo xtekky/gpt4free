@@ -1,0 +1,52 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/g4f-core",
+    "crates/g4f-bridge",
+    "crates/g4f-server",
+    "crates/g4f-client",
+    "crates/g4f-launcher",
+    "crates/g4f-cli",
+]
+# The Tauri mobile/desktop app has its own workspace (it needs platform SDKs).
+exclude = ["apps/g4f-app/src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0"
+
+[workspace.dependencies]
+g4f-core = { path = "crates/g4f-core" }
+g4f-bridge = { path = "crates/g4f-bridge" }
+g4f-server = { path = "crates/g4f-server" }
+g4f-client = { path = "crates/g4f-client" }
+g4f-launcher = { path = "crates/g4f-launcher" }
+anyhow = "1"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+tokio-stream = "0.1"
+futures = "0.3"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "blocking", "rustls-tls", "rustls-tls-native-roots"] }
+axum = { version = "0.8", features = ["multipart", "macros"] }
+tower-http = { version = "0.6", features = ["cors", "trace", "limit", "compression-gzip"] }
+clap = { version = "4", features = ["derive", "env"] }
+rand = "0.8"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+bytes = "1"
+base64 = "0.22"
+hmac = "0.13"
+sha1 = "0.11"
+sha2 = "0.11"
+
+[profile.release]
+# Whole-program optimisation: the server is one binary, so fat LTO lets serde,
+# axum and the formatter inline across crates.
+lto = "fat"
+codegen-units = 1
+opt-level = 3
+strip = true

@@ -1,330 +1,652 @@
-from __future__  import annotations
+from __future__ import annotations
+
 from dataclasses import dataclass
-from .typing     import Union
-from .Provider   import BaseProvider, RetryProvider
-from .Provider   import (
-    Chatgpt4Online,
-    ChatgptDemoAi,
-    ChatAnywhere,
-    ChatgptNext,
-    HuggingChat,
-    GptForLove,
-    ChatgptAi,
-    DeepInfra,
-    OnlineGpt,
-    ChatBase,
-    Liaobots,
-    GeekGpt,
-    FakeGpt,
-    FreeGpt,
-    Berlin,
-    Llama2,
-    Vercel, 
-    Phind,
-    Koala,
-    GptGo,
-    Bard, 
-    Bing,
-    You,
-    H2o,
-    Pi,
-)
+from typing import Dict, List, Optional
+
+from .Provider import ProviderType, IterListProvider
+from .Provider.AgentTools import AgentTools
+
+
+class ModelRegistry:
+    """Simplified registry for automatic model discovery"""
+
+    _models: Dict[str, "Model"] = {}
+    _aliases: Dict[str, str] = {}
+
+    @classmethod
+    def register(cls, model: "Model", aliases: List[str] = None):
+        """Register a model and optional aliases"""
+        if model.name:
+            cls._models[model.name] = model
+            if aliases:
+                for alias in aliases:
+                    cls._aliases[alias] = model.name
+
+    @classmethod
+    def get(cls, name: str) -> Optional["Model"]:
+        """Get model by name or alias"""
+        if name in cls._models:
+            return cls._models[name]
+        if name in cls._aliases:
+            return cls._models[cls._aliases[name]]
+        return None
+
+    @classmethod
+    def all_models(cls) -> Dict[str, "Model"]:
+        """Get all registered models"""
+        return cls._models.copy()
+
+    @classmethod
+    def clear(cls):
+        """Clear registry (for testing)"""
+        cls._models.clear()
+        cls._aliases.clear()
+
+    @classmethod
+    def list_models_by_provider(cls, provider_name: str) -> List[str]:
+        """List all models that use specific provider"""
+        return [
+            name
+            for name, model in cls._models.items()
+            if provider_name in str(model.best_provider)
+        ]
+
+    @classmethod
+    def validate_all_models(cls) -> Dict[str, List[str]]:
+        """Validate all models and return issues"""
+        issues = {}
+        for name, model in cls._models.items():
+            model_issues = []
+            if not model.name:
+                model_issues.append("Empty name")
+            if not model.base_provider:
+                model_issues.append("Empty base_provider")
+            if model.best_provider is None:
+                model_issues.append("No best_provider")
+            if model_issues:
+                issues[name] = model_issues
+        return issues
+
 
 @dataclass(unsafe_hash=True)
 class Model:
+    """
+    Represents a machine learning model configuration.
+
+    Attributes:
+        name (str): Name of the model.
+        base_provider (str): Default provider for the model.
+        best_provider (ProviderType): The preferred provider for the model, typically with retry logic.
+    """
+
     name: str
     base_provider: str
-    best_provider: Union[type[BaseProvider], RetryProvider] = None
-    
+    best_provider: ProviderType = None
+    long_name: Optional[str] = None
+
+    def get_long_name(self) -> str:
+        """Get the long name of the model, if available."""
+        return self.long_name if self.long_name else self.name
+
+    def __post_init__(self):
+        """Auto-register model after initialization"""
+        if self.name:
+            ModelRegistry.register(self)
+
     @staticmethod
     def __all__() -> list[str]:
-        return _all_models
+        """Returns a list of all model names."""
+        return list(ModelRegistry.all_models().keys())
 
+
+class ImageModel(Model):
+    pass
+
+
+class AudioModel(Model):
+    pass
+
+
+class VideoModel(Model):
+    pass
+
+
+class VisionModel(Model):
+    pass
+
+
+### Default ###
 default = Model(
-    name          = "",
-    base_provider = "",
-    best_provider = RetryProvider([
-        Bing,
-        ChatgptAi, GptGo, GeekGpt,
-        You,
-        Chatgpt4Online,
-        ChatAnywhere,
-    ])
+    name="",
+    base_provider="",
+    best_provider=IterListProvider(
+        [
+            "Ollama",
+            "DeepInfra",
+            "OperaAria",
+            "GLM",
+            "Pollinations",
+            "Qwen",
+            "TeachAnything",
+            "OpenaiChat",
+            "ChatGPT",
+            "KiloCode",
+            "OpenRouterFree",
+            "GeminiPro",
+        ]
+    ),
 )
 
-# GPT-3.5 too, but all providers supports long requests and responses
-gpt_35_long = Model(
-    name          = 'gpt-3.5-turbo',
-    base_provider = 'openai',
-    best_provider = RetryProvider([
-        FreeGpt, You,
-        GeekGpt, FakeGpt,
-        Berlin, Koala,
-        Chatgpt4Online,
-        ChatAnywhere,
-        ChatgptDemoAi,
-        OnlineGpt,
-        ChatgptNext,
-    ])
+default_vision = VisionModel(
+    name="",
+    base_provider="",
+    best_provider=IterListProvider(
+        [
+            "DeepInfra",
+            "Pollinations",
+            "OperaAria",
+            "Together",
+            "HuggingSpace",
+            "GeminiPro",
+            "Ollama",
+            "OpenaiAccount",
+            "Gemini",
+        ],
+        shuffle=False,
+    ),
 )
 
-# GPT-3.5 / GPT-4
-gpt_35_turbo = Model(
-    name          = 'gpt-3.5-turbo',
-    base_provider = 'openai',
-    best_provider=RetryProvider([
-        GptGo, You, 
-        GptForLove, ChatBase,
-        Chatgpt4Online,
-        ChatAnywhere,
-    ])
+# agent with MCP tools (browser, notebooks, files) behind /chat/completions
+agent_tools = Model(
+    name="agent-tools",
+    base_provider="g4f",
+    best_provider=AgentTools,
+    long_name="Agent Tools (MCP)",
 )
 
+# gpt-4
 gpt_4 = Model(
-    name          = 'gpt-4',
-    base_provider = 'openai',
-    best_provider = RetryProvider([
-        Bing, Phind, Liaobots
-    ])
+    name="gpt-4",
+    base_provider="OpenAI",
+    best_provider=IterListProvider(["Yqcloud", "OpenaiChat"]),
 )
 
-llama2_7b = Model(
-    name          = "meta-llama/Llama-2-7b-chat-hf",
-    base_provider = 'huggingface',
-    best_provider = RetryProvider([Llama2, DeepInfra]))
-
-llama2_13b = Model(
-    name          = "meta-llama/Llama-2-13b-chat-hf",
-    base_provider = 'huggingface',
-    best_provider = RetryProvider([Llama2, DeepInfra]))
-
-llama2_70b = Model(
-    name          = "meta-llama/Llama-2-70b-chat-hf",
-    base_provider = "huggingface",
-    best_provider = RetryProvider([Llama2, DeepInfra, HuggingChat]))
-
-# Bard
-palm = Model(
-    name          = 'palm',
-    base_provider = 'google',
-    best_provider = Bard)
-
-# H2o
-falcon_7b = Model(
-    name          = 'h2oai/h2ogpt-gm-oasst1-en-2048-falcon-7b-v3',
-    base_provider = 'huggingface',
-    best_provider = H2o)
-
-falcon_40b = Model(
-    name          = 'h2oai/h2ogpt-gm-oasst1-en-2048-falcon-40b-v1',
-    base_provider = 'huggingface',
-    best_provider = H2o)
-
-llama_13b = Model(
-    name          = 'h2oai/h2ogpt-gm-oasst1-en-2048-open-llama-13b',
-    base_provider = 'huggingface',
-    best_provider = H2o)
-
-# Vercel
-claude_instant_v1 = Model(
-    name          = 'claude-instant-v1',
-    base_provider = 'anthropic',
-    best_provider = Vercel)
-
-claude_v1 = Model(
-    name          = 'claude-v1',
-    base_provider = 'anthropic',
-    best_provider = Vercel)
-
-claude_v2 = Model(
-    name          = 'claude-v2',
-    base_provider = 'anthropic',
-    best_provider = Vercel)
-
-command_light_nightly = Model(
-    name          = 'command-light-nightly',
-    base_provider = 'cohere',
-    best_provider = Vercel)
-
-command_nightly = Model(
-    name          = 'command-nightly',
-    base_provider = 'cohere',
-    best_provider = Vercel)
-
-gpt_neox_20b = Model(
-    name          = 'EleutherAI/gpt-neox-20b',
-    base_provider = 'huggingface',
-    best_provider = Vercel)
-
-oasst_sft_1_pythia_12b = Model(
-    name          = 'OpenAssistant/oasst-sft-1-pythia-12b',
-    base_provider = 'huggingface',
-    best_provider = Vercel)
-
-oasst_sft_4_pythia_12b_epoch_35 = Model(
-    name          = 'OpenAssistant/oasst-sft-4-pythia-12b-epoch-3.5',
-    base_provider = 'huggingface',
-    best_provider = Vercel)
-
-santacoder = Model(
-    name          = 'bigcode/santacoder',
-    base_provider = 'huggingface',
-    best_provider = Vercel)
-
-bloom = Model(
-    name          = 'bigscience/bloom',
-    base_provider = 'huggingface',
-    best_provider = Vercel)
-
-flan_t5_xxl = Model(
-    name          = 'google/flan-t5-xxl',
-    base_provider = 'huggingface',
-    best_provider = Vercel)
-
-code_davinci_002 = Model(
-    name          = 'code-davinci-002',
-    base_provider = 'openai',
-    best_provider = Vercel)
-
-gpt_35_turbo_16k = Model(
-    name          = 'gpt-3.5-turbo-16k',
-    base_provider = 'openai',
-    best_provider = gpt_35_long.best_provider)
-
-gpt_35_turbo_16k_0613 = Model(
-    name          = 'gpt-3.5-turbo-16k-0613',
-    base_provider = 'openai',
-    best_provider = gpt_35_long.best_provider
+# gpt-4o
+gpt_4o = VisionModel(
+    name="gpt-4o",
+    base_provider="OpenAI",
+    best_provider=IterListProvider(["OpenaiChat"]),
 )
 
-gpt_35_turbo_0613 = Model(
-    name          = 'gpt-3.5-turbo-0613',
-    base_provider = 'openai',
-    best_provider = gpt_35_turbo.best_provider
+gpt_4o_mini = Model(
+    name="gpt-4o-mini",
+    base_provider="OpenAI",
+    best_provider=IterListProvider(["OpenaiChat", "ChatGPT", "Surfsense"]),
 )
 
-gpt_4_0613 = Model(
-    name          = 'gpt-4-0613',
-    base_provider = 'openai',
-    best_provider = gpt_4.best_provider
+
+gpt_4o_mini_tts = AudioModel(
+    name="gpt-4o-mini-tts", base_provider="OpenAI", best_provider="OpenAIFM"
 )
 
-gpt_4_32k = Model(
-    name          = 'gpt-4-32k',
-    base_provider = 'openai',
-    best_provider = gpt_4.best_provider
+# o1
+o1 = Model(
+    name="o1", base_provider="OpenAI", best_provider=IterListProvider(["OpenaiAccount"])
 )
 
-gpt_4_32k_0613 = Model(
-    name          = 'gpt-4-32k-0613',
-    base_provider = 'openai',
-    best_provider = gpt_4.best_provider
+o1_mini = Model(name="o1-mini", base_provider="OpenAI", best_provider="OpenaiAccount")
+
+# o3
+o3_mini = Model(name="o3-mini", base_provider="OpenAI", best_provider="OpenaiChat")
+
+o3_mini_high = Model(
+    name="o3-mini-high", base_provider="OpenAI", best_provider="OpenaiAccount"
 )
 
-text_ada_001 = Model(
-    name          = 'text-ada-001',
-    base_provider = 'openai',
-    best_provider = Vercel)
-
-text_babbage_001 = Model(
-    name          = 'text-babbage-001',
-    base_provider = 'openai',
-    best_provider = Vercel)
-
-text_curie_001 = Model(
-    name          = 'text-curie-001',
-    base_provider = 'openai',
-    best_provider = Vercel)
-
-text_davinci_002 = Model(
-    name          = 'text-davinci-002',
-    base_provider = 'openai',
-    best_provider = Vercel)
-
-text_davinci_003 = Model(
-    name          = 'text-davinci-003',
-    base_provider = 'openai',
-    best_provider = Vercel)
-
-llama13b_v2_chat = Model(
-    name          = 'replicate:a16z-infra/llama13b-v2-chat',
-    base_provider = 'replicate',
-    best_provider = Vercel)
-
-llama7b_v2_chat = Model(
-    name          = 'replicate:a16z-infra/llama7b-v2-chat',
-    base_provider = 'replicate',
-    best_provider = Vercel)
-
-llama70b_v2_chat = Model(
-    name          = 'replicate/llama70b-v2-chat',
-    base_provider = 'replicate',
-    best_provider = Vercel)
-
-pi = Model(
-    name = 'pi',
-    base_provider = 'inflection',
-    best_provider=Pi
+# o4
+o4_mini = Model(
+    name="o4-mini",
+    base_provider="OpenAI",
+    best_provider=IterListProvider(["OpenaiChat", "Surfsense"]),
 )
+
+o4_mini_high = Model(
+    name="o4-mini-high", base_provider="OpenAI", best_provider="OpenaiChat"
+)
+
+# gpt-4.1
+gpt_4_1 = Model(
+    name="gpt-4.1",
+    base_provider="OpenAI",
+    best_provider=IterListProvider(["OpenaiChat"]),
+)
+
+gpt_4_1_mini = Model(
+    name="gpt-4.1-mini",
+    base_provider="OpenAI",
+    best_provider=IterListProvider(["OpenaiChat"]),
+)
+
+gpt_4_1_nano = Model(
+    name="gpt-4.1-nano",
+    base_provider="OpenAI",
+    best_provider=IterListProvider(["Pollinations"]),
+)
+
+gpt_4_5 = Model(name="gpt-4.5", base_provider="OpenAI", best_provider="OpenaiChat")
+
+gpt_oss_120b = Model(
+    name="gpt-oss-120b",
+    long_name="openai/gpt-oss-120b",
+    base_provider="OpenAI",
+    best_provider=IterListProvider(["Together", "OpenRouter", "Groq"]),
+)
+
+# dall-e
+dall_e_3 = ImageModel(
+    name="dall-e-3",
+    base_provider="OpenAI",
+    best_provider=IterListProvider(
+        ["OpenaiAccount", "BingCreateImages"]
+    ),
+)
+
+gpt_image = ImageModel(
+    name="gpt-image",
+    base_provider="OpenAI",
+    best_provider=IterListProvider(["PollinationsImage"]),
+)
+
+### Meta ###
+meta = Model(name="meta-ai", base_provider="Meta", best_provider="MetaAI")
+
+# llama 2
+llama_2_7b = Model(name="llama-2-7b", base_provider="Meta Llama", best_provider=None)
+
+llama_2_70b = Model(
+    name="llama-2-70b", base_provider="Meta Llama", best_provider="Together"
+)
+
+# llama-3
+llama_3_8b = Model(
+    name="llama-3-8b",
+    base_provider="Meta Llama",
+    best_provider=IterListProvider(["Together"]),
+)
+
+llama_3_70b = Model(
+    name="llama-3-70b",
+    base_provider="Meta Llama",
+    best_provider=IterListProvider(["Together"]),
+)
+
+# llama-3.1
+llama_3_1_8b = Model(
+    name="llama-3.1-8b",
+    base_provider="Meta Llama",
+    best_provider=IterListProvider(["Together"]),
+)
+
+llama_3_1_70b = Model(
+    name="llama-3.1-70b", base_provider="Meta Llama", best_provider="Together"
+)
+
+llama_3_1_405b = Model(
+    name="llama-3.1-405b", base_provider="Meta Llama", best_provider="Together"
+)
+
+# llama-3.2
+llama_3_2_1b = Model(
+    name="llama-3.2-1b", base_provider="Meta Llama", best_provider=None
+)
+
+llama_3_2_3b = Model(
+    name="llama-3.2-3b", base_provider="Meta Llama", best_provider="Together"
+)
+
+llama_3_2_11b = VisionModel(
+    name="llama-3.2-11b", base_provider="Meta Llama", best_provider=None
+)
+
+llama_3_2_90b = Model(
+    name="llama-3.2-90b",
+    base_provider="Meta Llama",
+    best_provider=IterListProvider(["Together"]),
+)
+
+# llama-3.3
+llama_3_3_70b = Model(
+    name="llama-3.3-70b", base_provider="Meta Llama", best_provider=None
+)
+
+# llama-4
+llama_4_scout = Model(
+    name="llama-4-scout",
+    base_provider="Meta Llama",
+    best_provider=IterListProvider(["Pollinations", "Together"]),
+)
+
+llama_4_maverick = Model(
+    name="llama-4-maverick",
+    base_provider="Meta Llama",
+    best_provider=IterListProvider(["Together"]),
+)
+
+### MistralAI ###
+mistral_7b = Model(
+    name="mistral-7b", base_provider="Mistral AI", best_provider="Together"
+)
+
+mixtral_8x7b = Model(
+    name="mixtral-8x7b", base_provider="Mistral AI", best_provider="Together"
+)
+
+mistral_nemo = Model(
+    name="mistral-nemo", base_provider="Mistral AI", best_provider=None
+)
+
+mistral_small_24b = Model(
+    name="mistral-small-24b", base_provider="Mistral AI", best_provider="Together"
+)
+
+mistral_small_3_1_24b = Model(
+    name="mistral-small-3.1-24b",
+    base_provider="Mistral AI",
+    best_provider=IterListProvider(["Pollinations"]),
+)
+
+### NousResearch ###
+# hermes-2
+hermes_2_dpo = Model(
+    name="hermes-2-dpo", base_provider="NousResearch", best_provider="Together"
+)
+
+# phi-3.5
+phi_3_5_mini = Model(name="phi-3.5-mini", base_provider="Microsoft", best_provider=None)
+
+### Google DeepMind ###
+
+gemini_2_5_flash = Model(
+    name="gemini-2.5-flash",
+    base_provider="Google",
+    best_provider=IterListProvider(["Gemini", "GeminiPro", "GeminiCLI"]),
+)
+
+gemini_2_5_pro = Model(
+    name="gemini-2.5-pro",
+    base_provider="Google",
+    best_provider=IterListProvider(["Gemini", "GeminiPro", "GeminiCLI"]),
+)
+
+gemini_3_pro_preview = Model(
+    name="gemini-3-pro-preview", base_provider="Google", best_provider="GeminiCLI"
+)
+
+gemini_3_1_pro = Model(
+    name="gemini-3.1-pro", base_provider="Google", best_provider="Gemini"
+)
+
+gemini_3_1_flash_lite = Model(
+    name="gemini-3.1-flash-lite", base_provider="Google", best_provider="Gemini"
+)
+
+gemini_3_6_flash = Model(
+    name="gemini-3.6-flash", base_provider="Google", best_provider="Gemini"
+)
+
+gemini_3_7_flash = Model(
+    name="gemini-3.7-flash", base_provider="Google", best_provider="Gemini"
+)
+
+gemini_3_8_flash = Model(
+    name="gemini-3.8-flash", base_provider="Google", best_provider="Gemini"
+)
+
+gemini_3_8_pro = Model(
+    name="gemini-3.8-pro", base_provider="Google", best_provider="Gemini"
+)
+
+gemini_3_5_flash_lite = Model(
+    name="gemini-3.5-flash-lite", base_provider="Google", best_provider="Gemini"
+)
+
+gemini_3_5_flash = Model(
+    name="gemini-3.5-flash", base_provider="Google", best_provider="Gemini"
+)
+
+gemini_3_5_flash_thinking = Model(
+    name="gemini-3.5-flash-thinking", base_provider="Google", best_provider="Gemini"
+)
+
+gemini = Model(name="gemini-auto", base_provider="Google", best_provider="Gemini")
+
+gemini_3_5_flash_thinking_lite = Model(
+    name="gemini-3.5-flash-thinking-lite",
+    base_provider="Google",
+    best_provider="Gemini",
+)
+
+gemini_flash_lite = Model(
+    name="gemini-flash-lite", base_provider="Google", best_provider="Gemini"
+)
+
+### CohereForAI ###
+command_r = Model(name="command-r", base_provider="CohereForAI", best_provider=None)
+
+command_r_plus = Model(
+    name="command-r-plus", base_provider="CohereForAI", best_provider=None
+)
+
+command_r7b = Model(
+    name="command-r7b", base_provider="CohereForAI", best_provider="HuggingSpace"
+)
+
+command_a = Model(
+    name="command-a", base_provider="CohereForAI", best_provider="HuggingSpace"
+)
+
+### "Qwen" ###
+qwen_2_5_coder_32b = Model(
+    name="qwen-2.5-coder-32b",
+    base_provider="Qwen",
+    best_provider=IterListProvider(["Together", "HuggingChat"]),
+)
+
+qwen_2_5_vl_72b = Model(
+    name="qwen-2.5-vl-72b", base_provider="Qwen", best_provider="Together"
+)
+
+qwen_3_235b = Model(
+    name="qwen-3-235b",
+    base_provider="Qwen",
+    best_provider=IterListProvider(["Together"]),
+)
+
+qwen_3_32b = Model(
+    name="qwen-3-32b",
+    base_provider="Qwen",
+    best_provider=IterListProvider(["Together"]),
+)
+
+
+### qwq/qvq ###
+qwq_32b = Model(
+    name="qwq-32b",
+    base_provider="Qwen",
+    best_provider=IterListProvider(["Together", "HuggingChat"]),
+)
+
+### "DeepSeek" ###
+# deepseek-v3
+deepseek_v3 = Model(
+    name="deepseek-v3",
+    base_provider="DeepSeek",
+    best_provider=IterListProvider(["Together"]),
+)
+
+# deepseek-r1
+deepseek_r1 = Model(
+    name="deepseek-r1",
+    base_provider="DeepSeek",
+    best_provider=IterListProvider(["Pollinations", "Together"]),
+)
+
+
+deepseek_r1_distill_llama_70b = Model(
+    name="deepseek-r1-distill-llama-70b",
+    base_provider="DeepSeek",
+    best_provider=IterListProvider(["Together"]),
+)
+
+deepseek_r1_distill_qwen_1_5b = Model(
+    name="deepseek-r1-distill-qwen-1.5b",
+    base_provider="DeepSeek",
+    best_provider="Together",
+)
+
+deepseek_r1_distill_qwen_14b = Model(
+    name="deepseek-r1-distill-qwen-14b",
+    base_provider="DeepSeek",
+    best_provider="Together",
+)
+
+
+### x.ai ###
+grok_2 = Model(name="grok-2", base_provider="x.ai", best_provider="Grok")
+
+grok_3 = Model(name="grok-3", base_provider="x.ai", best_provider="Grok")
+
+grok_3_r1 = Model(name="grok-3-r1", base_provider="x.ai", best_provider="Grok")
+
+kimi = Model(
+    name="kimi-k2",
+    base_provider="kimi.com",
+    best_provider=IterListProvider(["Groq"]),
+    long_name="moonshotai/Kimi-K2-Instruct",
+)
+
+### "Perplexity" AI ###
+sonar = Model(name="sonar", base_provider="Perplexity AI", best_provider="PuterJS")
+
+sonar_pro = Model(
+    name="sonar-pro", base_provider="Perplexity AI", best_provider="PuterJS"
+)
+
+sonar_reasoning = Model(
+    name="sonar-reasoning", base_provider="Perplexity AI", best_provider="PuterJS"
+)
+
+sonar_reasoning_pro = Model(
+    name="sonar-reasoning-pro", base_provider="Perplexity AI", best_provider="PuterJS"
+)
+
+r1_1776 = Model(
+    name="r1-1776",
+    base_provider="Perplexity AI",
+    best_provider=IterListProvider(["Together", "PuterJS", "Perplexity"]),
+)
+
+### "Nvidia" ###
+nemotron_70b = Model(
+    name="nemotron-70b",
+    base_provider="Nvidia",
+    best_provider=IterListProvider(["Together", "HuggingChat"]),
+)
+
+### Opera ###
+aria = Model(name="aria", base_provider="Opera", best_provider="OperaAria")
+
+### Stability AI ###
+sdxl_turbo = ImageModel(
+    name="sdxl-turbo",
+    base_provider="Stability AI",
+    best_provider=IterListProvider(["HuggingFaceMedia", "PollinationsImage"]),
+)
+
+sd_3_5_large = ImageModel(
+    name="sd-3.5-large",
+    base_provider="Stability AI",
+    best_provider=IterListProvider(["HuggingFaceMedia", "HuggingSpace"]),
+)
+
+### Black Forest Labs ###
+flux = ImageModel(
+    name="flux",
+    base_provider="Black Forest Labs",
+    best_provider=IterListProvider(
+        ["HuggingFaceMedia", "PollinationsImage", "Together", "HuggingSpace"]
+    ),
+)
+
+flux_pro = ImageModel(
+    name="flux-pro",
+    base_provider="Black Forest Labs",
+    best_provider=IterListProvider(["PollinationsImage", "Together"]),
+)
+flux_kontext_max = ImageModel(
+    name="flux-kontext",
+    base_provider="Black Forest Labs",
+    best_provider=IterListProvider(["Pollinations", "Together"]),
+)
+
 
 class ModelUtils:
-    convert: dict[str, Model] = {
-        # gpt-3.5
-        'gpt-3.5-turbo'          : gpt_35_turbo,
-        'gpt-3.5-turbo-0613'     : gpt_35_turbo_0613,
-        'gpt-3.5-turbo-16k'      : gpt_35_turbo_16k,
-        'gpt-3.5-turbo-16k-0613' : gpt_35_turbo_16k_0613,
-        
-        'gpt-3.5-long': gpt_35_long,
-        
-        # gpt-4
-        'gpt-4'          : gpt_4,
-        'gpt-4-0613'     : gpt_4_0613,
-        'gpt-4-32k'      : gpt_4_32k,
-        'gpt-4-32k-0613' : gpt_4_32k_0613,
+    """
+    Utility class for mapping string identifiers to Model instances.
+    Now uses automatic discovery instead of manual mapping.
+    """
 
-        # Llama 2
-        'llama2-7b' : llama2_7b,
-        'llama2-13b': llama2_13b,
-        'llama2-70b': llama2_70b,
-        
-        # Bard
-        'palm2'       : palm,
-        'palm'        : palm,
-        'google'      : palm,
-        'google-bard' : palm,
-        'google-palm' : palm,
-        'bard'        : palm,
-        
-        # H2o
-        'falcon-40b' : falcon_40b,
-        'falcon-7b'  : falcon_7b,
-        'llama-13b'  : llama_13b,
-        
-        # Vercel
-        #'claude-instant-v1' : claude_instant_v1,
-        #'claude-v1'         : claude_v1,
-        #'claude-v2'         : claude_v2,
-        'command-nightly'   : command_nightly,
-        'gpt-neox-20b'      : gpt_neox_20b,
-        'santacoder'        : santacoder,
-        'bloom'             : bloom,
-        'flan-t5-xxl'       : flan_t5_xxl,
-        'code-davinci-002'  : code_davinci_002,
-        'text-ada-001'      : text_ada_001,
-        'text-babbage-001'  : text_babbage_001,
-        'text-curie-001'    : text_curie_001,
-        'text-davinci-002'  : text_davinci_002,
-        'text-davinci-003'  : text_davinci_003,
-        'llama70b-v2-chat'  : llama70b_v2_chat,
-        'llama13b-v2-chat'  : llama13b_v2_chat,
-        'llama7b-v2-chat'   : llama7b_v2_chat,
-        
-        'oasst-sft-1-pythia-12b'           : oasst_sft_1_pythia_12b,
-        'oasst-sft-4-pythia-12b-epoch-3.5' : oasst_sft_4_pythia_12b_epoch_35,
-        'command-light-nightly'            : command_light_nightly,
+    convert: Dict[str, Model] = {}
 
-        'pi': pi
-    }
+    @classmethod
+    def refresh(cls):
+        """Refresh the model registry and update convert"""
+        cls.convert = ModelRegistry.all_models()
 
-_all_models = list(ModelUtils.convert.keys())
+    @classmethod
+    def get_model(cls, name: str) -> Optional[Model]:
+        """Get model by name or alias"""
+        model = ModelRegistry.get(name)
+        if model is None and isinstance(name, str) and name.startswith("gemini-"):
+            model = Model(
+                name=name,
+                base_provider="Google",
+                best_provider=IterListProvider(["Gemini", "GeminiPro", "GeminiCLI"]),
+            )
+            cls.refresh()
+        return model
+
+    @classmethod
+    def register_alias(cls, alias: str, model_name: str):
+        """Register an alias for a model"""
+        ModelRegistry._aliases[alias] = model_name
+
+
+# Fill the convert dictionary
+ModelUtils.convert = ModelRegistry.all_models()
+
+
+# Create a list of all models and their providers
+def _get_best_providers(model: Model) -> List:
+    """Get list of working providers for a model"""
+    if model.best_provider is None:
+        return []
+
+    if isinstance(model.best_provider, IterListProvider):
+        return model.best_provider.providers
+
+    return [model.best_provider]
+
+
+# Generate __models__ using the auto-discovered models
+__models__ = {
+    name: (model, _get_best_providers(model))
+    for name, model in ModelRegistry.all_models().items()
+    if name and _get_best_providers(model)
+}
+
+# Generate _all_models list
+_all_models = list(__models__.keys())
+
+# Backward compatibility - ensure Model.__all__() returns the correct list
+Model.__all__ = staticmethod(lambda: _all_models)
