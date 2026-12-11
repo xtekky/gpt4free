@@ -16,12 +16,14 @@ from ...image import to_bytes
 from ...tools.media import merge_media
 from ..helper import filter_none, format_media_prompt
 from ..Pollinations import Pollinations
+from ...tools.auth import AuthManager
 from ... import debug
 
 
 class PollinationsAudio(AsyncGeneratorProvider, ProviderModelMixin):
     label = "PollinationsAudio"
     parent = Pollinations.__name__
+    url = "https://pollinations.ai"
     active_by_default = False
     working = True
     supports_stream = False

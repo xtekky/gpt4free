@@ -1,6 +1,6 @@
 """Public client API for g4f.
 
-This module intentionally exposes only :class:`Client` and :class:`AsyncClient`.
+This module exposes :class:`Client` and :class:`AsyncClient`.
 Supporting machinery (factories, provider resolution, response models and
 helpers) lives in the sibling modules and is imported privately here.
 """
@@ -32,8 +32,9 @@ from . import service as _service
 from . import stubs as _stubs
 from . import types as _types
 from .types import Client as _BaseClient
+from .factory import ClientFactory, create_custom_provider
 
-__all__ = ["Client", "AsyncClient"]
+__all__ = ["Client", "AsyncClient", "ClientFactory", "create_custom_provider"]
 
 try:
     anext  # Python 3.8+

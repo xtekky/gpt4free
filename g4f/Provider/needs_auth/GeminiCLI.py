@@ -1032,6 +1032,7 @@ class GeminiCLIProvider:
 
 class GeminiCLI(AsyncGeneratorProvider, ProviderModelMixin):
     label = "Google Gemini CLI"
+    url = "https://cloud.google.com/code-assist"
     login_url = "https://github.com/GewoonJaap/gemini-cli-openai"
 
     default_model = "gemini-3-pro-preview"

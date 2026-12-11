@@ -37,9 +37,12 @@ KNOWN_MODEL_IDS = {
 GEMINI_ERROR_MESSAGES = {
     1013: "Gemini encountered a temporary generation error",
     1037: "Gemini usage limit exceeded for the requested model",
+    1040: "Gemini asks you to accept its updated Terms of Service",
     1050: "The requested Gemini model is inconsistent with the conversation",
     1052: "The requested Gemini model header is invalid or unavailable",
     1060: "Gemini temporarily blocked this IP address",
+    1095: "Gemini refused this request for now",
+    1100: "Gemini could not read the attachment",
 }
 
 
@@ -62,6 +65,151 @@ def get_nested_value(value, path, default=None):
             return default
         current = current[key]
     return default if current is None else current
+
+
+def get_field(container, index, default=None):
+    """Read a Gemini rich-block field.
+
+    Gemini sometimes stores field N at list index N and sometimes stores it in a
+    sparse trailing object under the string key str(N + 1).
+    """
+    if not isinstance(container, list) or not container:
+        return default
+    value = container[index] if index < len(container) else None
+    is_plain_object = isinstance(value, dict)
+    if (
+        value is None
+        or is_plain_object
+        or (isinstance(value, list) and not value)
+    ):
+        tail = container[-1]
+        if isinstance(tail, dict):
+            sparse = tail.get(str(index + 1), default)
+            if sparse is not None:
+                value = sparse
+    return default if value is None else value
+
+
+def extract_candidate_content(candidate: list) -> tuple[str, str]:
+    """Return (text, thoughts) from a Gemini candidate."""
+    text = get_nested_value(candidate, [1, 0], "")
+    thoughts = get_nested_value(candidate, [37, 0, 0], "")
+    if not isinstance(thoughts, str):
+        thoughts = ""
+    if not isinstance(text, str):
+        text = ""
+    if re.match(r"^https?://googleusercontent\.com/card_content/\d+", text):
+        card = get_nested_value(candidate, [22, 0])
+        if isinstance(card, str) and card:
+            text = card
+    text = re.sub(r"https?://googleusercontent\.com/(?:\w+/)+\d+\n*", "", text)
+    return text, thoughts
+
+
+def extract_candidate_state(candidate: list) -> tuple[int, bool]:
+    state = get_nested_value(candidate, [8, 0], 0)
+    if not isinstance(state, int):
+        state = 0
+    rich = get_nested_value(candidate, [12])
+    busy = get_field(rich, 6) is not None
+    return state, busy
+
+
+def _is_http_link(value) -> bool:
+    return isinstance(value, str) and bool(re.match(r"^https?://\S+$", value)) and not value.startswith("http://googleusercontent.com/")
+
+
+def _find_links(node, out=None, depth=0):
+    if out is None:
+        out = []
+    if depth > 14 or len(out) >= 24:
+        return out
+    if isinstance(node, str):
+        if _is_http_link(node) and node not in out:
+            out.append(node)
+    elif isinstance(node, list):
+        for item in node:
+            _find_links(item, out, depth + 1)
+    elif isinstance(node, dict):
+        for item in node.values():
+            _find_links(item, out, depth + 1)
+    return out
+
+
+def _pick_pair(link_list, whole=None):
+    urls = []
+    if isinstance(link_list, list):
+        for item in link_list:
+            if _is_http_link(item):
+                urls.append(item)
+    if not urls and whole is not None:
+        urls = _find_links(whole, [], 0)
+    if not urls:
+        return None
+    if len(urls) >= 2:
+        return {"thumb": urls[0], "url": urls[1]}
+    return {"thumb": "", "url": urls[0]}
+
+
+def extract_rich_media(candidate: list) -> dict:
+    """Extract web images, generated images, video/gif and music from rich block [12]."""
+    rich = get_nested_value(candidate, [12])
+    result = {"generated_images": [], "web_images": [], "videos": [], "audio": []}
+    if not isinstance(rich, list):
+        return result
+
+    # Generated images: field 7 -> [0] list, per item [0][3][3]
+    made = get_nested_value(get_field(rich, 7, []), [0], [])
+    if isinstance(made, list):
+        for item in made:
+            img = get_nested_value(item, [0, 3, 3])
+            if isinstance(img, list):
+                for part in img:
+                    if isinstance(part, str) and part.startswith("http"):
+                        result["generated_images"].append(part)
+                        break
+            elif isinstance(img, str) and img.startswith("http"):
+                result["generated_images"].append(img)
+
+    # Web images: field 1
+    web = get_field(rich, 1)
+    if isinstance(web, list):
+        for item in web:
+            url = get_nested_value(item, [0, 0, 0])
+            if not _is_http_link(url):
+                continue
+            alt = get_nested_value(item, [0, 4])
+            if not isinstance(alt, str) or not alt:
+                alt = get_nested_value(item, [7, 0], "")
+            source = get_nested_value(item, [1, 0, 0])
+            result["web_images"].append({
+                "url": url,
+                "alt": alt[:120] if isinstance(alt, str) else "",
+                "source": source if _is_http_link(source) else "",
+            })
+
+    # Video/GIF: field 59 -> [0][0][0][0][7] = [thumbnail, video]
+    video = get_field(rich, 59)
+    if video is not None:
+        pair = _pick_pair(get_nested_value(video, [0, 0, 0, 0, 7]), video)
+        if pair:
+            result["videos"].append(pair)
+
+    # Music: field 86 -> [0][1][7] = [cover, mp3], [1][1][7] = [cover, mp4]
+    music = get_field(rich, 86)
+    if music is not None:
+        audio_pair = _pick_pair(get_nested_value(music, [0, 1, 7]))
+        video_pair = _pick_pair(get_nested_value(music, [1, 1, 7]))
+        if not audio_pair and not video_pair:
+            audio_pair = _pick_pair(None, music)
+        if audio_pair or video_pair:
+            result["audio"].append({
+                "url": (audio_pair or {}).get("url", ""),
+                "thumb": (audio_pair or video_pair or {}).get("thumb", ""),
+                "video_url": (video_pair or {}).get("url", ""),
+            })
+
+    return result
 
 
 def _utf16_char_count(value: str, start: int, units: int) -> tuple[int, int]:

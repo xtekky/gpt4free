@@ -712,6 +712,7 @@ class AgentTools(AsyncGeneratorProvider):
     provider/model selections are passed through as ``ProviderInfo`` chunks.
     """
 
+    url = "https://g4f.dev"
     working = True
     supports_native_tools = True
     use_stream_timeout = False

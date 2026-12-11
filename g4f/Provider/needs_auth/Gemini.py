@@ -28,6 +28,7 @@ from ...providers.response import (
     TitleGeneration,
     YouTubeResponse,
     ProviderInfo,
+    VideoResponse,
 )
 from ...requests.raise_for_status import raise_for_status
 from ...requests.aiohttp import get_connector
@@ -58,8 +59,11 @@ from .gemini_utils import (
     MODEL_FAMILIES,
     MODEL_HEADER_KEY,
     build_model_headers as _build_model_headers,
+    extract_candidate_content as _extract_candidate_content,
+    extract_candidate_state as _extract_candidate_state,
     extract_gemini_error_code as _extract_gemini_error_code,
     extract_reasoning as _extract_reasoning,
+    extract_rich_media as _extract_rich_media,
     get_nested_value as _get_nested_value,
     iter_wrb_payloads as _iter_wrb_payloads,
     parse_account_models as _parse_account_models,
@@ -110,6 +114,7 @@ BUILD_LABEL_PATTERN = re.compile(r"boq_assistant-bard-web-server_[A-Za-z0-9_.-]+
 XSRF_PATTERN = re.compile(r'SNlM0e(?:\\?"|"):\\?"(.*?)(?:\\?"|")')
 SID_PATTERN = re.compile(r'FdrFJe(?:\\?"|"):\\?"([\d-]+)(?:\\?"|")')
 PUSH_ID_PATTERN = re.compile(r'qKIAYe(?:\\?"|"):\\?"(.*?)(?:\\?"|")')
+PCTX_PATTERN = re.compile(r'Ylro7b(?:\\?"|"):\\?"(.*?)(?:\\?"|")')
 INTERNAL_CODE_PATTERN = re.compile(
     r"```(?:python|javascript|text)\?"
     r"code_(?:reference|stdout)&code_event_index=\d+\n"
@@ -345,6 +350,7 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
     _sid: str = None
     _bl: str = REQUEST_BL_PARAM
     _upload_push_id: str = UPLOAD_IMAGE_HEADERS["push-id"]
+    _pctx: str = ""
     _metadata_fetched_at: float = 0
     _metadata_cookie_key: tuple[str | None, str | None] | None = None
     _metadata_auth_user: int | str = None
@@ -548,7 +554,7 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
             **RESPONSE_HEADER_LIMITS,
         ) as session:
             await cls.fetch_snlm0e(session, cls._cookies)
-        return {"sid": cls._sid, "bl": cls._bl, "push_id": cls._upload_push_id}
+        return {"sid": cls._sid, "bl": cls._bl, "push_id": cls._upload_push_id, "pctx": cls._pctx}
 
     @classmethod
     async def get_models(
@@ -608,8 +614,11 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
         auth_user: int | str = None,
         think_override: int = None,
         expanded_thinking: bool = None,
+        temporary: bool = None,
         **kwargs,
     ) -> AsyncResult:
+        if temporary is None:
+            temporary = kwargs.get("action") is not None and kwargs.get("conversation_id") is None
         messages = _normalize_messages(messages)
         model = model or cls.default_model
         if audio is not None or model == "gemini-audio":
@@ -646,6 +655,8 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
             model,
             request_cookies,
         )
+        if conversation is not None and getattr(conversation, "temporary", False):
+            temporary = True
         prompt = _resolve_gemini_prompt(messages, prompt, conversation)
         if not isinstance(prompt, str) or not prompt.strip():
             raise ValueError("Prompt cannot be empty")
@@ -746,6 +757,8 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
                                 uploads=uploads,
                                 tools=kwargs.get("tools"),
                                 request_uuid=request_uuid,
+                                temporary=temporary,
+                                gem_id=kwargs.get("gem_id"),
                             )
                         ),
                     ]
@@ -842,8 +855,12 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
                 last_reasoning = ""
                 youtube_ids = []
                 images_yielded = False
+                web_images_yielded = False
+                media_yielded = False
                 error_buffer = ""
                 routed_model = None
+                last_state = 0
+                conversation_meta = None
                 async for line_text in _iter_response_lines(
                     response.content, stream_timeout
                 ):
@@ -877,7 +894,7 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
                             continue
                         if return_conversation and authenticated_session:
                             try:
-                                yield Conversation(
+                                conversation_meta = Conversation(
                                     response_part[1][0],
                                     response_part[1][1],
                                     response_part[4][0][0],
@@ -887,7 +904,9 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
                                         if conversation is not None
                                         else 1
                                     ),
+                                    temporary=bool(kwargs.get("temporary", False)),
                                 )
+                                yield conversation_meta
                             except (IndexError, TypeError):
                                 pass
 
@@ -900,6 +919,10 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
                                     yield match.group(1)
 
                         content = _extract_response_content(response_part)
+                        candidate = _get_nested_value(response_part, [4, 0])
+                        if isinstance(candidate, list):
+                            last_candidate = candidate
+                            last_state, last_busy = _extract_candidate_state(candidate)
                         if content is None:
                             continue
                         if routed_model is None:
@@ -978,52 +1001,98 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
                     else:
                         yield content
                     last_content = content
-                    has_images = False
-                    try:
-                        if (
-                            not images_yielded
-                            and len(response_part[4][0]) >= 13
-                            and response_part[4][0][12]
-                            and len(response_part[4][0][12]) >= 8
-                            and response_part[4][0][12][7]
-                            and response_part[4][0][12][7][0]
-                        ):
-                            has_images = True
-                    except (TypeError, IndexError, KeyError):
-                        pass
 
-                    if not images_yielded and (image_prompt or has_images):
-                        try:
-                            images = []
-                            for image in response_part[4][0][12][7][0]:
-                                img_data = image[0][3][3]
-                                if isinstance(img_data, list):
-                                    for item in img_data:
-                                        if isinstance(item, str) and item.startswith(
-                                            "http"
-                                        ):
-                                            images.append(item + "=s2048")
-                                            break
-                                elif isinstance(img_data, str):
-                                    images.append(img_data + "=s2048")
+                    if isinstance(candidate, list):
+                        rich_media = _extract_rich_media(candidate)
+                        images = rich_media.get("generated_images", [])
+                        if not images_yielded and (image_prompt or images):
                             if images:
-                                prompt = (
+                                prompt_text = (
                                     image_prompt.replace("a fake image", "")
                                     if image_prompt
                                     else "Generated Image"
                                 )
                                 yield ImageResponse(
-                                    images, prompt, {"cookies": request_cookies}
+                                    [img + "=s2048" if "googleusercontent.com" in img and "=s" not in img else img for img in images],
+                                    prompt_text,
+                                    {"cookies": request_cookies},
                                 )
                                 image_prompt = None
                                 images_yielded = True
-                        except (TypeError, IndexError, KeyError):
-                            pass
+                        web_images = rich_media.get("web_images", [])
+                        if not web_images_yielded and web_images:
+                            # Yield web images as a separate ImageResponse with sources
+                            urls = [item["url"] for item in web_images if item.get("url")]
+                            alts = [item.get("alt") or "Web image" for item in web_images if item.get("url")]
+                            if urls:
+                                yield ImageResponse(urls, " / ".join(alts[:3]), {"cookies": request_cookies, "web_images": web_images})
+                                web_images_yielded = True
+                        if not media_yielded:
+                            for video in rich_media.get("videos", []):
+                                if video.get("url"):
+                                    yield VideoResponse(
+                                        video["url"],
+                                        "Generated media",
+                                        {"cookies": request_cookies, "thumbnail": video.get("thumb", "")},
+                                    )
+                                    media_yielded = True
+                            for audio in rich_media.get("audio", []):
+                                if audio.get("url"):
+                                    yield AudioResponse(audio["url"], "", cookies=request_cookies, thumbnail=audio.get("thumb", ""), video_url=audio.get("video_url", ""))
+                                    media_yielded = True
+
                     new_youtube_ids = list(find_youtube_ids(content))
                     if new_youtube_ids:
                         youtube_ids.extend(new_youtube_ids)
                         yield YouTubeResponse(new_youtube_ids)
-                if not last_content and not images_yielded:
+
+                # If stream ended without a final answer but we have conversation IDs, try history read-back
+                if (not last_content or (last_state == 1 and not images_yielded and not media_yielded)) and conversation_meta is not None and not getattr(conversation, "temporary", False):
+                    recovered = await cls._recover_late_answer(
+                        session=session,
+                        cookies=request_cookies,
+                        auth_user=auth_user,
+                        conversation_id=conversation_meta.conversation_id,
+                        response_id=conversation_meta.response_id,
+                        language=language,
+                    )
+                    if recovered:
+                        candidate = recovered
+                        text, thoughts = _extract_candidate_content(candidate)
+                        if thoughts and not last_reasoning:
+                            yield Reasoning(thoughts, status="🤔")
+                        if text and not last_content:
+                            yield text
+                            last_content = text
+                        rich_media = _extract_rich_media(candidate)
+                        images = rich_media.get("generated_images", [])
+                        if images and not images_yielded:
+                            yield ImageResponse(
+                                [img + "=s2048" if "googleusercontent.com" in img and "=s" not in img else img for img in images],
+                                "Generated Image",
+                                {"cookies": request_cookies},
+                            )
+                            images_yielded = True
+                        web_images = rich_media.get("web_images", [])
+                        if web_images and not web_images_yielded:
+                            urls = [item["url"] for item in web_images if item.get("url")]
+                            alts = [item.get("alt") or "Web image" for item in web_images if item.get("url")]
+                            if urls:
+                                yield ImageResponse(urls, " / ".join(alts[:3]), {"cookies": request_cookies, "web_images": web_images})
+                                web_images_yielded = True
+                        if not media_yielded:
+                            for video in rich_media.get("videos", []):
+                                if video.get("url"):
+                                    yield VideoResponse(video["url"], "Generated media", {"cookies": request_cookies, "thumbnail": video.get("thumb", "")})
+                                    media_yielded = True
+                            for audio in rich_media.get("audio", []):
+                                if audio.get("url"):
+                                    yield AudioResponse(audio["url"], "", cookies=request_cookies, thumbnail=audio.get("thumb", ""), video_url=audio.get("video_url", ""))
+                                    media_yielded = True
+
+                if not last_content and not images_yielded and not web_images_yielded and not media_yielded:
+                    if last_state == 1:
+                        raise ResponseError("Gemini is still generating the answer (state pending)")
                     raise ResponseError("Gemini stream ended without a response")
 
     @classmethod
@@ -1073,17 +1142,20 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
         uploads: list[list[str, str]] = None,
         tools: list[list[str]] = None,
         request_uuid: str = None,
+        temporary: bool = False,
+        gem_id: str = None,
     ) -> list:
-        image_list = (
-            [[[image_url, 1], image_name] for image_url, image_name in uploads]
-            if uploads
-            else []
-        )
+        image_list = []
+        if uploads:
+            for image_url, image_name in uploads:
+                # Prefer the form observed in rev bridge.js ([[ref, 1], name]).
+                # Keep compatibility with existing callers that pass plain refs.
+                image_list.append([[image_url, 1], image_name])
         turn_index = (
             getattr(conversation, "turn_index", 0) if conversation is not None else 0
         )
         request = [None] * 97
-        request[0] = [prompt, 0, None, image_list, None, None, 0]
+        request[0] = [prompt, 0, None, image_list or None, None, None, 0]
         request[1] = [language]
         request[2] = [
             "" if conversation is None else conversation.conversation_id,
@@ -1105,9 +1177,13 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
         request[11] = 0
         request[17] = [[turn_index]]
         request[18] = 0
+        if gem_id:
+            request[19] = gem_id
         request[27] = 1
         request[30] = [4]
         request[41] = [1]
+        if temporary:
+            request[45] = 1
         request[53] = 0
         request[59] = request_uuid or str(uuid.uuid4())
         request[61] = []
@@ -1129,6 +1205,37 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
         request_cookies = cookies if cookies is not None else cls._cookies
         semaphore = asyncio.Semaphore(MAX_CONCURRENT_UPLOADS)
 
+        def _valid_identifier(text: str) -> bool:
+            return bool(text) and text.startswith("/") and "<" not in text and "\n" not in text
+
+        async def upload_form(image: bytes, image_name: str = None):
+            form_url = "https://content-push.googleapis.com/upload"
+            name = image_name or "file"
+            boundary = f"----gemini{uuid.uuid4().hex}"
+            body = (
+                (
+                    f"--{boundary}\r\n"
+                    f'Content-Disposition: form-data; name="file"; filename="{name.replace(chr(34), "")}"\r\n'
+                    f"Content-Type: application/octet-stream\r\n\r\n"
+                ).encode()
+                + image
+                + f"\r\n--{boundary}--\r\n".encode()
+            )
+            headers = {
+                "Content-Type": f"multipart/form-data; boundary={boundary}",
+                "Push-ID": cls._upload_push_id,
+                "X-Tenant-Id": "bard-storage",
+                "Origin": "https://gemini.google.com",
+                "Referer": "https://gemini.google.com/",
+                "User-Agent": REQUEST_HEADERS["user-agent"],
+            }
+            async with session.post(form_url, headers=headers, data=body, cookies=request_cookies) as response:
+                await raise_for_status(response)
+                identifier = (await response.text()).strip()
+                if not _valid_identifier(identifier):
+                    raise ResponseError(f"Gemini form upload returned an invalid identifier: {identifier[:160]}")
+                return [identifier, image_name]
+
         async def upload_image(image: bytes, image_name: str = None):
             async with semaphore:
                 image = to_bytes(image)
@@ -1137,55 +1244,61 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
                     "push-id": cls._upload_push_id,
                     "x-goog-upload-header-content-length": str(len(image)),
                 }
+                if cls._pctx:
+                    upload_headers["x-client-pctx"] = cls._pctx
 
-                async with session.options(
-                    UPLOAD_IMAGE_URL,
-                    headers=upload_headers,
-                    cookies=request_cookies,
-                ) as response:
-                    await raise_for_status(response)
+                try:
+                    async with session.options(
+                        UPLOAD_IMAGE_URL,
+                        headers=upload_headers,
+                        cookies=request_cookies,
+                    ) as response:
+                        await raise_for_status(response)
 
-                headers = {
-                    **upload_headers,
-                    "size": str(len(image)),
-                    "x-goog-upload-command": "start",
-                }
-                data = f"File name: {image_name}" if image_name else None
-                async with session.post(
-                    UPLOAD_IMAGE_URL,
-                    headers=headers,
-                    data=data,
-                    cookies=request_cookies,
-                ) as response:
-                    await raise_for_status(response)
-                    upload_url = response.headers.get("X-Goog-Upload-Url")
-                    if not upload_url:
-                        raise ResponseError(
-                            "Gemini upload did not return an upload URL"
-                        )
+                    headers = {
+                        **upload_headers,
+                        "size": str(len(image)),
+                        "x-goog-upload-command": "start",
+                    }
+                    data = f"File name: {image_name}" if image_name else None
+                    async with session.post(
+                        UPLOAD_IMAGE_URL,
+                        headers=headers,
+                        data=data,
+                        cookies=request_cookies,
+                    ) as response:
+                        await raise_for_status(response)
+                        upload_url = response.headers.get("X-Goog-Upload-Url")
+                        if not upload_url:
+                            raise ResponseError(
+                                "Gemini upload did not return an upload URL"
+                            )
 
-                async with session.options(
-                    upload_url,
-                    headers=headers,
-                    cookies=request_cookies,
-                ) as response:
-                    await raise_for_status(response)
+                    async with session.options(
+                        upload_url,
+                        headers=headers,
+                        cookies=request_cookies,
+                    ) as response:
+                        await raise_for_status(response)
 
-                headers["x-goog-upload-command"] = "upload, finalize"
-                headers["X-Goog-Upload-Offset"] = "0"
-                async with session.post(
-                    upload_url,
-                    headers=headers,
-                    data=image,
-                    cookies=request_cookies,
-                ) as response:
-                    await raise_for_status(response)
-                    identifier = (await response.text()).strip()
-                    if not identifier:
-                        raise ResponseError(
-                            "Gemini upload returned an empty identifier"
-                        )
-                    return [identifier, image_name]
+                    headers["x-goog-upload-command"] = "upload, finalize"
+                    headers["X-Goog-Upload-Offset"] = "0"
+                    async with session.post(
+                        upload_url,
+                        headers=headers,
+                        data=image,
+                        cookies=request_cookies,
+                    ) as response:
+                        await raise_for_status(response)
+                        identifier = (await response.text()).strip()
+                        if not _valid_identifier(identifier):
+                            raise ResponseError(
+                                f"Gemini upload returned an invalid identifier: {identifier[:160]}"
+                            )
+                        return [identifier, image_name]
+                except Exception:
+                    # Fallback to the one-request form upload used by rev/Transfer.java.
+                    return await upload_form(image, image_name)
 
         return await asyncio.gather(
             *[upload_image(image, image_name) for image, image_name in media]
@@ -1212,6 +1325,9 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
         push_id_match = PUSH_ID_PATTERN.search(response_text)
         if push_id_match:
             cls._upload_push_id = push_id_match.group(1)
+        pctx_match = PCTX_PATTERN.search(response_text)
+        if pctx_match:
+            cls._pctx = pctx_match.group(1)
         sid_match = SID_PATTERN.search(response_text)
         if sid_match:
             cls._sid = sid_match.group(1)
@@ -1219,6 +1335,208 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
         elif cookies:
             cls.active_by_default = False
         cls._metadata_fetched_at = time.time()
+
+    @classmethod
+    async def _recover_late_answer(
+        cls,
+        session: ClientSession,
+        cookies: Cookies,
+        auth_user: int | str | None,
+        conversation_id: str,
+        response_id: str,
+        language: str = "en",
+        max_attempts: int = 8,
+        gap_seconds: float = 2.0,
+    ):
+        """Read a finished answer from Gemini history (hNvQHb) when the stream ended pending."""
+        if not conversation_id:
+            return None
+        prefix = _account_prefix(auth_user)
+        headers = {
+            "Content-Type": "application/x-www-form-urlencoded;charset=utf-8",
+            "Referer": f"{cls.url}{prefix}/app",
+        }
+        if prefix:
+            headers["X-Goog-AuthUser"] = str(auth_user)
+        authorization = _make_sapisid_hash(cookies)
+        if authorization:
+            headers["Authorization"] = authorization
+        for _ in range(max(1, max_attempts)):
+            params = {
+                "rpcids": "hNvQHb",
+                "hl": language,
+                "_reqid": random.randint(100_000, 999_999),
+                "rt": "c",
+                "source-path": f"{prefix}/app" if prefix else "/app",
+                "bl": cls._bl,
+            }
+            if cls._sid:
+                params["f.sid"] = cls._sid
+            payload = [conversation_id, 3, None, 1, [1], [4], None, 1]
+            data = {"f.req": json.dumps([[["hNvQHb", json.dumps(payload), None, "generic"]]])}
+            if cls._snlm0e:
+                data["at"] = cls._snlm0e
+            try:
+                async with session.post(
+                    f"{cls.url}{prefix}/_/BardChatUi/data/batchexecute",
+                    params=params,
+                    headers=headers,
+                    data=data,
+                    cookies=cookies,
+                ) as response:
+                    await raise_for_status(response)
+                    body = await response.text()
+            except Exception:
+                await asyncio.sleep(gap_seconds)
+                continue
+
+            result = None
+            for frame in _parse_google_frames(body)[0]:
+                if _get_nested_value(frame, [1]) != "hNvQHb":
+                    continue
+                inner = _get_nested_value(frame, [2])
+                if isinstance(inner, str):
+                    try:
+                        result = json.loads(inner)
+                    except Exception:
+                        result = None
+                break
+            if result is None:
+                # also try generic WRB payload parsing
+                for payload_str in _iter_wrb_payloads(_parse_google_frames(body)[0]):
+                    try:
+                        parsed = json.loads(payload_str)
+                    except Exception:
+                        continue
+                    if isinstance(parsed, list) and _get_nested_value(parsed, [0]) is not None:
+                        result = parsed
+                        break
+            turns = _get_nested_value(result, [0], [])
+            candidate = None
+            if isinstance(turns, list):
+                for turn in turns:
+                    if response_id and _get_nested_value(turn, [0, 1]) == response_id:
+                        candidate = _get_nested_value(turn, [3, 0, 0])
+                        break
+                if candidate is None and not response_id and turns:
+                    candidate = _get_nested_value(turns[0], [3, 0, 0])
+            if isinstance(candidate, list):
+                state, busy = _extract_candidate_state(candidate)
+                rich = _extract_rich_media(candidate)
+                has_media = bool(rich.get("generated_images") or rich.get("web_images") or rich.get("videos") or rich.get("audio"))
+                text, _ = _extract_candidate_content(candidate)
+                if has_media or state == 2 or (text and not busy):
+                    return candidate
+            await asyncio.sleep(gap_seconds)
+        return None
+
+    @classmethod
+    async def _rpc(
+        cls,
+        session: ClientSession,
+        cookies: Cookies,
+        auth_user: int | str | None,
+        rpcid: str,
+        payload,
+        language: str = "en",
+        source_path: str = "/app",
+    ):
+        prefix = _account_prefix(auth_user)
+        params = {
+            "rpcids": rpcid,
+            "hl": language,
+            "_reqid": random.randint(100_000, 999_999),
+            "rt": "c",
+            "source-path": f"{prefix}{source_path}" if prefix else source_path,
+            "bl": cls._bl,
+        }
+        if cls._sid:
+            params["f.sid"] = cls._sid
+        headers = {
+            "Content-Type": "application/x-www-form-urlencoded;charset=utf-8",
+            "Referer": f"{cls.url}{prefix}/app",
+        }
+        if prefix:
+            headers["X-Goog-AuthUser"] = str(auth_user)
+        authorization = _make_sapisid_hash(cookies)
+        if authorization:
+            headers["Authorization"] = authorization
+        data = {"f.req": json.dumps([[ [rpcid, json.dumps(payload), None, "generic"] ]])}
+        if cls._snlm0e:
+            data["at"] = cls._snlm0e
+        async with session.post(
+            f"{cls.url}{prefix}/_/BardChatUi/data/batchexecute",
+            params=params,
+            headers=headers,
+            data=data,
+            cookies=cookies,
+        ) as response:
+            await raise_for_status(response)
+            body = await response.text()
+        for frame in _parse_google_frames(body)[0]:
+            if _get_nested_value(frame, [1]) != rpcid:
+                continue
+            inner = _get_nested_value(frame, [2])
+            if isinstance(inner, str):
+                try:
+                    return json.loads(inner)
+                except Exception:
+                    return None
+            return None
+        return None
+
+    @classmethod
+    async def create_gem(
+        cls,
+        name: str,
+        prompt: str,
+        proxy: str = None,
+        cookies: Cookies = None,
+        auth_user: int | str = None,
+        language: str = "en",
+    ) -> str:
+        """Create a Gemini Gem and return its id."""
+        if cookies is not None:
+            cls._cookies = cookies
+        elif cls._cookies is None:
+            cls._cookies = await get_cookies_async(GOOGLE_COOKIE_DOMAIN, False, True)
+        request_cookies = dict(cls._cookies or {})
+        async with ClientSession(headers=REQUEST_HEADERS, connector=get_connector(proxy=proxy), **RESPONSE_HEADER_LIMITS) as session:
+            if not cls._snlm0e:
+                await cls.fetch_snlm0e(session, request_cookies, auth_user)
+            fields = [name, "", prompt, None, None, None, None, None, 0, None, 1, None, None, None, []]
+            result = await cls._rpc(session, request_cookies, auth_user, "oMH3Zd", [fields], language=language)
+            gem_id = _get_nested_value(result, [0])
+            if not isinstance(gem_id, str) or not gem_id:
+                raise ResponseError("Gem was not created")
+            return gem_id
+
+    @classmethod
+    async def update_gem(
+        cls,
+        gem_id: str,
+        name: str,
+        prompt: str,
+        proxy: str = None,
+        cookies: Cookies = None,
+        auth_user: int | str = None,
+        language: str = "en",
+    ) -> str:
+        """Update an existing Gemini Gem, falling back to create if update fails."""
+        if cookies is not None:
+            cls._cookies = cookies
+        elif cls._cookies is None:
+            cls._cookies = await get_cookies_async(GOOGLE_COOKIE_DOMAIN, False, True)
+        request_cookies = dict(cls._cookies or {})
+        async with ClientSession(headers=REQUEST_HEADERS, connector=get_connector(proxy=proxy), **RESPONSE_HEADER_LIMITS) as session:
+            if not cls._snlm0e:
+                await cls.fetch_snlm0e(session, request_cookies, auth_user)
+            fields = [name, "", prompt, None, None, None, None, None, 0, None, 1, None, None, None, []]
+            try:
+                await cls._rpc(session, request_cookies, auth_user, "kHv0Vd", [gem_id, fields + [0]], language=language)
+                return gem_id
+            except Exception:
+                return await cls.create_gem(name, prompt, proxy=proxy, cookies=request_cookies, auth_user=auth_user, language=language)
 
 
 class Conversation(JsonConversation):
@@ -1229,12 +1547,14 @@ class Conversation(JsonConversation):
         choice_id: str,
         model: str,
         turn_index: int = 0,
+        temporary: bool = False,
     ) -> None:
         self.conversation_id = conversation_id
         self.response_id = response_id
         self.choice_id = choice_id
         self.model = model
         self.turn_index = turn_index
+        self.temporary = temporary
 
 
 async def iter_filter_base64(chunks: AsyncIterator[bytes]) -> AsyncIterator[bytes]:

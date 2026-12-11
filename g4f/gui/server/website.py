@@ -229,6 +229,8 @@ class Website:
             "/providers/": {"function": self._providers, "methods": ["GET"]},
             "/providers.html": {"function": self._providers, "methods": ["GET"]},
             "/providers/<name>": {"function": self._provider_detail, "methods": ["GET"]},
+            "/docs/": {"function": self._docs, "methods": ["GET"]},
+            "/docs/<path:filename>": {"function": self._docs, "methods": ["GET"]},
         }
 
     def _headers(self):
@@ -668,6 +670,10 @@ class Website:
         if locale and locale != "en":
             filename = f"{locale}/{filename}"
         return with_mobile_mcp_bootstrap(render(filename, STATIC_URL), filename)
+
+    def _docs(self, filename=""):
+        filename = f"docs/{filename}" if filename else "docs/index.html"
+        return render(filename)
 
     def _private(self, filename=""):
         filename = f"private/{filename}" if filename else "private/index.html"
