@@ -5,8 +5,8 @@ This module provides MCP tool implementations that wrap gpt4free capabilities:
 - WebScrapeTool: Web page scraping and content extraction
 - ImageGenerationTool: Image generation using various AI providers
 - PythonExecuteTool: Safe Python code execution with whitelisted modules
-- ShellExecuteTool: Shell/terminal command execution (host mode only —
-  disabled automatically when safe mode is active, e.g. inside sandboxes)
+- ShellExecuteTool: Shell/terminal command execution (disabled automatically
+  when safe mode is active, e.g. on normal host installs)
 - FileReadTool: Read files from the workspace directory (supports startLine/endLine)
 - FileSearchTool: Search files and file contents in the workspace
 - FileWriteTool: Write files to the workspace directory
@@ -508,13 +508,11 @@ SHELL_MAX_OUTPUT = 40_000
 
 
 class ShellExecuteTool(MCPTool):
-    """Shell / terminal command execution tool (host mode only).
+    """Shell / terminal command execution tool.
 
     Runs a shell command on the host and returns stdout, stderr and the exit
-    code.  The tool is only activated outside sandboxes: when safe mode is
-    active (auto-enabled inside detected containers/sandboxes) the server
-    does not register this tool at all, and execution is refused as a second
-    line of defense.
+    code. When safe mode is active, the server does not register this tool,
+    and execution is refused as a second line of defense.
     """
 
     @property
@@ -522,8 +520,8 @@ class ShellExecuteTool(MCPTool):
         return (
             "Execute a shell/terminal command and return stdout, stderr and "
             "the exit code. The working directory defaults to the workspace "
-            "directory. Only available outside sandboxes: the tool is "
-            "disabled automatically when safe mode is active."
+            "directory. The tool is disabled automatically when safe mode "
+            "is active."
         )
 
     @property

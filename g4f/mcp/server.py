@@ -6,12 +6,11 @@ The server exposes tools for:
 - Web search
 - Web scraping
 - Image generation
-- Shell / terminal command execution (host mode only)
+- Shell / terminal command execution
 
 Sandbox detection (see :mod:`g4f.mcp.sandbox`) decides safe mode: inside a
-detected container/sandbox the server starts in safe mode and the
-shell/terminal execution tool stays disabled; on a normal host install the
-``shell_execute`` tool is activated.
+detected container/sandbox safe mode is disabled and the shell/terminal
+execution tool is activated; on a normal host install safe mode is enabled.
 """
 
 from __future__ import annotations
@@ -170,7 +169,7 @@ class MCPServer:
             safe_mode: When ``True`` the server starts in safe mode, where
                 callers cannot expand the Python sandbox module allowlist and
                 listing the workspace root directory is blocked.  When
-                ``None`` (default) safe mode is auto-enabled when the process
+                ``None`` (default) safe mode is auto-disabled when the process
                 runs inside a detected sandbox/container.
         """
         self.sandboxed = detect_sandbox()
@@ -219,8 +218,7 @@ class MCPServer:
         # Android on-device actions are provided by the app's native MCP
         # server. They stay absent on hosts that do not enable the bridge.
         self.tools.update(get_mobile_tools())
-        # Shell / terminal command execution is only activated outside
-        # sandboxes: safe mode (explicit or auto-detected) keeps it disabled.
+        # Safe mode (explicit or auto-detected) keeps shell execution disabled.
         self.shell_enabled = not safe_mode and shell_tool_enabled()
         if self.shell_enabled:
             self.tools["shell_execute"] = ShellExecuteTool()
@@ -307,7 +305,7 @@ class MCPServer:
                     if tool_name == "shell_execute" and self.safe_mode:
                         message = (
                             "Tool 'shell_execute' is disabled: the server runs in "
-                            "safe mode (sandboxed environment detected)"
+                            "safe mode"
                         )
                     return MCPResponse(
                         jsonrpc="2.0",
@@ -1001,8 +999,8 @@ def main(
         port: Port to bind HTTP server to (only used when http=True)
         safe: True forces safe mode, False forces it off; ``None`` (default)
             auto-detects sandboxing — inside a container/sandbox safe mode is
-            enabled automatically and the shell/terminal execution tool stays
-            disabled, on a normal host install it is activated.
+            disabled automatically and the shell/terminal execution tool is
+            activated, while a normal host install uses safe mode.
     """
     server = MCPServer(safe_mode=safe, github_token=os.environ.get("GITHUB_TOKEN"))
     sys.stderr.write(

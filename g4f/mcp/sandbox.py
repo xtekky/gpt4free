@@ -6,11 +6,10 @@ execution tool.  Whether those tools may exist depends on the environment the
 server runs in:
 
 - **Sandboxed / containerized** (Docker, Podman, Kubernetes, LXC, Flatpak,
-  Snap, …): the deployment is typically shared or publicly reachable, so the
-  server switches to *safe mode* automatically and the shell/terminal
-  execution tool stays **disabled**.
-- **Normal host install**: no sandbox detected, safe mode stays off and the
-  ``shell_execute`` tool is **activated**.
+  Snap, …): safe mode is disabled automatically and the shell/terminal
+  execution tool is **activated**.
+- **Normal host install**: safe mode is enabled automatically and the
+  ``shell_execute`` tool stays **disabled**.
 
 All detection is passive (marker files, ``/proc`` cgroup data and well-known
 environment variables) — no subprocesses are spawned.
@@ -149,20 +148,20 @@ def detect_sandbox(refresh: bool = False) -> bool:
 def safe_mode_enabled() -> bool:
     """Return ``True`` when the MCP server should run in safe mode.
 
-    Safe mode is auto-enabled inside a detected sandbox; ``G4F_MCP_SAFE_MODE``
+    Safe mode is disabled inside a detected sandbox; ``G4F_MCP_SAFE_MODE``
     overrides the automatic decision.
     """
     override = _env_flag("G4F_MCP_SAFE_MODE")
     if override is not None:
         return override
-    return detect_sandbox()
+    return not detect_sandbox()
 
 
 def shell_tool_enabled() -> bool:
     """Return ``True`` when the shell / terminal execution tool may be active.
 
-    The ``shell_execute`` tool is only activated outside sandboxes (normal
-    host installs); ``G4F_MCP_SHELL`` overrides the automatic decision.
+    The ``shell_execute`` tool is activated inside detected sandboxes by
+    default; ``G4F_MCP_SHELL`` overrides the automatic decision.
     """
     override = _env_flag("G4F_MCP_SHELL")
     if override is not None:

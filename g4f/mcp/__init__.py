@@ -6,8 +6,8 @@ through the Model Context Protocol standard, allowing AI assistants to access:
 - Web scraping capabilities
 - Image generation using various providers
 - Safe Python code execution
-- Shell / terminal command execution (host mode only — disabled automatically
-  when safe mode is active, e.g. inside detected sandboxes/containers)
+- Shell / terminal command execution (disabled automatically when safe mode
+  is active, e.g. on normal host installs)
 - Workspace file management (read, write, list, delete) in the workspace
   directory (``~/.g4f/workspace`` by default, overridable with ``G4F_DIR``)
 - .pa.py custom provider loading and execution

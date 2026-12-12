@@ -1037,15 +1037,17 @@ class Api:
     def get_mcp_server(self):
         """Lazily create the shared MCP server used by the /mcp route.
 
-        Safe mode is auto-detected via :mod:`g4f.mcp.sandbox`: inside a
-        sandboxed/containerized deployment the server runs in safe mode and
-        the shell/terminal execution tool stays disabled; on a normal host
-        install it is activated.
+        Demo mode always enables safe mode. Otherwise safe mode is disabled
+        automatically inside a detected sandbox and enabled on a normal
+        host, unless ``G4F_MCP_SAFE_MODE`` overrides the decision.
         """
         if self._mcp_server is None:
             from g4f.mcp.server import MCPServer
 
-            self._mcp_server = MCPServer(github_token=os.environ.get("GITHUB_TOKEN"))
+            self._mcp_server = MCPServer(
+                safe_mode=True if AppConfig.demo else None,
+                github_token=os.environ.get("GITHUB_TOKEN"),
+            )
         return self._mcp_server
 
     security = HTTPBearer(auto_error=False)

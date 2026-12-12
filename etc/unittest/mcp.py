@@ -1065,10 +1065,16 @@ class TestWorkspaceFileServing(unittest.TestCase):
     def setUp(self):
         """Skip if FastAPI / uvicorn are not installed."""
         try:
-            import fastapi  # noqa: F401
+            from fastapi.testclient import TestClient
             import uvicorn  # noqa: F401
-        except ImportError:
-            self.skipTest("fastapi or uvicorn not installed")
+            import g4f.api
+
+            self.client = TestClient(
+                g4f.api.create_app(), base_url="https://workspace.test:8443"
+            )
+        except (ImportError, RuntimeError) as exc:
+            self.skipTest(f"FastAPI TestClient unavailable: {exc}")
+
         from g4f.mcp.pa_provider import get_workspace_dir
 
         self.workspace = get_workspace_dir()
@@ -1086,6 +1092,8 @@ class TestWorkspaceFileServing(unittest.TestCase):
         self.env_file.write_text("SECRET_KEY=abc123")
 
     def tearDown(self):
+        if hasattr(self, "client"):
+            self.client.close()
         for f in [
             self.html_file,
             self.css_file,
@@ -1096,100 +1104,59 @@ class TestWorkspaceFileServing(unittest.TestCase):
             if f.exists():
                 f.unlink()
 
-    def _safe_types_defined(self) -> str:
-        """Return the register_routes source for safe-type assertions."""
-        import g4f.api as api_mod
-        import inspect
-
-        return inspect.getsource(api_mod.Api.register_routes)
-
     def test_allowed_types_present(self):
         """HTML, CSS, JS must be in the allowed-types whitelist."""
-        src = self._safe_types_defined()
-        self.assertIn("text/html", src)
-        self.assertIn("text/css", src)
-        self.assertIn("application/javascript", src)
+        expected_types = {
+            "test_page.html": "text/html",
+            "test_style.css": "text/css",
+            "test_script.js": "application/javascript",
+        }
+        for filename, expected_type in expected_types.items():
+            with self.subTest(filename=filename):
+                response = self.client.get(f"/pa/files/{filename}")
+                self.assertEqual(response.status_code, 200)
+                self.assertTrue(response.headers["content-type"].startswith(expected_type))
 
     def test_env_extension_not_in_whitelist(self):
         """.env files must not be serveable."""
-        src = self._safe_types_defined()
-        self.assertNotIn(
-            '"env"', src, ".env extension must not be in the safe-types whitelist"
-        )
-        self.assertNotIn(
-            "'env'", src, ".env extension must not be in the safe-types whitelist"
-        )
+        response = self.client.get("/pa/files/test.env")
+        self.assertEqual(response.status_code, 403)
 
     def test_workspace_file_route_defined(self):
         """The /pa/files/{file_path:path} route must be registered."""
-        import g4f.api as api_mod
-        import inspect
-
-        src = inspect.getsource(api_mod.Api.register_routes)
-        self.assertIn("/pa/files/{file_path:path}", src)
+        response = self.client.get("/pa/files/test_page.html")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.text, self.html_file.read_text())
 
     def test_traversal_blocked_by_logic(self):
-        """The traversal check must use resolved().relative_to() logic."""
-        import g4f.api as api_mod
-        import inspect
-
-        src = inspect.getsource(api_mod.Api.register_routes)
-        self.assertIn("relative_to", src, "Path traversal check missing")
+        """Encoded parent-directory traversal must be rejected."""
+        response = self.client.get("/pa/files/%2E%2E%2Ftest_page.html")
+        self.assertEqual(response.status_code, 403)
 
     def test_security_headers_present(self):
         """Security headers must be applied to served files."""
-        import g4f.api as api_mod
-        import inspect
-
-        src = inspect.getsource(api_mod.Api.register_routes)
-        self.assertIn("X-Content-Type-Options", src)
-        self.assertIn("X-Frame-Options", src)
-        self.assertIn("Content-Security-Policy", src)
-        self.assertIn("Permissions-Policy", src)
-        self.assertIn(
-            "connect-src 'none'", src, "CSP should block outbound connections"
-        )
-        self.assertIn(
-            "object-src 'none'", src, "CSP should block object/embed elements"
-        )
+        response = self.client.get("/pa/files/test_page.html")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["x-content-type-options"], "nosniff")
+        self.assertEqual(response.headers["x-frame-options"], "SAMEORIGIN")
+        self.assertIn("Content-Security-Policy", response.headers)
+        self.assertIn("Permissions-Policy", response.headers)
+        self.assertIn("connect-src 'none'", response.headers["content-security-policy"])
+        self.assertIn("object-src 'none'", response.headers["content-security-policy"])
 
     def test_html_served_with_csp_sandbox(self):
         """HTML files must be served with CSP sandbox to isolate their origin."""
-        import g4f.api as api_mod
-        import inspect
-
-        src = inspect.getsource(api_mod.Api.register_routes)
-        # sandbox without allow-same-origin forces a null origin on the page,
-        # which prevents localStorage / sessionStorage / cookie access.
-        self.assertIn(
-            "sandbox allow-scripts",
-            src,
-            "HTML files must be served with CSP sandbox directive",
-        )
+        response = self.client.get("/pa/files/test_page.html")
+        csp = response.headers["content-security-policy"]
+        self.assertIn("sandbox allow-scripts", csp)
+        self.assertNotIn("allow-same-origin", csp)
 
     def test_request_origin_used_in_csp(self):
         """CSP source directives must use the request origin, not 'self'."""
-        import g4f.api as api_mod
-        import inspect
-
-        src = inspect.getsource(api_mod.Api.register_routes)
-        # The route must derive the origin from the ASGI scope, not the
-        # client-controlled Host header.
-        self.assertIn(
-            "request_origin",
-            src,
-            "CSP must use the actual request origin, not static 'self'",
-        )
-        self.assertIn(
-            "request.url.scheme",
-            src,
-            "Route must extract scheme from request.url (ASGI scope)",
-        )
-        self.assertIn(
-            "request.url.netloc",
-            src,
-            "Route must extract netloc from request.url (ASGI scope), not Host header",
-        )
+        response = self.client.get("/pa/files/test_page.html")
+        csp = response.headers["content-security-policy"]
+        self.assertIn("default-src https://workspace.test:8443", csp)
+        self.assertNotIn("default-src 'self'", csp)
 
 
 class TestSandboxDetection(unittest.TestCase):
@@ -1214,10 +1181,10 @@ class TestSandboxDetection(unittest.TestCase):
 
         self.assertIsInstance(detect_sandbox(), bool)
 
-    def test_safe_mode_follows_detection(self):
+    def test_safe_mode_is_inverse_of_detection(self):
         from g4f.mcp.sandbox import detect_sandbox, safe_mode_enabled
 
-        self.assertEqual(safe_mode_enabled(), detect_sandbox())
+        self.assertEqual(safe_mode_enabled(), not detect_sandbox())
 
     def test_shell_is_inverse_of_safe_mode(self):
         from g4f.mcp.sandbox import safe_mode_enabled, shell_tool_enabled
@@ -1225,10 +1192,17 @@ class TestSandboxDetection(unittest.TestCase):
         self.assertEqual(shell_tool_enabled(), not safe_mode_enabled())
 
     def test_env_override_forces_sandbox(self):
-        from g4f.mcp.sandbox import detect_sandbox, get_sandbox_reasons
+        from g4f.mcp.sandbox import (
+            detect_sandbox,
+            get_sandbox_reasons,
+            safe_mode_enabled,
+            shell_tool_enabled,
+        )
 
         os.environ["G4F_SANDBOX"] = "1"
         self.assertTrue(detect_sandbox())
+        self.assertFalse(safe_mode_enabled())
+        self.assertTrue(shell_tool_enabled())
         self.assertTrue(get_sandbox_reasons())
 
     def test_env_override_forces_no_sandbox(self):
@@ -1240,8 +1214,8 @@ class TestSandboxDetection(unittest.TestCase):
 
         os.environ["G4F_SANDBOX"] = "0"
         self.assertFalse(detect_sandbox())
-        self.assertFalse(safe_mode_enabled())
-        self.assertTrue(shell_tool_enabled())
+        self.assertTrue(safe_mode_enabled())
+        self.assertFalse(shell_tool_enabled())
 
     def test_env_override_forces_safe_mode(self):
         from g4f.mcp.sandbox import safe_mode_enabled, shell_tool_enabled
@@ -1720,3 +1694,17 @@ class TestMCPApiRoute(unittest.TestCase):
         data = response.json()
         tool_names = [tool["name"] for tool in data["tools"]]
         self.assertEqual("shell_execute" in tool_names, shell_tool_enabled())
+
+    def test_demo_mode_forces_mcp_safe_mode(self):
+        from fastapi.testclient import TestClient
+        import g4f.api
+        from g4f.config import AppConfig
+
+        with mock.patch.object(AppConfig, "demo", True):
+            client = TestClient(g4f.api.create_app())
+
+        data = client.get("/mcp").json()
+        tool_names = [tool["name"] for tool in data["tools"]]
+        self.assertTrue(data["safe_mode"])
+        self.assertFalse(data["shell_execute"])
+        self.assertNotIn("shell_execute", tool_names)

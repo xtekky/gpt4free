@@ -321,9 +321,9 @@ def get_mcp_parser(exit_on_error: bool = True) -> ArgumentParser:
         action="store_true",
         help=(
             "Force safe mode: module allowlist cannot be overridden and workspace "
-            "root cannot be listed. Safe mode is auto-enabled when a sandbox or "
+            "root cannot be listed. Safe mode is auto-disabled when a sandbox or "
             "container is detected; the shell/terminal execution tool is only "
-            "activated outside sandboxes."
+            "activated inside sandboxes by default."
         ),
     )
     return mcp_parser
