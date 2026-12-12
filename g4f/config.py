@@ -91,6 +91,9 @@ class AppConfig:
     stream_timeout: int = DEFAULT_STREAM_TIMEOUT
     disable_custom_api_key: bool = False
     g4f_space_api_key: Optional[str] = None
+    # MCP server safe mode for the /mcp route: True forces it on, False
+    # disables it, None auto-detects (off only inside a sandbox/container).
+    mcp_safe_mode: Optional[bool] = None
 
     @classmethod
     def set_config(cls, **data):

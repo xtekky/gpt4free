@@ -184,6 +184,14 @@ class AbstractClientFactory:
                     api_key = AppConfig.g4f_api_key
                 base_url = config.get("baseUrl", config.get("backupUrl"))
                 if not base_url:
+                    provider_label = config.get("provider")
+                    if provider_label:
+                        try:
+                            return ProviderUtils.get_by_label(provider_label)
+                        except ValueError as e:
+                            raise ValueError(
+                                "No valid base URL found for provider."
+                            ) from e
                     raise ValueError("No valid base URL found for provider.")
                 return create_custom_provider(
                     base_url=base_url

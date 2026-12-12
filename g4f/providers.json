@@ -256,22 +256,6 @@
     "login": false
   },
   {
-    "name": "DeepSeek",
-    "label": "DeepSeek",
-    "parent": null,
-    "image": 0,
-    "audio": 0,
-    "video": 0,
-    "vision": false,
-    "nodriver": false,
-    "hf_space": false,
-    "active_by_default": true,
-    "auth": true,
-    "login_url": null,
-    "live": 0,
-    "login": false
-  },
-  {
     "name": "DuckDuckGo",
     "label": "DuckDuckGo",
     "parent": null,
@@ -651,23 +635,7 @@
     "hf_space": false,
     "active_by_default": true,
     "auth": false,
-    "login_url": null,
-    "live": 0,
-    "login": false
-  },
-  {
-    "name": "LLM7",
-    "label": "LLM7",
-    "parent": null,
-    "image": 0,
-    "audio": 0,
-    "video": 0,
-    "vision": false,
-    "nodriver": false,
-    "hf_space": false,
-    "active_by_default": true,
-    "auth": false,
-    "login_url": null,
+    "login_url": "https://app.kilo.ai",
     "live": 0,
     "login": false
   },

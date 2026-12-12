@@ -76,6 +76,23 @@ class TestLiveProviderRegistry(unittest.TestCase):
         )
         self.assertEqual(provider.default_model, "auto")
 
+    def test_url_less_registry_entry_resolves_provider_label(self):
+        from g4f.Provider.free.KiloCode import KiloCode
+
+        AbstractClientFactory._live_providers = {
+            "providers": {"kilo": {"provider": "Kilo"}},
+            "defaultModels": {},
+        }
+        self.assertIs(AbstractClientFactory.create_provider(None, "kilo"), KiloCode)
+
+    def test_unknown_url_less_registry_entry_still_fails(self):
+        AbstractClientFactory._live_providers = {
+            "providers": {"missing": {"provider": "not-a-provider"}},
+            "defaultModels": {},
+        }
+        with self.assertRaisesRegex(ValueError, "No valid base URL"):
+            AbstractClientFactory.create_provider(None, "missing")
+
 
 if __name__ == "__main__":
     unittest.main()

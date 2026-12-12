@@ -77,7 +77,7 @@ class Api:
         provider: str, api_key: "str | None" = None, base_url: "str | None" = None, ignored: "list | None" = None
     ):
         def get_model_data(
-            provider: ProviderModelMixin, model: str, default: bool = False
+            provider: type[ProviderModelMixin], model: str | dict, default: bool = False
         ) -> dict:
             model_id = model.get("id") if isinstance(model, dict) else model
             tags = get_model_tags(provider, model_id, model)

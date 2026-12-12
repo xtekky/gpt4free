@@ -624,3 +624,26 @@ class TestEnsureRolesInContents(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestAntigravityModelList(unittest.IsolatedAsyncioTestCase):
+    async def test_disabled_models_are_not_listed(self):
+        from unittest.mock import AsyncMock, MagicMock, patch
+        from g4f.Provider.needs_auth.Antigravity import Antigravity
+
+        manager = MagicMock()
+        manager.initialize_auth = AsyncMock()
+        manager.get_project_id.return_value = "project"
+        manager.call_endpoint = AsyncMock(return_value={"models": {
+            "gemini-3-flash": {"recommended": True},
+            "claude-opus-5-5-disabled": {"disabled": True, "tagTitle": "Paid Pro"},
+            "claude-sonnet-4-6": {},
+            "internal-model": {"isInternal": True},
+            "tab_flash_lite_preview": {},
+        }})
+        with patch.object(Antigravity, "_get_auth_manager", return_value=manager):
+            models = await Antigravity._fetch_models()
+
+        self.assertIn("gemini-3-flash", models)
+        self.assertIn("gemini-claude-sonnet-4-6", models)
+        self.assertFalse([m for m in models if "disabled" in m or "internal" in m or m.startswith("tab_")])

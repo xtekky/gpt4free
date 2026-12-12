@@ -60,6 +60,27 @@ class TestCLI(unittest.TestCase):
             run_api_args(args)
             self.assertEqual(os.environ.get("G4F_API_KEY"), "reload-key")
 
+    def test_run_api_args_mcp_safe_mode(self):
+        parser = get_api_parser(exit_on_error=False)
+        self.assertIsNone(parser.parse_args([]).mcp_safe_mode)
+        for value, expected, env in (("off", False, "0"), ("on", True, "1"), ("auto", None, None)):
+            args = parser.parse_args(["--mcp-safe-mode", value, "--disable-pa-auto-download"])
+            with patch("g4f.api.run_api"), patch.object(
+                AppConfig, "mcp_safe_mode", None
+            ), patch.dict(os.environ, {"G4F_MCP_SAFE_MODE": "x"}, clear=False):
+                run_api_args(args)
+                self.assertIs(AppConfig.mcp_safe_mode, expected)
+                self.assertEqual(os.environ.get("G4F_MCP_SAFE_MODE"), env)
+
+    def test_api_mcp_server_respects_safe_mode(self):
+        from g4f.api import Api
+        from fastapi import FastAPI
+
+        for demo, setting, expected in ((False, False, False), (False, True, True), (True, False, True)):
+            with patch.object(AppConfig, "demo", demo), patch.object(AppConfig, "mcp_safe_mode", setting):
+                api = Api(FastAPI())
+                self.assertIs(api.get_mcp_server().safe_mode, expected)
+
 
 if __name__ == "__main__":
     unittest.main()

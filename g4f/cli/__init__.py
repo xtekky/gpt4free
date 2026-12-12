@@ -123,6 +123,18 @@ def get_api_parser(exit_on_error: bool = True) -> ArgumentParser:
     api_parser.add_argument("--reload", action="store_true", help="Enable hot reload.")
     api_parser.add_argument("--no-reload", action="store_true", help="Disable hot reload.")
     api_parser.add_argument("--demo", action="store_true", help="Enable demo mode.")
+    api_parser.add_argument(
+        "--mcp-safe-mode",
+        choices=["auto", "on", "off"],
+        default=None,
+        help=(
+            "Safe mode of the /mcp server: 'on' forces it, 'off' disables it "
+            "(module allowlist can be overridden, workspace root can be listed), "
+            "'auto' (default) disables it only inside a detected sandbox or "
+            "container. Demo mode always keeps safe mode on. "
+            "Env: G4F_MCP_SAFE_MODE=1|0."
+        ),
+    )
 
     api_parser.add_argument(
         "--timeout",
@@ -236,6 +248,16 @@ def run_api_args(args):
     # those child processes enable authentication too.
     if args.g4f_api_key:
         os.environ["G4F_API_KEY"] = args.g4f_api_key
+
+    # MCP safe mode: exported as well, so reloader/worker processes and the
+    # sandbox auto-detection (G4F_MCP_SAFE_MODE override) agree.
+    mcp_safe_mode = getattr(args, "mcp_safe_mode", None)
+    if mcp_safe_mode in ("on", "off"):
+        AppConfig.mcp_safe_mode = mcp_safe_mode == "on"
+        os.environ["G4F_MCP_SAFE_MODE"] = "1" if AppConfig.mcp_safe_mode else "0"
+    elif mcp_safe_mode == "auto":
+        AppConfig.mcp_safe_mode = None
+        os.environ.pop("G4F_MCP_SAFE_MODE", None)
 
     if args.ignored_providers:
         from ..Provider import ProviderLoader

@@ -2946,10 +2946,15 @@ class Antigravity(AsyncGeneratorProvider, ProviderModelMixin):
             )
             models_dict = response.get("models", {})
             if isinstance(models_dict, dict):
+                # Skip internal/tab-completion models and models the account
+                # cannot use ("disabled": true, e.g. "claude-opus-5-5-disabled"
+                # tagged "Paid Pro").
                 raw_models = [
                     key
                     for key, value in models_dict.items()
-                    if not value.get("isInternal", False) and not key.startswith("tab_")
+                    if not value.get("isInternal", False)
+                    and not value.get("disabled", False)
+                    and not key.startswith("tab_")
                 ]
                 expanded_models = []
                 for m in raw_models:

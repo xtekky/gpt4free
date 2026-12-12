@@ -72,6 +72,19 @@ class TestApiHealth(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json(), {"ok": True, "status": 200})
 
+    def test_quota_provider_health_route_serializes_quota(self):
+        from g4f.client.factory import create_custom_provider
+
+        provider = create_custom_provider(
+            base_url="https://upstream.example/v1",
+            quota_url="https://upstream.example/quota",
+        )
+        with patch("g4f.api.AbstractClientFactory.create_provider", return_value=provider), \
+             patch.object(provider, "get_quota", return_value={"remaining": 42}):
+            resp = self.client.get("/api/dummy/health")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["quota"], {"remaining": 42})
+
     def test_provider_without_health_returns_500(self):
         with patch(
             "g4f.api.AbstractClientFactory.create_provider",
@@ -107,6 +120,17 @@ class TestOpenaiTemplateHealth(unittest.TestCase):
             backup_url="https://proxy.example/v1",
             **kwargs,
         )
+
+    def test_quota_health_serializes_awaited_result(self):
+        provider = self._provider(quota_url="https://upstream.example/quota")
+
+        async def fake_quota(api_key=None):
+            return {"remaining": 42, "key": api_key}
+
+        with patch.object(provider, "get_quota", side_effect=fake_quota):
+            result = asyncio.run(provider.get_health(api_key="test-key"))
+
+        self.assertEqual(result["quota"], {"remaining": 42, "key": "test-key"})
 
     def test_probes_backup_url_models_first(self):
         provider = self._provider()
