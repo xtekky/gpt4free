@@ -118,7 +118,7 @@ slim = [
     "python-multipart",
     "a2wsgi",
     "pypdf2",
-    "python-docx"
+    "python-docx",
     "python-dotenv",
     "ddgs",
     "pystray",
