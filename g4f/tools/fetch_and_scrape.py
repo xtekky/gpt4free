@@ -144,9 +144,11 @@ async def fetch_and_scrape(
             url.encode(errors="ignore")
             + str([max_words, add_source, add_metadata]).encode(errors="ignore")
         ).hexdigest()
+        url_parts = url.split("?")[0].split("//")
+        cache_name = url_parts[1] if len(url_parts) > 1 else url_parts[0]
         cache_file = (
             cache_dir
-            / f"{quote_plus(url.split('?')[0].split('//')[1].replace('/', ' ')[:48])}.{date.today()}.{md5_hash[:16]}.cache"
+            / f"{quote_plus(cache_name.replace('/', ' ')[:48])}.{date.today()}.{md5_hash[:16]}.cache"
         )
         if cache_file.exists():
             return cache_file.read_text()
