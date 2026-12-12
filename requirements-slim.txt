@@ -15,7 +15,6 @@ beautifulsoup4
 aiohttp_socks
 cryptography
 python-multipart
-markitdown[all]
 a2wsgi
 python-dotenv
 ddgs

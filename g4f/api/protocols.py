@@ -263,7 +263,7 @@ class _ToolCallAccumulator:
             elif not tc.get("id") and tc.get("index") in self._by_index:
                 key = self._by_index[tc["index"]]
             elif not tc.get("id") and not tc.get("name") and self.calls:
-                key = next(reversed(self.calls))
+                key = next(iter(reversed(self.calls)))
             if key is None:
                 call_id = tc.get("id") or _new_id("call_")
                 call = {"id": call_id, "name": tc.get("name") or "", "arguments": ""}

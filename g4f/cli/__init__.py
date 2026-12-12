@@ -413,7 +413,8 @@ def run_tray_args(args):
     Falls back to API server if system tray or display is unavailable (e.g. headless Docker).
     """
     try:
-        from ..tray import run_tray
+        from importlib import import_module
+        run_tray = import_module("g4f.tray").run_tray
 
         run_tray(
             port=args.port,

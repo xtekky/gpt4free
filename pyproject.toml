@@ -116,8 +116,9 @@ slim = [
     "aiohttp_socks",
     "cryptography",
     "python-multipart",
-    "markitdown[all]",
     "a2wsgi",
+    "pypdf2",
+    "python-docx"
     "python-dotenv",
     "ddgs",
     "pystray",
