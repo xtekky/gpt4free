@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Dict, List, Optional
 
 from .Provider import ProviderType, IterListProvider
-from .Provider.AgentTools import AgentTools
+from .Provider.free.AgentTools import AgentTools
 
 
 class ModelRegistry:

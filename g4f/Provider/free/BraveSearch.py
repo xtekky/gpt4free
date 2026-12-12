@@ -5,9 +5,9 @@ import base64
 import os
 from urllib.parse import urlencode, quote
 
-from ..typing import AsyncResult, Messages, ImageType
-from ..requests import StreamSession, raise_for_status
-from ..providers.response import (
+from ...typing import AsyncResult, Messages, ImageType
+from ...requests import StreamSession, raise_for_status
+from ...providers.response import (
     ProviderInfo,
     JsonConversation,
     Sources,
@@ -15,10 +15,10 @@ from ..providers.response import (
     Usage,
     Reasoning,
 )
-from ..image import to_bytes
-from ..tools.media import merge_media
-from ..providers.base_provider import AsyncGeneratorProvider, ProviderModelMixin
-from .. import debug
+from ...image import to_bytes
+from ...tools.media import merge_media
+from ...providers.base_provider import AsyncGeneratorProvider, ProviderModelMixin
+from ... import debug
 
 
 BRAVE_URL = "https://search.brave.com"

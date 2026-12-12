@@ -6,10 +6,10 @@ import hashlib
 from aiohttp import ClientSession, FormData
 from typing import AsyncGenerator
 
-from ..typing import AsyncResult, Messages
-from .base_provider import AsyncGeneratorProvider, ProviderModelMixin
-from ..providers.response import ImageResponse, Sources
-from ..image import to_bytes
+from ...typing import AsyncResult, Messages
+from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
+from ...providers.response import ImageResponse, Sources
+from ...image import to_bytes
 
 
 class DeepAI(AsyncGeneratorProvider, ProviderModelMixin):

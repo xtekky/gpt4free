@@ -457,7 +457,7 @@ def read_cookie_files(
         from dotenv import load_dotenv
 
         env_path = os.path.join(dir_path, ".env")
-        load_dotenv(env_path, override=True)
+        load_dotenv(env_path, override=False)
         debug.log(f"Loaded env vars from {env_path}: {os.path.exists(env_path)}")
     except ImportError:
         debug.error("Warning: 'python-dotenv' is not installed. Env vars not loaded.")

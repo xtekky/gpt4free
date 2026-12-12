@@ -18,22 +18,22 @@ try:
     has_curl_cffi = True
 except ImportError:
     has_curl_cffi = False
-from ..requests.cdp_browser import cdp, CDPTab
+from ...requests.cdp_browser import cdp, CDPTab
 
-from .base_provider import AsyncAuthedProvider, ProviderModelMixin
-from .openai.har_file import get_headers, get_har_files
-from ..typing import AsyncResult, Messages, MediaListType
-from ..errors import MissingRequirementsError, NoValidHarFileError, MissingAuthError
-from ..providers.response import *
-from ..tools.media import merge_media
-from ..requests import get_nodriver, DEFAULT_HEADERS, has_cdp
-from ..image import to_bytes, is_accepted_format
-from .helper import get_last_user_message
-from ..files import get_bucket_dir
-from ..tools.files import read_bucket
-from ..cookies import get_cookies
+from ..base_provider import AsyncAuthedProvider, ProviderModelMixin
+from ..openai.har_file import get_headers, get_har_files
+from ...typing import AsyncResult, Messages, MediaListType
+from ...errors import MissingRequirementsError, NoValidHarFileError, MissingAuthError
+from ...providers.response import *
+from ...tools.media import merge_media
+from ...requests import get_nodriver, DEFAULT_HEADERS, has_cdp
+from ...image import to_bytes, is_accepted_format
+from ..helper import get_last_user_message
+from ...files import get_bucket_dir
+from ...tools.files import read_bucket
+from ...cookies import get_cookies
 from pathlib import Path
-from .. import debug
+from ... import debug
 
 
 class Conversation(JsonConversation):

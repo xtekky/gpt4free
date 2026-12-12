@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from ..Copilot import Copilot
+from ..free.Copilot import Copilot
 
 
 class CopilotAccount(Copilot):

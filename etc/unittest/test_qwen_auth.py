@@ -11,7 +11,7 @@ from time import time
 from threading import Event, Lock
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from g4f.Provider.Qwen import Qwen
+from g4f.Provider.free.Qwen import Qwen
 from g4f.Provider.qwen.session import AUTH_URL, QwenAuth, cached_auth
 from g4f.errors import CloudflareError, MissingAuthError, RateLimitError, ResponseError
 from g4f.providers.response import JsonConversation

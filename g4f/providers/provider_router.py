@@ -272,16 +272,21 @@ class ProviderRouter:
         api_key: Optional[str | dict] = None,
         timeout: float = DEFAULT_PROBE_TIMEOUT,
         refresh: bool = False,
-    ) -> tuple[str, ...]:
+    ) -> Union[tuple[str, ...], dict[str, dict]]:
         name = getattr(provider, "__name__", str(provider))
         static = tuple(_static_models(provider))
         status: ProviderAuthStatus = AuthManager.get_auth_status(provider, api_key)
+        cache_key = (
+            f"{name}:{'authenticated' if status.api_key else 'anonymous'}"
+            if getattr(provider, "models_cache_by_auth", False)
+            else name
+        )
         models_needs_auth = bool(getattr(provider, "models_needs_auth", False))
 
         # Never probe a gateway we have no credentials for.  Static metadata
         # (including aliases/default_model) is still useful for matching.
         if models_needs_auth and not status.configured:
-            cls._models_cache[name] = static
+            cls._models_cache[cache_key] = static
             return static
 
         async def _load():
@@ -294,16 +299,25 @@ class ProviderRouter:
                     result = await asyncio.wait_for(
                         asyncio.to_thread(method, **kwargs), timeout=timeout
                     )
-                models = tuple(dict.fromkeys(_as_model_list(result)))
-                cls._models_cache[name] = models
+                if isinstance(result, dict):
+                    models = {
+                        model_id: {**entry, "id": model_id}
+                        for model_id, entry in result.items()
+                        if isinstance(model_id, str)
+                        and model_id
+                        and isinstance(entry, dict)
+                    }
+                else:
+                    models = tuple(dict.fromkeys(_as_model_list(result)))
+                cls._models_cache[cache_key] = models
                 cls.save_caches()
                 return models
             except Exception as e:
                 debug.log(f"ProviderRouter: model discovery failed for {name}: {e}")
-                cls._models_cache[name] = static
+                cls._models_cache[cache_key] = static
                 return static
 
-        cached = cls._models_cache.get(name)
+        cached = cls._models_cache.get(cache_key)
         models_needs_auth = bool(getattr(provider, "models_needs_auth", False))
 
         # Cache without TTL: only revalidate when explicitly refreshed
@@ -314,7 +328,7 @@ class ProviderRouter:
 
         get_models = getattr(provider, "get_models", None)
         if not callable(get_models):
-            cls._models_cache[name] = static
+            cls._models_cache[cache_key] = static
             return static
 
         return await _load()

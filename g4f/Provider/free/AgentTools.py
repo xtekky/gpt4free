@@ -35,9 +35,9 @@ import time
 
 from typing import Optional, Union
 
-from ..typing import AsyncResult, Messages, MediaListType
-from ..providers.base_provider import AsyncGeneratorProvider, get_async_provider_method, wait_for
-from ..providers.response import (
+from ...typing import AsyncResult, Messages, MediaListType
+from ...providers.base_provider import AsyncGeneratorProvider, get_async_provider_method, wait_for
+from ...providers.response import (
     ToolCalls,
     FinishReason,
     Usage,
@@ -46,9 +46,9 @@ from ..providers.response import (
     JsonConversation,
     RawResponse,
 )
-from ..providers.types import ProviderType
-from ..providers.retry_provider import IterListProvider, RotatedProvider
-from ..tools.tool_support import normalize_tool_defs, normalize_tool_calls, parse_tool_calls_from_text
+from ...providers.types import ProviderType
+from ...providers.retry_provider import IterListProvider, RotatedProvider
+from ...tools.tool_support import normalize_tool_defs, normalize_tool_calls, parse_tool_calls_from_text
 
 # Total time budget for one agent request. After this many seconds the agent
 # stops passing responses and yields a final FinishReason("stop").
@@ -306,7 +306,7 @@ def _select_native_provider(inner_provider):
 
     providers = getattr(inner_provider, "providers", None)
     if providers:
-        from ..Provider import ProviderLoader
+        from ...Provider import ProviderLoader
 
         native = []
         for p in providers:
@@ -360,7 +360,7 @@ def _build_tool_prompt(tool_defs: list, tool_choice: Optional[Union[str, dict]])
 
 async def _execute_tool_call(server, call: dict, kwargs: dict) -> tuple:
     """Execute a single MCP tool call."""
-    from ..mcp.server import MCPRequest
+    from ...mcp.server import MCPRequest
 
     fn = call.get("function", {})
     name = fn.get("name")
@@ -591,7 +591,7 @@ async def _run_background_session(session: dict) -> None:
     Executed tool calls are recorded in ``session["events"]`` so a resumed
     request can replay them; the final answer is stored in ``session["result"]``.
     """
-    from ..providers.tool_support import _preprocess_tool_messages, _merge_messages_to_single_user
+    from ...providers.tool_support import _preprocess_tool_messages, _merge_messages_to_single_user
 
     try:
         pending = session.pop("pending", None) or []
@@ -855,9 +855,9 @@ class AgentTools(AsyncGeneratorProvider):
         provider: Optional[Union[ProviderType, str]] = None,
         **kwargs,
     ) -> AsyncResult:
-        from ..client.service import get_model_and_provider
-        from ..providers.tool_support import _preprocess_tool_messages, _merge_messages_to_single_user
-        from ..mcp.server import MCPServer
+        from ...client.service import get_model_and_provider
+        from ...providers.tool_support import _preprocess_tool_messages, _merge_messages_to_single_user
+        from ...mcp.server import MCPServer
 
         api_key = api_key or os.getenv("G4F_AGENT_API_KEY")
 
@@ -874,7 +874,7 @@ class AgentTools(AsyncGeneratorProvider):
             provider = None
 
         if isinstance(provider, str):
-            from ..Provider import ProviderUtils
+            from ...Provider import ProviderUtils
             if provider in ProviderUtils.convert:
                 provider = ProviderUtils.convert[provider]
 
@@ -888,18 +888,18 @@ class AgentTools(AsyncGeneratorProvider):
         # If inner_model_name itself contains Provider:Model (e.g. Pollinations:qwen-coder)
         if ":" in inner_model_name and not inner_model_name.startswith("agent"):
             prov_part, mod_part = inner_model_name.split(":", 1)
-            from ..Provider import ProviderUtils
+            from ...Provider import ProviderUtils
             if prov_part in ProviderUtils.convert:
                 provider = ProviderUtils.convert[prov_part]
                 inner_model_name = mod_part if mod_part else "auto"
 
         # If inner_model_name is itself a Provider name
-        from ..Provider import ProviderUtils
+        from ...Provider import ProviderUtils
         if inner_model_name in ProviderUtils.convert and provider is None:
             provider = ProviderUtils.convert[inner_model_name]
             inner_model_name = getattr(provider, "default_model", "auto") or "auto"
 
-        from ..models import default
+        from ...models import default
         if inner_model_name in ("auto", "agent-tools", "agent", "Agent Tools (MCP)", ""):
             if provider is not None:
                 inner_provider = provider

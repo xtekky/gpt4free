@@ -2,11 +2,11 @@ from __future__ import annotations
 import time
 from aiohttp import ClientSession
 
-from ..typing import AsyncResult, Messages
-from ..requests.raise_for_status import raise_for_status
-from .base_provider import AsyncGeneratorProvider, ProviderModelMixin
-from .helper import format_prompt
-from ..providers.response import FinishReason, JsonConversation
+from ...typing import AsyncResult, Messages
+from ...requests.raise_for_status import raise_for_status
+from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
+from ..helper import format_prompt
+from ...providers.response import FinishReason, JsonConversation
 
 
 class Conversation(JsonConversation):

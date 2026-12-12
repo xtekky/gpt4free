@@ -72,7 +72,7 @@ def get_model_and_provider(
     # Check if model string specifies agent-tools or Provider:Model format
     if isinstance(model, str):
         if model.startswith("agent-tools") or model.startswith("agent:"):
-            from ..Provider.AgentTools import AgentTools
+            from ..Provider.free.AgentTools import AgentTools
             return model, AgentTools
         if ":" in model and not provider:
             splited = model.split(":", 1)

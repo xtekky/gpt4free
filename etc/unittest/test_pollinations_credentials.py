@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from g4f.Provider.Pollinations import Pollinations
+from g4f.Provider.free.Pollinations import Pollinations
 from g4f.tools.auth import AuthManager
 
 

@@ -4,10 +4,10 @@ from typing import Any, Dict
 
 from aiohttp import ClientTimeout
 
-from ..typing import AsyncResult, Messages
-from .base_provider import AsyncGeneratorProvider, ProviderModelMixin
-from .helper import format_prompt
-from ..requests import StreamSession
+from ...typing import AsyncResult, Messages
+from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
+from ..helper import format_prompt
+from ...requests import StreamSession
 
 
 class TeachAnything(AsyncGeneratorProvider, ProviderModelMixin):

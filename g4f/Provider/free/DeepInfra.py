@@ -3,9 +3,9 @@ from __future__ import annotations
 import asyncio
 import requests
 
-from ..requests.cdp import CDPSession
-from .. import debug
-from .template import OpenaiTemplate
+from ...requests.cdp import CDPSession
+from ... import debug
+from ..template import OpenaiTemplate
 
 
 async def _get_turnstile_token_async(model: str) -> str:

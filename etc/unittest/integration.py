@@ -3,7 +3,8 @@ import json
 
 from g4f.client import Client, AsyncClient
 from g4f.client.stubs import ChatCompletion
-from g4f.Provider import Copilot, DDG
+from g4f.Provider.free.Copilot import Copilot
+from g4f.Provider.free.DuckDuckGo import DuckDuckGo as DDG
 
 DEFAULT_MESSAGES = [
     {"role": "system", "content": 'Response in json, Example: {"success": false}'},

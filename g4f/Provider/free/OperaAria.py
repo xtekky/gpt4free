@@ -7,12 +7,12 @@ import base64
 import asyncio
 from aiohttp import ClientSession
 
-from ..typing import AsyncResult, Messages, MediaListType
-from .base_provider import AsyncGeneratorProvider, ProviderModelMixin
-from .helper import format_prompt
-from ..providers.response import JsonConversation, FinishReason, ImageResponse
-from ..image import is_data_an_media
-from ..tools.media import merge_media
+from ...typing import AsyncResult, Messages, MediaListType
+from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
+from ..helper import format_prompt
+from ...providers.response import JsonConversation, FinishReason, ImageResponse
+from ...image import is_data_an_media
+from ...tools.media import merge_media
 
 
 class Conversation(JsonConversation):

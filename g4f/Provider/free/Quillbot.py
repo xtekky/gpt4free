@@ -3,9 +3,9 @@ import uuid
 from aiohttp import ClientSession
 from typing import AsyncGenerator
 
-from ..typing import AsyncResult, Messages
-from .base_provider import AsyncGeneratorProvider, ProviderModelMixin
-from ..providers.helper import format_prompt
+from ...typing import AsyncResult, Messages
+from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
+from ...providers.helper import format_prompt
 
 
 class Quillbot(AsyncGeneratorProvider, ProviderModelMixin):

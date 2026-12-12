@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from .template import OpenaiTemplate
+from ..template import OpenaiTemplate
 
 class OpenRouterFree(OpenaiTemplate):
     label = "OpenRouter (free)"

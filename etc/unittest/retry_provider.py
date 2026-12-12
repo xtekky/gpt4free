@@ -31,9 +31,9 @@ class TestResolveModel(unittest.TestCase):
 
 class TestProviderLoader(unittest.TestCase):
     def test_submodule_does_not_shadow_provider_class(self):
-        # Importing g4f.Provider.ChatGPT sets the module as a package attribute;
+        # Importing g4f.Provider.free.ChatGPT sets the module as a package attribute;
         # accessing the provider must still return the provider class.
-        importlib.import_module("g4f.Provider.ChatGPT")
+        importlib.import_module("g4f.Provider.free.ChatGPT")
         provider = getattr(Provider, "ChatGPT")
         self.assertTrue(getattr(provider, "working", False))
         self.assertIs(provider, ProviderLoader.from_name("ChatGPT"))

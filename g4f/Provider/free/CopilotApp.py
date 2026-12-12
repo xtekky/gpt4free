@@ -4,10 +4,10 @@ import uuid
 import json
 import aiohttp
 
-from .base_provider import AsyncGeneratorProvider, ProviderModelMixin
-from ..typing import AsyncResult, Messages
-from .helper import format_prompt
-from ..providers.response import SourceLink, Sources
+from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
+from ...typing import AsyncResult, Messages
+from ..helper import format_prompt
+from ...providers.response import SourceLink, Sources
 
 
 class CopilotApp(AsyncGeneratorProvider, ProviderModelMixin):

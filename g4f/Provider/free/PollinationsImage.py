@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from typing import Optional
 
-from .helper import format_media_prompt
-from ..typing import AsyncResult, Messages, MediaListType
+from ..helper import format_media_prompt
+from ...typing import AsyncResult, Messages, MediaListType
 from .Pollinations import Pollinations
 
 

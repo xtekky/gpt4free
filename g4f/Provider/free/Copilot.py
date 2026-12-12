@@ -5,15 +5,15 @@ import asyncio
 import base64
 from urllib.parse import parse_qs, urlparse
 
-from ..requests.cdp import CDPSession
+from ...requests.cdp import CDPSession
 
-from .base_provider import AsyncGeneratorProvider, ProviderModelMixin
-from ..typing import AsyncResult, Messages
-from ..errors import MissingAuthError
-from ..providers.response import *
-from ..image import is_accepted_format
-from .helper import get_last_user_message
-from .. import debug
+from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
+from ...typing import AsyncResult, Messages
+from ...errors import MissingAuthError
+from ...providers.response import *
+from ...image import is_accepted_format
+from ..helper import get_last_user_message
+from ... import debug
 
 
 class Conversation(JsonConversation):
@@ -144,15 +144,14 @@ def _normalize_stream_message(msg):
         yield msg
 
 
-class CopilotSession(AsyncGeneratorProvider, ProviderModelMixin):
-    parent = "Copilot"
-    label = "Microsoft Copilot (Session)"
+class Copilot(AsyncGeneratorProvider, ProviderModelMixin):
+    label = "Microsoft Copilot"
     url = "https://copilot.com"
 
     working = True
+    active_by_default = True
     use_nodriver = True
     needs_auth = True
-    active_by_default = True
     use_stream_timeout = False
 
     default_model = "Copilot"
@@ -244,9 +243,7 @@ class CopilotSession(AsyncGeneratorProvider, ProviderModelMixin):
                 if method == "Network.webSocketCreated":
                     # Track the chat websocket, so only its frames are processed
                     ws_url = event.get("url", "")
-                    if ws_url.startswith("wss://copilot.microsoft.com/c/api/chat"):
-                        ws_request_id = event.get("requestId")
-                    elif ws_url.startswith("wss://substrate.office.com/m365Copilot/Chathub"):
+                    if ws_url.startswith("wss://substrate.office.com/m365Copilot/Chathub"):
                         # The office web client streams via the M365 Chathub
                         ws_request_id = event.get("requestId")
                         ws_is_chathub = True

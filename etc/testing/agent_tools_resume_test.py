@@ -4,7 +4,7 @@ import asyncio
 import sys
 
 from g4f.providers.response import ProviderInfo, FinishReason, Usage
-from g4f.Provider.AgentTools import AgentTools, _agent_sessions
+from g4f.Provider.free.AgentTools import AgentTools, _agent_sessions
 
 
 class MockInnerProvider:
@@ -90,7 +90,7 @@ def main():
 
     # --- 4. Background continuation still yields status="running" token ---
     import sys as _sys
-    agent_tools_module = _sys.modules["g4f.Provider.AgentTools"]
+    agent_tools_module = _sys.modules["g4f.Provider.free.AgentTools"]
     old_bg = agent_tools_module.AGENT_BACKGROUND
     agent_tools_module.AGENT_BACKGROUND = True
     try:

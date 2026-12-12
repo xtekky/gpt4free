@@ -10,20 +10,20 @@ import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from ..typing import AsyncResult, Messages
-from ..requests import StreamSession
-from ..requests.cdp import CDPSession
-from ..requests.raise_for_status import raise_for_status
-from .base_provider import AsyncGeneratorProvider, ProviderModelMixin
-from .helper import format_prompt
-from .openai.proofofwork import generate_proof_token
-from .openai.new import get_requirements_token
-from .openai.har_file import RequestConfig
-from .openai.turnstile_vm import process_turnstile_new
-from ..providers.response import JsonConversation, FinishReason
-from ..cookies import get_cookies
-from ..config import COOKIES_DIR, CUSTOM_COOKIES_DIR
-from .. import debug
+from ...typing import AsyncResult, Messages
+from ...requests import StreamSession
+from ...requests.cdp import CDPSession
+from ...requests.raise_for_status import raise_for_status
+from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
+from ..helper import format_prompt
+from ..openai.proofofwork import generate_proof_token
+from ..openai.new import get_requirements_token
+from ..openai.har_file import RequestConfig
+from ..openai.turnstile_vm import process_turnstile_new
+from ...providers.response import JsonConversation, FinishReason
+from ...cookies import get_cookies
+from ...config import COOKIES_DIR, CUSTOM_COOKIES_DIR
+from ... import debug
 
 
 class Conversation(JsonConversation):
@@ -263,7 +263,7 @@ class ChatGPTLightweight(AsyncGeneratorProvider, ProviderModelMixin):
 
     @classmethod
     def _har_paths(cls) -> list:
-        from ..mcp.pa_provider import get_workspace_dir
+        from ...mcp.pa_provider import get_workspace_dir
         paths = []
         seen = set()
         for dir_path in (CUSTOM_COOKIES_DIR, str(COOKIES_DIR), str(get_workspace_dir())):

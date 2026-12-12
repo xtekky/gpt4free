@@ -1072,9 +1072,6 @@ class Api:
                 "Register authentication key:",
                 "".join(["*" for _ in range(len(AppConfig.g4f_api_key))]),
             )
-        if has_crypto:
-            private_key, _ = create_or_read_keys()
-            session_key = get_session_key()
 
         @self.app.middleware("http")
         async def authorization(request: Request, call_next):

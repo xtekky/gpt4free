@@ -3,10 +3,10 @@ from __future__ import annotations
 import re
 import json
 
-from .base_provider import AsyncProvider, ProviderModelMixin
-from ..typing import AsyncResult, Messages
-from ..requests.raise_for_status import raise_for_status
-from ..requests import StreamSession
+from ..base_provider import AsyncProvider, ProviderModelMixin
+from ...typing import AsyncResult, Messages
+from ...requests.raise_for_status import raise_for_status
+from ...requests import StreamSession
 
 
 class PhindAi(AsyncProvider, ProviderModelMixin):

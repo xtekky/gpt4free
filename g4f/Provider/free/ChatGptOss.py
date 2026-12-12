@@ -7,8 +7,8 @@ import random
 
 from aiohttp import ClientSession
 
-from ..typing import AsyncResult, Messages
-from .base_provider import AsyncGeneratorProvider, ProviderModelMixin
+from ...typing import AsyncResult, Messages
+from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
 
 
 class ChatGptOss(AsyncGeneratorProvider, ProviderModelMixin):

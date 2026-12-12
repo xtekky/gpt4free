@@ -1,0 +1,180 @@
+[build-system]
+requires = ["setuptools>=61.0.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "g4f"
+dynamic = ["version"]
+description = "The official gpt4free repository | various collection of powerful language models"
+readme = { file = "README.md", content-type = "text/markdown" }
+authors = [
+    { name = "Tekky", email = "support@g4f.ai" }
+]
+urls = { "Source Code" = "https://github.com/xtekky/gpt4free", "Bug Tracker" = "https://github.com/xtekky/gpt4free/issues" }
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Operating System :: Unix",
+    "Operating System :: MacOS :: MacOS X",
+    "Operating System :: Microsoft :: Windows",
+]
+keywords = [
+    "gpt4free",
+    "gpt4free.js",
+    "g4f",
+    "g4f.dev",
+    "javascript",
+    "npm",
+    "browser",
+    "gpt",
+    "chatgpt",
+    "deepseek",
+    "openai",
+    "ai",
+    "client",
+    "sdk",
+    "free",
+    "gpt-4",
+    "gpt-4o",
+    "chat",
+    "api",
+    "text",
+    "generation",
+    "image",
+    "in-browser",
+    "frontend",
+    "alternative",
+    "library",
+    "nodejs",
+    "prompt",
+    "engineering",
+    "chatbot",
+    "integration",
+]
+dependencies = [
+    "requests",
+    "aiohttp",
+    "brotli>=1.2.1",
+    "pycryptodome",
+    "nest-asyncio2",
+]
+
+[project.optional-dependencies]
+all = [
+    "requests",
+    "pycryptodome",
+    "curl_cffi>=0.6.2",
+    "aiohttp",
+    "certifi",
+    "nest-asyncio2",
+    "werkzeug",
+    "pillow",
+    "platformdirs",
+    "fastapi",
+    "uvicorn",
+    "websockets",
+    "flask[async]",
+    "brotli",
+    "beautifulsoup4",
+    "setuptools",
+    "python-multipart",
+    "a2wsgi",
+    "python-dotenv",
+    "ddgs",
+    "numpy",
+    "cryptography",
+    "wasmtime",
+    "pystray",
+    "aiohttp_socks",
+    "markitdown[all]",
+    "lxml==6.2.0",
+    "pythonmonkey",
+]
+min = [
+    "requests",
+    "aiohttp",
+    "brotli>=1.2.1",
+    "pycryptodome",
+    "nest-asyncio2",
+]
+slim = [
+    "requests",
+    "pycryptodome",
+    "curl_cffi>=0.6.2",
+    "aiohttp",
+    "certifi",
+    "nest-asyncio2",
+    "werkzeug",
+    "pillow",
+    "fastapi",
+    "uvicorn",
+    "websockets",
+    "flask[async]",
+    "brotli",
+    "beautifulsoup4",
+    "aiohttp_socks",
+    "cryptography",
+    "python-multipart",
+    "markitdown[all]",
+    "a2wsgi",
+    "python-dotenv",
+    "ddgs",
+    "pystray",
+]
+image = [
+    "pillow",
+    "cairosvg",
+    "beautifulsoup4",
+]
+api = [
+    "loguru",
+    "fastapi",
+    "uvicorn",
+    "websockets",
+    "python-multipart",
+    "a2wsgi",
+]
+gui = [
+    "werkzeug",
+    "flask[async]",
+    "beautifulsoup4",
+    "pillow",
+]
+search = [
+    "beautifulsoup4",
+    "pillow",
+    "ddgs",
+]
+local = [
+    "gpt4all",
+]
+files = [
+    "beautifulsoup4",
+    "markitdown[all]",
+]
+tray = [
+    "pystray",
+    "pillow",
+    "cairosvg",
+    "python-xlib; sys_platform == 'linux'",
+]
+tracing = [
+    "langfuse",
+]
+wasmtime = [
+    "wasmtime",
+    "numpy",
+]
+
+[project.scripts]
+g4f = "g4f.cli:main"
+g4f-mcp = "g4f.mcp.server:main"
+g4f-tray = "g4f.tray:_tray_main"
+
+[tool.setuptools]
+packages = ["g4f"]
+include-package-data = true
+
+[tool.setuptools.package-data]
+g4f = ["providers.json"]

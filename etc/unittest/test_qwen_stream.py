@@ -7,12 +7,12 @@ import importlib
 from pathlib import Path
 
 import g4f.debug
-from g4f.Provider.Qwen import Qwen
+from g4f.Provider.free.Qwen import Qwen
 from g4f.errors import MissingAuthError, ResponseError, RateLimitError
 from g4f.providers.response import FinishReason, ImageResponse, JsonConversation, Reasoning, Sources, Usage
 
 g4f.debug.version_check = False
-QWEN_MODULE = importlib.import_module("g4f.Provider.Qwen")
+QWEN_MODULE = importlib.import_module("g4f.Provider.free.Qwen")
 
 
 def delta(phase=None, content="", status="typing", **kwargs):

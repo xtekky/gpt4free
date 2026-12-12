@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import io
 import json
 import mimetypes
 import re
+import shutil
 import threading
 import time
 import uuid
@@ -19,11 +21,11 @@ except ImportError:
     AsyncSession = None
     has_curl_cffi = False
 
-from ..typing import AsyncResult, MediaListType, Messages
-from .base_provider import AsyncGeneratorProvider, ProviderModelMixin
-from ..providers.response import FinishReason, ImageResponse, Sources
-from ..tools.media import merge_media
-from ..image import to_bytes
+from ...typing import AsyncResult, MediaListType, Messages
+from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
+from ...providers.response import FinishReason, ImageResponse, Sources
+from ...tools.media import merge_media
+from ...image import to_bytes
 
 BASE = "https://duck.ai"
 STATUS_URL = BASE + "/duckchat/v1/status"
@@ -64,24 +66,73 @@ _solver_lock = threading.Lock()
 _solver_ready = False
 
 
+async def _solve_with_node(node: str, raw_js: str, profile: dict) -> dict:
+    script = _JS_ENV + """
+const input = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+const output = process.stdout;
+globalThis.console = new (require('console').Console)(process.stderr, process.stderr);
+solveChallenge(input.challenge, input.user_agent, input.profile).then(
+  result => output.write(JSON.stringify(result)),
+  error => { process.stderr.write(String(error)); process.exitCode = 1; }
+);
+"""
+    try:
+        process = await asyncio.create_subprocess_exec(
+            node, "-e", script,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+    except OSError as exc:
+        raise RuntimeError(f"DuckDuckGo: could not start Node.js: {exc}") from exc
+    try:
+        stdout, stderr = await asyncio.wait_for(
+            process.communicate(json.dumps({
+                "challenge": raw_js, "user_agent": USER_AGENT, "profile": profile,
+            }).encode("utf-8")),
+            timeout=30,
+        )
+    except (asyncio.TimeoutError, asyncio.CancelledError):
+        if process.returncode is None:
+            try:
+                process.kill()
+            except ProcessLookupError:
+                pass
+        await process.wait()
+        raise
+    if process.returncode:
+        raise RuntimeError(
+            "DuckDuckGo: Node.js challenge failed: "
+            + stderr.decode("utf-8", "replace").strip()
+        )
+    try:
+        return json.loads(stdout)
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise RuntimeError("DuckDuckGo: invalid response from Node.js challenge") from exc
+
+
 async def _solve(challenge_b64: str, profile: dict) -> tuple:
-    # The challenge is solved in-process with pythonmonkey (SpiderMonkey);
-    # no Node.js or browser is required.
+    started = time.time()
+    raw_js = base64.b64decode(challenge_b64).decode("utf-8", "replace")
     try:
         import pythonmonkey as pm
     except ImportError:
-        raise RuntimeError(
-            "DuckDuckGo provider requires pythonmonkey: pip install pythonmonkey"
-        )
-    global _solver_ready
-    with _solver_lock:
-        if not _solver_ready:
-            pm.eval(_JS_ENV)
-            _solver_ready = True
-        solve = pm.eval("solveChallenge")
-    started = time.time()
-    raw_js = base64.b64decode(challenge_b64).decode("utf-8", "replace")
-    result = await solve(raw_js, USER_AGENT, json.dumps(profile))
+        node = shutil.which("node") or shutil.which("nodejs")
+        if not node:
+            raise RuntimeError(
+                "DuckDuckGo provider requires pythonmonkey or Node.js on PATH. "
+                "Install pythonmonkey with 'pip install pythonmonkey' or install "
+                "Node.js (for sandbox environments: 'sandbox-cli install nodejs')."
+            )
+        result = await _solve_with_node(node, raw_js, profile)
+    else:
+        global _solver_ready
+        with _solver_lock:
+            if not _solver_ready:
+                pm.eval(_JS_ENV)
+                _solver_ready = True
+            solve = pm.eval("solveChallenge")
+        result = await solve(raw_js, USER_AGENT, json.dumps(profile))
     payload = {
         "server_hashes": result.get("server_hashes"),
         "client_hashes": [str(x) for x in result.get("client_hashes", [])],

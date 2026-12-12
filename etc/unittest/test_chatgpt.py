@@ -3,10 +3,10 @@ import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from g4f import ChatCompletion, debug
-from g4f.Provider.ChatGPT import ChatGPT, Conversation
+from g4f.Provider.free.ChatGPT import ChatGPT, Conversation
 from g4f.providers.response import FinishReason
 
-CHATGPT_MODULE = importlib.import_module("g4f.Provider.ChatGPT")
+CHATGPT_MODULE = importlib.import_module("g4f.Provider.free.ChatGPT")
 
 class TestChatGPT(unittest.IsolatedAsyncioTestCase):
     @staticmethod

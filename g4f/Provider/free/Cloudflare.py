@@ -3,11 +3,11 @@ from __future__ import annotations
 import asyncio
 import json
 
-from ..typing import AsyncResult, Messages
-from .base_provider import AsyncGeneratorProvider, ProviderModelMixin
-from ..errors import ModelNotFoundError
-from .. import debug
-from .helper import render_messages
+from ...typing import AsyncResult, Messages
+from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
+from ...errors import ModelNotFoundError
+from ... import debug
+from ..helper import render_messages
 
 
 def clean_name(name: str) -> str:
@@ -108,7 +108,7 @@ class Cloudflare(AsyncGeneratorProvider, ProviderModelMixin):
         **kwargs,
     ) -> AsyncResult:
         try:
-            from ..requests.cdp import CDPSession
+            from ...requests.cdp import CDPSession
         except ImportError:
             raise RuntimeError(
                 "CDP module is required for Cloudflare provider. Please ensure g4f.requests.cdp is available."

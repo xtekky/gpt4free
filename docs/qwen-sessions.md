@@ -38,7 +38,7 @@ Use credentials from the same account:
 
 ```python
 import os
-from g4f.Provider.Qwen import Qwen, QwenAuth
+from g4f.Provider.free.Qwen import Qwen, QwenAuth
 
 auth = QwenAuth(
     token=os.environ.get("QWEN_ACCESS_TOKEN"),

@@ -236,7 +236,7 @@ class ProviderLoader:
                 return getattr(module, name)
         except ImportError:
             pass
-        for submodule in ["needs_auth", "search", "local", "audio", "extra", "hf_space"]:
+        for submodule in ["free", "needs_auth", "search", "local", "audio", "extra", "hf_space"]:
             try:
                 module = importlib.import_module(f"g4f.Provider.{submodule}.{name}")
                 if hasattr(module, name):
@@ -255,17 +255,6 @@ class ProviderLoader:
             cls.loaded[name].__name__ = name
             cls.loaded[name].url = "https://relayrouter.org"
             cls.loaded[name].active_by_default = True
-            return cls.loaded[name]
-        elif name == "KiloCode":
-            from ..client.factory import AbstractClientFactory
-            cls.loaded[name] = AbstractClientFactory.create_provider(
-                None, "https://api.kilo.ai/api/gateway"
-            )
-            cls.loaded[name].__name__ = name
-            cls.loaded[name].url = "https://kilo.ai"
-            cls.loaded[name].active_by_default = True
-            cls.loaded[name].default_model = "kilo-auto/free"
-            cls.loaded[name].default_vision_model = "openrouter/free"
             return cls.loaded[name]
         elif name == "LLM7":
             from ..client.factory import AbstractClientFactory
@@ -288,7 +277,7 @@ class ProviderLoader:
             cls.loaded[name].url = "https://orcarouter.ai"
             return cls.loaded[name]
         elif name in ("AgentTools", "agent-tools", "agent_tools", "agent"):
-            from g4f.Provider.AgentTools import AgentTools
+            from g4f.Provider.free.AgentTools import AgentTools
 
             return AgentTools
         elif name == "OpenaiTemplate":

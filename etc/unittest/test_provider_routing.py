@@ -80,6 +80,14 @@ class DynamicFreeProvider(RoutingProvider):
         return ["omega"]
 
 
+class DictModelsProvider(RoutingProvider):
+    models = {"dict-model": {"description": "A model with metadata"}}
+
+    @classmethod
+    def get_models(cls, **kwargs):
+        return {"dict-model": {"description": "A model with metadata"}}
+
+
 class FailingProvider(AsyncGeneratorProvider):
     working = True
 
@@ -284,6 +292,22 @@ class TestProviderDiscovery(unittest.IsolatedAsyncioTestCase):
             "omega", providers=[DynamicFreeProvider], broad=True
         )
         self.assertEqual(found, [DynamicFreeProvider])
+
+    async def test_dict_model_response_preserves_entries_and_matches_ids(self):
+        models = await ProviderRouter.get_provider_models(DictModelsProvider)
+        self.assertEqual(
+            models,
+            {
+                "dict-model": {
+                    "id": "dict-model",
+                    "description": "A model with metadata",
+                }
+            },
+        )
+        found = await ProviderRouter.discover(
+            "dict-model", providers=[DictModelsProvider]
+        )
+        self.assertEqual(found, [DictModelsProvider])
 
     def test_media_only_provider_is_not_auto_selected(self):
         with patch.dict(

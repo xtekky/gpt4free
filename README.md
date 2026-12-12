@@ -450,6 +450,10 @@ Provider requirements may include:
 - Chrome/Chromium or headless browser tooling
 - Local model binaries and runtime (for local inference)
 
+DuckDuckGo's chat provider requires `pythonmonkey` or Node.js (`node`/`nodejs` on
+`PATH`) to solve its JavaScript challenge. In sandbox environments, Node.js can
+be installed with `sandbox-cli install nodejs`.
+
 ---
 
 ## Local inference & media

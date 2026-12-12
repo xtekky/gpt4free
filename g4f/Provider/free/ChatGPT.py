@@ -3,12 +3,12 @@ from __future__ import annotations
 import asyncio
 import json
 
-from ..typing import AsyncResult, Messages
-from ..requests.cdp import CDPSession
-from .base_provider import AsyncGeneratorProvider, ProviderModelMixin
-from .helper import get_last_user_message
-from ..providers.response import JsonConversation, FinishReason
-from .. import debug
+from ...typing import AsyncResult, Messages
+from ...requests.cdp import CDPSession
+from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
+from ..helper import get_last_user_message
+from ...providers.response import JsonConversation, FinishReason
+from ... import debug
 
 class Conversation(JsonConversation):
     """Holds the ids of the browser chat session.

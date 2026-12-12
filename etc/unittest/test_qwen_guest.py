@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from g4f.Provider.Qwen import Qwen
+from g4f.Provider.free.Qwen import Qwen
 from g4f.Provider.qwen.session import QwenAuth
 from g4f.errors import RateLimitError, ResponseError
 from g4f.providers.response import JsonConversation

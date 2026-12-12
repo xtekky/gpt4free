@@ -5,10 +5,10 @@ import uuid
 import json
 from typing import AsyncIterator
 
-from ..typing import AsyncResult, Messages, Cookies
-from ..requests import StreamSession, raise_for_status, sse_stream
-from ..cookies import get_cookies, get_cookies_dir
-from ..providers.response import (
+from ...typing import AsyncResult, Messages, Cookies
+from ...requests import StreamSession, raise_for_status, sse_stream
+from ...cookies import get_cookies, get_cookies_dir
+from ...providers.response import (
     ProviderInfo,
     JsonConversation,
     JsonRequest,
@@ -21,8 +21,8 @@ from ..providers.response import (
     YouTubeResponse,
     TitleGeneration,
 )
-from ..providers.base_provider import AsyncGeneratorProvider, ProviderModelMixin
-from .. import debug
+from ...providers.base_provider import AsyncGeneratorProvider, ProviderModelMixin
+from ... import debug
 
 # Perplexity API endpoints
 PERPLEXITY_URL = "https://www.perplexity.ai"

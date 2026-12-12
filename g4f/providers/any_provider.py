@@ -442,7 +442,7 @@ class DefaultProvider(AsyncGeneratorProvider, AnyModelProviderMixin):
                 # for auto; rank() decides whether they beat the free set.
                 providers.extend(ProviderRouter.authed_providers(api_key))
         elif model and (model.startswith("agent-tools") or model.startswith("agent:")):
-            from ..Provider.AgentTools import AgentTools
+            from ..Provider.free.AgentTools import AgentTools
             method = get_async_provider_method(AgentTools)
             async for chunk in method(
                 model,
