@@ -1,25 +1,24 @@
 package dev.g4f.android.container;
 
 import android.content.Context;
+import android.content.res.TypedArray;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.Typeface;
-import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.text.InputType;
 import android.util.TypedValue;
-import android.view.Gravity;
+import android.view.ActionMode;
 import android.view.KeyEvent;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
-import android.widget.Button;
-import android.widget.LinearLayout;
-import android.widget.PopupWindow;
 
 /**
  * Native terminal renderer for the container PTY.
@@ -89,15 +88,11 @@ public final class TerminalView extends View {
 
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint fillPaint = new Paint();
-    private final Paint handlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint handleBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Typeface mono = Typeface.MONOSPACE;
-    private final Typeface monoItalic = Typeface.create(Typeface.MONOSPACE, Typeface.ITALIC);
+    private final Drawable startHandle;
+    private final Drawable endHandle;
     private final float density;
-    private final float handleRadius;
-    private final float handleHalfHeight;
     private final float handleTouchRadius;
-    private final float handleTouchHalfHeight;
 
     private float cellWidth;
     private float cellHeight;
@@ -150,7 +145,7 @@ public final class TerminalView extends View {
     private int selFocusLine = -1;
     private int selFocusCol;
     private boolean selectionMode;
-    private PopupWindow selectionMenu;
+    private ActionMode selectionMenu;
 
     private boolean ctrlPressed;
     private boolean altPressed;
@@ -167,6 +162,8 @@ public final class TerminalView extends View {
     private boolean draggingScroll;
     private int draggingHandle = -1; // -1 none, 0 start pip, 1 end pip
     private boolean handleDragsAnchor;
+    private float handleDragOffsetX;
+    private float handleDragOffsetY;
     private long lastTapTime;
     private float lastTapX;
     private float lastTapY;
@@ -180,16 +177,13 @@ public final class TerminalView extends View {
         density = getResources().getDisplayMetrics().density;
         padding = 4f * density;
         touchSlop = (int) (6f * density);
-        // Selection bounds are thin pipes exactly one text row high (100%);
-        // the touch target stays wide so they are still easy to grab and drag.
-        handleRadius = 1.5f * density;
         handleTouchRadius = 14f * density;
-        handleTouchHalfHeight = 22f * density;
-        handlePaint.setColor(0xffc4f06c);
-        handlePaint.setStyle(Paint.Style.FILL);
-        handleBorderPaint.setColor(DEFAULT_BG);
-        handleBorderPaint.setStyle(Paint.Style.STROKE);
-        handleBorderPaint.setStrokeWidth(density);
+        TypedArray handles = context.obtainStyledAttributes(new int[] {
+                android.R.attr.textSelectHandleLeft, android.R.attr.textSelectHandleRight
+        });
+        startHandle = handles.getDrawable(0);
+        endHandle = handles.getDrawable(1);
+        handles.recycle();
         textPaint.setTypeface(mono);
         textPaint.setTextSize(TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_SP, 12f, getResources().getDisplayMetrics()));
@@ -198,7 +192,6 @@ public final class TerminalView extends View {
         if (cellWidth <= 0) cellWidth = 7f;
         Paint.FontMetrics metrics = textPaint.getFontMetrics();
         cellHeight = (metrics.descent - metrics.ascent) * 1.18f;
-        handleHalfHeight = cellHeight / 2f;
         baseline = -metrics.ascent + (cellHeight - (metrics.descent - metrics.ascent)) / 2f;
         setBackgroundColor(DEFAULT_BG);
         setFocusable(true);
@@ -517,6 +510,7 @@ public final class TerminalView extends View {
         selAnchorCol = 0;
         selFocusLine = Math.max(0, sbCount + rows - 1);
         selFocusCol = Math.max(0, cols - 1);
+        if (selectionMenu != null) selectionMenu.invalidateContentRect();
         invalidate();
     }
 
@@ -541,66 +535,88 @@ public final class TerminalView extends View {
     private void showSelectionMenu() {
         if (!hasSelection() || getSelectedText() == null) return;
         dismissSelectionMenu();
+        selectionMenu = startActionMode(new ActionMode.Callback2() {
+            @Override
+            public boolean onCreateActionMode(ActionMode mode, Menu menu) {
+                menu.add(0, android.R.id.copy, 0, android.R.string.copy)
+                        .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+                menu.add(0, android.R.id.paste, 1, android.R.string.paste)
+                        .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+                menu.add(0, android.R.id.selectAll, 2, android.R.string.selectAll)
+                        .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+                return true;
+            }
 
-        LinearLayout content = new LinearLayout(getContext());
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setBackgroundColor(Color.parseColor("#181d19"));
-        content.addView(menuButton("Copy", () -> {
-            copySelection();
-            dismissSelectionMenu();
-        }));
-        content.addView(menuButton("Paste", () -> {
-            if (listener != null) listener.onPaste(this);
-            dismissSelectionMenu();
-        }));
-        content.addView(menuButton("Select all", () -> {
-            selectAll();
-            post(this::showSelectionMenu);
-        }));
+            @Override
+            public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
+                return true;
+            }
 
-        PopupWindow menu = new PopupWindow(content,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, true);
-        menu.setOutsideTouchable(true);
-        menu.setBackgroundDrawable(new ColorDrawable(Color.parseColor("#181d19")));
-        menu.setOnDismissListener(() -> {
-            if (selectionMenu == menu) selectionMenu = null;
-        });
-        selectionMenu = menu;
+            @Override
+            public boolean onActionItemClicked(ActionMode mode, MenuItem item) {
+                int id = item.getItemId();
+                if (id == android.R.id.copy) {
+                    copySelection();
+                    mode.finish();
+                } else if (id == android.R.id.paste) {
+                    if (listener != null) listener.onPaste(TerminalView.this);
+                    mode.finish();
+                } else if (id == android.R.id.selectAll) {
+                    selectAll();
+                } else {
+                    return false;
+                }
+                return true;
+            }
 
-        int[] bounds = selectionBounds();
-        float x = handleX(bounds[3], false);
-        float y = handleY(bounds[2]);
-        if (y < 0f) {
-            x = handleX(bounds[1], true);
-            y = handleY(bounds[0]);
-        }
-        if (y < 0f) y = cellHeight;
-        int menuX = (int) Math.max(0f, Math.min(x, getWidth() - 150f * density));
-        int menuY = (int) Math.max(0f,
-                Math.min(y + handleHalfHeight, getHeight() - 3f * cellHeight));
-        menu.showAtLocation(this, Gravity.TOP | Gravity.START, menuX, menuY);
-    }
+            @Override
+            public void onDestroyActionMode(ActionMode mode) {
+                if (selectionMenu == mode) selectionMenu = null;
+            }
 
-    private Button menuButton(String label, Runnable action) {
-        Button button = new Button(getContext());
-        button.setText(label);
-        button.setTextSize(12f);
-        button.setAllCaps(false);
-        button.setMinWidth(0);
-        button.setMinimumWidth(0);
-        button.setPadding((int) (12f * density), 0, (int) (12f * density), 0);
-        button.setTextColor(Color.parseColor("#c4f06c"));
-        button.setBackgroundColor(Color.TRANSPARENT);
-        button.setOnClickListener(v -> action.run());
-        return button;
+            @Override
+            public void onGetContentRect(ActionMode mode, View view, Rect outRect) {
+                int[] bounds = selectionBounds();
+                if (bounds == null) {
+                    super.onGetContentRect(mode, view, outRect);
+                    return;
+                }
+                int first = Math.max(bounds[0], visibleStartLine());
+                int last = Math.min(bounds[2], visibleStartLine() + visibleRowCount() - 1);
+                if (first > last) {
+                    outRect.set(0, 0, getWidth(), getHeight());
+                    return;
+                }
+                int left = first == bounds[0] ? (int) handleX(bounds[1], true) : 0;
+                int right = last == bounds[2] ? (int) handleX(bounds[3], false) : getWidth();
+                if (first != last) {
+                    left = 0;
+                    right = getWidth();
+                }
+                outRect.set(left, (int) lineTop(first), Math.max(left + 1, right),
+                        (int) Math.min(getHeight(), lineTop(last) + cellHeight));
+            }
+        }, ActionMode.TYPE_FLOATING);
     }
 
     private void dismissSelectionMenu() {
         if (selectionMenu != null) {
-            selectionMenu.dismiss();
+            selectionMenu.finish();
             selectionMenu = null;
         }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        removeCallbacks(longPress);
+        dismissSelectionMenu();
+        super.onDetachedFromWindow();
+    }
+
+    @Override
+    protected void onVisibilityChanged(View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (visibility != VISIBLE) dismissSelectionMenu();
     }
 
     // ── Touch: scroll, tap/long-press selection, draggable pips ────────
@@ -623,6 +639,10 @@ public final class TerminalView extends View {
                 draggingHandle = handleAt(x, y);
                 if (draggingHandle >= 0) {
                     handleDragsAnchor = endpointIsAnchor(draggingHandle == 0);
+                    int[] bounds = selectionBounds();
+                    boolean start = draggingHandle == 0;
+                    handleDragOffsetX = x - handleX(bounds[start ? 1 : 3], start);
+                    handleDragOffsetY = y - handleY(bounds[start ? 0 : 2]);
                     removeCallbacks(longPress);
                     return true;
                 }
@@ -689,7 +709,9 @@ public final class TerminalView extends View {
         float y = event.getY();
         if (draggingHandle >= 0) {
             autoScrollSelection(y);
-            moveHandle(x, y);
+            float cellOffset = draggingHandle == 0 ? cellWidth / 2f : -cellWidth / 2f;
+            moveHandle(x - handleDragOffsetX + cellOffset,
+                    y - handleDragOffsetY - cellHeight / 2f);
             invalidate();
             return;
         }
@@ -788,32 +810,33 @@ public final class TerminalView extends View {
         float startY = handleY(bounds[0]);
         float endX = handleX(bounds[3], false);
         float endY = handleY(bounds[2]);
-        boolean nearStart = nearHandle(x, y, startX, startY);
-        boolean nearEnd = nearHandle(x, y, endX, endY);
+        boolean nearStart = nearHandle(x, y, startX, startY, startHandle, true);
+        boolean nearEnd = nearHandle(x, y, endX, endY, endHandle, false);
         if (nearStart && nearEnd) return x < (startX + endX) / 2f ? 0 : 1;
         if (nearStart) return 0;
         return nearEnd ? 1 : -1;
     }
 
-    private boolean nearHandle(float x, float y, float hx, float hy) {
-        if (hy < 0f) return false;
-        float dx = x - hx;
-        float dy = y - hy;
-        float scaledDy = dy * handleTouchRadius / handleTouchHalfHeight;
-        return dx * dx + scaledDy * scaledDy <= handleTouchRadius * handleTouchRadius;
+    private boolean nearHandle(float x, float y, float hx, float hy,
+                               Drawable handle, boolean start) {
+        if (hy < 0f || handle == null) return false;
+        float width = Math.max(1, handle.getIntrinsicWidth());
+        float height = Math.max(1, handle.getIntrinsicHeight());
+        float centerX = handleLeft(hx, width, start) + width / 2f;
+        float centerY = handleTop(hy, height) + height / 2f;
+        return Math.abs(x - centerX) <= Math.max(handleTouchRadius, width / 2f)
+                && Math.abs(y - centerY) <= Math.max(handleTouchRadius, height / 2f);
     }
 
     private float handleX(int col, boolean startHandle) {
         float x = padding + (startHandle ? col : col + 1) * cellWidth;
-        return Math.max(handleRadius, Math.min(getWidth() - handleRadius, x));
+        return Math.max(0f, Math.min(getWidth(), x));
     }
 
     private float handleY(int line) {
         float top = lineTop(line);
         if (top < 0f) return -1f;
-        float y = top + cellHeight;
-        return Math.max(handleHalfHeight,
-                Math.min(getHeight() - handleHalfHeight, y));
+        return top + cellHeight;
     }
 
     private float lineTop(int line) {
@@ -987,8 +1010,8 @@ public final class TerminalView extends View {
             }
             textPaint.setTextSize(TypedValue.applyDimension(
                     TypedValue.COMPLEX_UNIT_SP, 12f, getResources().getDisplayMetrics()));
-            textPaint.setTypeface((cellFlags & ITALIC) != 0 ? monoItalic : mono);
-            textPaint.setFakeBoldText((cellFlags & BOLD) != 0);
+            textPaint.setTypeface(mono);
+            textPaint.setFakeBoldText(false);
             textPaint.setColor((cellFlags & DIM) != 0 ? dim(cellFg) : cellFg);
             canvas.drawText(run.toString(), padding + runStart * cellWidth,
                     top + baseline, textPaint);
@@ -1024,24 +1047,29 @@ public final class TerminalView extends View {
         }
     }
 
-    /** Draw the draggable start/end pipes for the active selection. */
     private void drawSelectionHandles(Canvas canvas) {
         int[] bounds = selectionBounds();
         if (bounds == null) return;
-        drawHandle(canvas, handleX(bounds[1], true), handleY(bounds[0]));
-        drawHandle(canvas, handleX(bounds[3], false), handleY(bounds[2]));
+        drawHandle(canvas, startHandle, handleX(bounds[1], true), handleY(bounds[0]), true);
+        drawHandle(canvas, endHandle, handleX(bounds[3], false), handleY(bounds[2]), false);
     }
 
-    private void drawHandle(Canvas canvas, float x, float y) {
-        if (y < 0f) return;
-        float left = x - handleRadius;
-        float top = y;
-        float right = x + handleRadius;
-        float bottom = y;
-        canvas.drawRoundRect(left, top, right, bottom,
-                handleRadius, handleRadius, handlePaint);
-        canvas.drawRoundRect(left, top, right, bottom,
-                handleRadius, handleRadius, handleBorderPaint);
+    private void drawHandle(Canvas canvas, Drawable handle, float x, float y, boolean start) {
+        if (y < 0f || handle == null) return;
+        int width = Math.max(1, handle.getIntrinsicWidth());
+        int height = Math.max(1, handle.getIntrinsicHeight());
+        int left = Math.round(handleLeft(x, width, start));
+        int top = Math.round(handleTop(y, height));
+        handle.setBounds(left, top, left + width, top + height);
+        handle.draw(canvas);
+    }
+
+    private float handleLeft(float x, float width, boolean start) {
+        return Math.max(0f, Math.min(getWidth() - width, x - (start ? width : 0f)));
+    }
+
+    private float handleTop(float y, float height) {
+        return Math.max(0f, Math.min(getHeight() - height, y));
     }
 
     private boolean isSelected(int line, int col) {

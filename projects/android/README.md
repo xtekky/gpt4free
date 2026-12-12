@@ -285,8 +285,8 @@ the CDN. Remote g4f.dev pages never probe local ports.
   (`ACTION_SEND`) and an **Open with G4F Chat** target for http/https links
   (`ACTION_VIEW` + `BROWSABLE`) in Chrome's long-press link menu; shared text or
   the link URL is sent to the chat as a prompt
-- **Terminal selection**: the terminal popup offers Copy / Paste / Select all with
-  draggable thin, one-row-high pipe handles at the ends of the range
+- **Terminal selection**: the Android floating selection menu offers Copy / Paste /
+  Select all, with draggable system-styled handles; terminal text uses regular monospace
 
 ## Provider browser automation (CDP)
 

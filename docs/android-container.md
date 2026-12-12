@@ -207,9 +207,9 @@ so selecting Ctrl and pressing `c` sends `^C`. A long-press selects the word
 under the finger and dragging extends the range; in Select mode every drag
 selects. A mostly vertical drag scrolls back through the buffer, and a tap
 returns focus and opens the keyboard. Copy and All use the Android clipboard.
-The selection popup offers **Copy**, **Paste** (clipboard → PTY) and **Select
-all**; thin pipes one text row high mark the two ends of the range and can be
-dragged to adjust it.
+The Android floating selection menu offers **Copy**, **Paste** (clipboard → PTY)
+and **Select all**; draggable system-styled handles mark the selection ends.
+Terminal text uses regular monospace, including for bold or italic ANSI text.
 
 The **Full** tab switches the current Chat/Desktop page or shell to immersive
 fullscreen: the status line, action bar, tab bar and Android system bars are
