@@ -541,14 +541,14 @@ def main():
         action="store_true",
         help="Install Bash autocompletion for g4f CLI.",
     )
-    args, remaining = parser.parse_known_args()
-    if getattr(args, "version", False):
+    root_args, remaining = parser.parse_known_args()
+    if getattr(root_args, "version", False):
         from ..version import utils
         version = utils.current_version or "unknown"
         print(f"g4f {version}")
         sys.exit(0)
 
-    if args.install_autocomplete:
+    if root_args.install_autocomplete:
         generate_autocomplete()
         return
 
@@ -564,66 +564,66 @@ def main():
     )
 
     original_remaining = list(remaining)
+    mode = "api"
     # If the first token looks like a port number (e.g. 8080 or :8080), treat it as API mode with that port
     if remaining and (remaining[0].isdigit() or (remaining[0].startswith(":") and remaining[0][1:].isdigit())):
         port_val = remaining[0].lstrip(":")
-        args = argparse.Namespace(mode="api")
         remaining = ["--port", port_val] + remaining[1:]
     else:
         try:
-            args, remaining = mode_parser.parse_known_args(remaining)
+            mode_args, remaining = mode_parser.parse_known_args(remaining)
+            mode = mode_args.mode
         except (argparse.ArgumentError, SystemExit):
             # Fall back to API mode and restore remaining so the API parser can handle flags/ports
-            args = argparse.Namespace(mode="api")
             remaining = original_remaining
 
     try:
-        if args.mode == "auth":
+        if mode == "auth":
             parser = get_auth_parser()
-            args, remaining = parser.parse_known_args(remaining)
-            print(f"Handling auth for provider: {args.provider}, action: {args.action}")
-            handle_auth(args.provider, args.action, remaining)
+            auth_args, remaining = parser.parse_known_args(remaining)
+            print(f"Handling auth for provider: {auth_args.provider}, action: {auth_args.action}")
+            handle_auth(auth_args.provider, auth_args.action, remaining)
             return
-        elif args.mode == "dev":
+        elif mode == "dev":
             parser = get_api_parser()
-            args = parser.parse_args(remaining)
-            args.debug = True
-            args.reload = True
-            if args.port is None:
-                args.port = 8080
-            run_api_args(args)
-        elif args.mode == "api":
+            api_args = parser.parse_args(remaining)
+            api_args.debug = True
+            api_args.reload = True
+            if api_args.port is None:
+                api_args.port = 8080
+            run_api_args(api_args)
+        elif mode == "api":
             parser = get_api_parser()
-            args = parser.parse_args(remaining)
-            run_api_args(args)
-        elif args.mode == "gui":
+            api_args = parser.parse_args(remaining)
+            run_api_args(api_args)
+        elif mode == "gui":
             from ..gui.run import gui_parser, run_gui_args
 
             parser = gui_parser()
-            args = parser.parse_args(remaining)
-            run_gui_args(args)
-        elif args.mode == "client":
+            gui_args = parser.parse_args(remaining)
+            run_gui_args(gui_args)
+        elif mode == "client":
             from .client import get_parser, run_client_args
 
             parser = get_parser()
-            args = parser.parse_args(remaining)
-            run_client_args(args)
-        elif args.mode == "mcp":
+            client_args = parser.parse_args(remaining)
+            run_client_args(client_args)
+        elif mode == "mcp":
             parser = get_mcp_parser()
-            args = parser.parse_args(remaining)
-            run_mcp_args(args)
-        elif args.mode in ("systray", "tray"):
+            mcp_args = parser.parse_args(remaining)
+            run_mcp_args(mcp_args)
+        elif mode in ("systray", "tray"):
             parser = get_tray_parser()
-            args = parser.parse_args(remaining)
-            run_tray_args(args)
-        elif args.mode == "pa":
+            tray_args = parser.parse_args(remaining)
+            run_tray_args(tray_args)
+        elif mode == "pa":
             parser = get_pa_parser()
-            args = parser.parse_args(remaining)
-        elif args.mode == "harness":
+            parser.parse_args(remaining)
+        elif mode == "harness":
             from ..harness import parse_harness_args, run_harness_args
 
             sys.exit(run_harness_args(parse_harness_args(remaining)))
-        elif args.mode == "test" and remaining:
+        elif mode == "test" and remaining:
             from .. import debug; debug.logging = True
             from ..cookies import read_cookie_files; read_cookie_files()
             from ..Provider import ProviderLoader
@@ -635,7 +635,7 @@ def main():
                     print(repr(chunk))
             import asyncio
             asyncio.run(run())
-        elif args.mode == "version":
+        elif mode == "version":
             from ..version import utils
             version = utils.current_version or "unknown"
             print(f"g4f {version}")
