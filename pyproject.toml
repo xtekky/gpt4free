@@ -173,8 +173,10 @@ g4f-mcp = "g4f.mcp.server:main"
 g4f-tray = "g4f.tray:_tray_main"
 
 [tool.setuptools]
-packages = ["g4f"]
 include-package-data = true
+
+[tool.setuptools.packages.find]
+include = ["g4f*"]
 
 [tool.setuptools.package-data]
 g4f = ["providers.json"]
