@@ -228,7 +228,7 @@ class MCPServer:
             "Pollinations app publishing capabilities"
         )
         if self.shell_enabled:
-            description += ", plus shell/terminal command execution (host mode)"
+            description += ", plus shell/terminal command execution (sandbox mode)"
         self.server_info = {
             "name": "gpt4free-mcp-server",
             "version": "1.0.0",

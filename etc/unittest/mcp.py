@@ -677,7 +677,7 @@ class TestSafeMode(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(server.tools["file_read"].safe_mode)
 
     def test_server_auto_detects_sandbox(self):
-        """MCPServer() defaults to auto-detection (sandbox => safe mode)."""
+        """MCPServer() defaults to auto-detection (sandbox => no safe mode)."""
         from g4f.mcp.sandbox import safe_mode_enabled
 
         server = MCPServer()
@@ -1234,7 +1234,7 @@ class TestSandboxDetection(unittest.TestCase):
 
 
 class TestShellExecuteTool(unittest.IsolatedAsyncioTestCase):
-    """Tests for the shell/terminal command execution tool (host mode)."""
+    """Tests for the shell/terminal command execution tool."""
 
     async def test_schema(self):
         tool = ShellExecuteTool()
@@ -1406,7 +1406,7 @@ class TestPolliPublishAppTool(unittest.IsolatedAsyncioTestCase):
 
 
 class TestMCPServerShellActivation(unittest.TestCase):
-    """The shell tool is activated on hosts and disabled inside sandboxes."""
+    """The shell tool is activated in sandboxes and disabled on hosts."""
 
     _ENV_KEYS = ("G4F_SANDBOX", "G4F_MCP_SAFE_MODE", "G4F_MCP_SHELL")
 
@@ -1428,26 +1428,26 @@ class TestMCPServerShellActivation(unittest.TestCase):
         self.assertFalse(server.shell_enabled)
         self.assertNotIn("shell_execute", server.tools)
 
-    def test_sandboxed_disables_shell(self):
-        """Inside a detected sandbox the shell tool stays disabled."""
+    def test_sandboxed_activates_shell(self):
+        """Inside a detected sandbox safe mode is off and shell is available."""
         os.environ["G4F_SANDBOX"] = "1"
         server = MCPServer()
         self.assertTrue(server.sandboxed)
-        self.assertTrue(server.safe_mode)
-        self.assertFalse(server.shell_enabled)
-        self.assertNotIn("shell_execute", server.tools)
-
-    def test_host_activates_shell(self):
-        """Outside sandboxes the shell/terminal execution tool is activated."""
-        os.environ["G4F_SANDBOX"] = "0"
-        server = MCPServer()
-        self.assertFalse(server.sandboxed)
         self.assertFalse(server.safe_mode)
         self.assertTrue(server.shell_enabled)
         self.assertIn("shell_execute", server.tools)
 
-    def test_tool_list_reflects_shell_state(self):
+    def test_host_enables_safe_mode(self):
+        """Outside sandboxes safe mode is on and shell execution is disabled."""
         os.environ["G4F_SANDBOX"] = "0"
+        server = MCPServer()
+        self.assertFalse(server.sandboxed)
+        self.assertTrue(server.safe_mode)
+        self.assertFalse(server.shell_enabled)
+        self.assertNotIn("shell_execute", server.tools)
+
+    def test_tool_list_reflects_shell_state(self):
+        os.environ["G4F_SANDBOX"] = "1"
         server = MCPServer()
         names = [tool["name"] for tool in server.get_tool_list()]
         self.assertIn("shell_execute", names)
@@ -1455,7 +1455,7 @@ class TestMCPServerShellActivation(unittest.TestCase):
     def test_server_info_reports_mode(self):
         os.environ["G4F_SANDBOX"] = "1"
         server = MCPServer()
-        self.assertTrue(server.server_info["safe_mode"])
+        self.assertFalse(server.server_info["safe_mode"])
         self.assertTrue(server.server_info["sandboxed"])
 
     def test_shell_call_while_disabled_explains_error(self):
