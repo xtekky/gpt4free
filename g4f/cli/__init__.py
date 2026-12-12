@@ -734,18 +734,22 @@ def handle_auth(provider, action, remaining):
     if provider == "gemini-cli":
         from ..Provider.needs_auth.GeminiCLI import cli_main as gemini_cli_main
 
-        sys.exit(gemini_cli_main([action] + remaining))
+        gemini_cli_main([action] + remaining)
+        sys.exit(0)
     elif provider == "antigravity":
         from ..Provider.needs_auth.Antigravity import cli_main as antigravity_cli_main
 
-        sys.exit(antigravity_cli_main([action] + remaining))
+        antigravity_cli_main([action] + remaining)
+        sys.exit(0)
     elif provider == "qwencode":
         from ..Provider.qwen.QwenCode import cli_main as qwen_cli_main
 
-        sys.exit(qwen_cli_main([action] + remaining))
+        qwen_cli_main([action] + remaining)
+        sys.exit(0)
     elif provider == "github-copilot":
         from ..Provider.github.GithubCopilot import cli_main as github_cli_main
 
-        sys.exit(github_cli_main([action] + remaining))
+        github_cli_main([action] + remaining)
+        sys.exit(0)
     else:
         print(f"Provider {provider} not supported yet.")

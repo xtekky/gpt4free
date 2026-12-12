@@ -516,9 +516,9 @@ class GeminiCLIProvider:
 
     # Required for authentication and token management; Expects a compatible AuthManager instance
     auth_manager: AuthManager
-    env: Any
+    env: dict
 
-    def __init__(self, env: Any, auth_manager: AuthManager):
+    def __init__(self, env: dict, auth_manager: AuthManager):
         self.env = env
         self.auth_manager = auth_manager
 
