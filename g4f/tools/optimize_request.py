@@ -23,7 +23,7 @@ _TOOL_RESULT_CAP = 4096  # bytes per tool result
 _OLD_TOOL_RESULT_CAP = 1200  # stricter cap for results older than 2 turns
 
 _BLANK_RUN_RE = re.compile(r"\n{3,}")
-_MAX_TURNS = 40  # keep at most this many non-system messages
+_MAX_TURNS = 40  # target number of non-system messages to keep
 
 # Cap on how many bytes of a *single* tool-result message we keep.
 # Anything longer is truncated to head+tail with an omission marker.
@@ -774,8 +774,7 @@ def dedup_messages(messages: Messages) -> tuple[Messages, int]:
 
     * Drops empty/whitespace-only messages (except the system prompt).
     * Removes exact duplicate messages (same role + content), keeping first.
-    * Collapses consecutive same-role messages that are true duplicates,
-      keeping the one with tool_calls.
+    * Preserves tool calls and their results.
 
     Returns (messages, bytes_saved).
     """
@@ -798,10 +797,10 @@ def dedup_messages(messages: Messages) -> tuple[Messages, int]:
             result.append(msg)
             continue
 
-        # Tool/function results are paired with a specific tool_call_id. They
-        # must never be dropped or merged, otherwise the provider rejects the
-        # request for having an unanswered tool call.
-        if role in ("tool", "function"):
+        # Calls and results must not be deduplicated independently.
+        if role in ("tool", "function") or (
+            role == "assistant" and msg.get("tool_calls")
+        ):
             result.append(msg)
             continue
 
@@ -1234,7 +1233,8 @@ def _collapse_message_whitespace(messages: Messages) -> int:
 def _trim_old_turns(messages: Messages) -> int:
     """Drop the oldest non-system messages when the conversation is very long.
 
-    Keeps the system prompt and the most recent ``_MAX_TURNS`` messages.
+    Keeps the system prompt and at least the most recent ``_MAX_TURNS``
+    messages, without splitting a tool-call exchange at the boundary.
     Returns bytes saved.
     """
     if not messages or len(messages) <= _MAX_TURNS + 1:
@@ -1252,8 +1252,15 @@ def _trim_old_turns(messages: Messages) -> int:
     if len(rest) <= _MAX_TURNS:
         return 0
 
-    dropped = rest[:-_MAX_TURNS]
-    kept = rest[-_MAX_TURNS:]
+    cutoff = len(rest) - _MAX_TURNS
+    while (
+        cutoff > 0
+        and isinstance(rest[cutoff], dict)
+        and rest[cutoff].get("role") in ("tool", "function")
+    ):
+        cutoff -= 1
+    dropped = rest[:cutoff]
+    kept = rest[cutoff:]
     saved_bytes = sum(_msg_bytes(m) for m in dropped)
 
     messages[:] = system_msgs + kept
@@ -1310,6 +1317,8 @@ def _drop_empty_trailing_messages(messages: Messages) -> int:
     while messages:
         last = messages[-1]
         if not isinstance(last, dict):
+            break
+        if last.get("role") in ("tool", "function") or last.get("tool_calls"):
             break
         content = last.get("content")
         if content in (None, "", []):

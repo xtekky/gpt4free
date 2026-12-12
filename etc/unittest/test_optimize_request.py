@@ -2,7 +2,7 @@
 
 import unittest
 
-from g4f.tools.optimize_request import optimize_tools
+from g4f.tools.optimize_request import optimize_request, optimize_tools
 
 
 WORKFLOW = (
@@ -46,6 +46,59 @@ class ManageTodoWorkflowTests(unittest.TestCase):
             "Workflow: write todos → mark one as in-progress → "
             "complete it → mark completed → repeat.",
         )
+
+
+class ToolMessageOptimizationTests(unittest.TestCase):
+    def test_repeated_assistant_content_keeps_distinct_tool_calls(self):
+        messages = [
+            {"role": "assistant", "content": "Checking", "tool_calls": [
+                {"id": "call_1", "type": "function", "function": {"name": "check", "arguments": "{}"}}
+            ]},
+            {"role": "tool", "tool_call_id": "call_1", "content": "first"},
+            {"role": "assistant", "content": "Checking", "tool_calls": [
+                {"id": "call_2", "type": "function", "function": {"name": "check", "arguments": "{}"}}
+            ]},
+            {"role": "tool", "tool_call_id": "call_2", "content": "second"},
+        ]
+        expected = list(messages)
+        optimize_request(messages, None)
+        self.assertEqual(messages, expected)
+
+    def test_history_trimming_keeps_complete_parallel_tool_exchange(self):
+        assistant = {"role": "assistant", "tool_calls": [
+            {"id": "call_1", "type": "function", "function": {"name": "check", "arguments": "{}"}},
+            {"id": "call_2", "type": "function", "function": {"name": "check", "arguments": "{}"}},
+        ]}
+        replies = [
+            {"role": "tool", "tool_call_id": "call_1", "content": "first"},
+            {"role": "tool", "tool_call_id": "call_2", "content": "second"},
+        ]
+        messages = [{"role": "user", "content": "old"}] + [assistant] + replies
+        messages += [{"role": "user", "content": f"message {i}"} for i in range(39)]
+
+        optimize_request(messages, None)
+
+        self.assertEqual(messages[:3], [assistant] + replies)
+        self.assertEqual(len(messages), 42)
+
+    def test_empty_trailing_tool_reply_is_preserved(self):
+        messages = [
+            {"role": "assistant", "tool_calls": [
+                {"id": "call_1", "type": "function", "function": {"name": "check", "arguments": "{}"}}
+            ]},
+            {"role": "tool", "tool_call_id": "call_1", "content": ""},
+        ]
+        expected = list(messages)
+        optimize_request(messages, None)
+        self.assertEqual(messages, expected)
+
+    def test_trailing_assistant_tool_call_is_preserved(self):
+        messages = [{"role": "assistant", "content": None, "tool_calls": [
+            {"id": "call_1", "type": "function", "function": {"name": "check", "arguments": "{}"}}
+        ]}]
+        expected = list(messages)
+        optimize_request(messages, None)
+        self.assertEqual(messages, expected)
 
 
 if __name__ == "__main__":

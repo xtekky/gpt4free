@@ -116,6 +116,8 @@ jobs:
         env:
           SDKROOT: /opt/macos-sdk/MacOSX11.3.sdk
           MACOSX_DEPLOYMENT_TARGET: "11.0"
+          # Zig treats mimalloc's __DATE__/__TIME__ use as an error on Windows.
+          CFLAGS_x86_64_pc_windows_gnu: "-Wno-error=date-time"
         run: |
           set -euo pipefail
           cargo zigbuild --release --target x86_64-unknown-linux-gnu -p g4f-cli
