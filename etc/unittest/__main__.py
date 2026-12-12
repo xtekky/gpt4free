@@ -57,6 +57,7 @@ from .test_lightpanda import *
 from .test_har import *
 from .test_langfuse_tracing import *
 from .test_google_search import *
+from .test_browsing import TestSpecStream
 # from .test_cdp_parallel import *
 
 unittest.main()

@@ -267,6 +267,18 @@ API_CATALOG: List[Dict] = [
         "description": "Independent web index for agents with keyless search and markdown fetch; set KEENABLE_API_KEY for higher limits.",
     },
     {
+        "id": "specstream",
+        "name": "SpecStream",
+        "category": "search",
+        "pricing": "paid",
+        "requires_key": True,
+        "env_var": "SPECSTREAM_API_KEY",
+        "base_url": "https://api.specstream.ai/v1",
+        "capabilities": ["search", "fetch"],
+        "docs_url": "https://specstream.ai",
+        "description": "Web search and markdown page extraction; requires SPECSTREAM_API_KEY.",
+    },
+    {
         "id": "newsapi",
         "name": "NewsAPI",
         "category": "news",
