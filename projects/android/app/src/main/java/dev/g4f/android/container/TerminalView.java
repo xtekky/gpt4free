@@ -3,6 +3,7 @@ package dev.g4f.android.container;
 import android.content.Context;
 import android.content.res.TypedArray;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.Typeface;
@@ -604,13 +605,6 @@ public final class TerminalView extends View {
             selectionMenu.finish();
             selectionMenu = null;
         }
-    }
-
-    @Override
-    protected void onDetachedFromWindow() {
-        removeCallbacks(longPress);
-        dismissSelectionMenu();
-        super.onDetachedFromWindow();
     }
 
     @Override
