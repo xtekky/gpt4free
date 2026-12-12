@@ -59,6 +59,7 @@ import json
 import random
 import re
 import time
+from typing import Any
 
 _JS_UNDEFINED = object()  # missing register (JS undefined)
 _JS_NULL = object()       # explicit JS null
@@ -201,7 +202,7 @@ class TurnstileVM:
 
             def __init__(self, tag: str = "div"):
                 self.tag = tag
-                self.style: dict = {}
+                self.style: dict[str, Any] = {}
                 self._inner_text = ""
                 self._rect = (0.0, 0.0, 0.0, 0.0)
 

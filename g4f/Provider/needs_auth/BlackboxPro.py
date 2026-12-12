@@ -1343,7 +1343,7 @@ models = [
     },
     {
         "value": "cognitivecomputations/dolphin-llama-3-70b",
-        "label": "Dolphin Llama 3 70B \uD83D\uDC2C",
+        "label": "Dolphin Llama 3 70B \U0001F42C",
         "cover": "",
         "description": "Dolphin 2.9 is designed for instruction following, conversational, and coding. This model is a fine-tune of [Llama 3 70B](/models/meta-llama/llama-3-70b-instruct). It demonstrates improvements in instruction, conversation, coding, and function calling abilities, when compared to the original.\n\nUncensored and is stripped of alignment and bias, it requires an external alignment layer for ethical use. Users are cautioned to use this highly compliant model responsibly, as detailed in a blog post about uncensored models at [erichartford.com/uncensored-models](https://erichartford.com/uncensored-models).\n\nUsage of this model is subject to [Meta's Acceptable Use Policy](https://llama.meta.com/llama3/use-policy/).",
     },
@@ -1469,7 +1469,7 @@ models = [
     },
     {
         "value": "cognitivecomputations/dolphin-mixtral-8x22b",
-        "label": "Dolphin 2.9.2 Mixtral 8x22B \uD83D\uDC2C",
+        "label": "Dolphin 2.9.2 Mixtral 8x22B \U0001F42C",
         "cover": "https://t0.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://novita.ai/&size=256",
         "description": "Dolphin 2.9 is designed for instruction following, conversational, and coding. This model is a finetune of [Mixtral 8x22B Instruct](/models/mistralai/mixtral-8x22b-instruct). It features a 64k context length and was fine-tuned with a 16k sequence length using ChatML templates.\n\nThis model is a successor to [Dolphin Mixtral 8x7B](/models/cognitivecomputations/dolphin-mixtral-8x7b).\n\nThe model is uncensored and is stripped of alignment and bias. It requires an external alignment layer for ethical use. Users are cautioned to use this highly compliant model responsibly, as detailed in a blog post about uncensored models at [erichartford.com/uncensored-models](https://erichartford.com/uncensored-models).\n\n#moe #uncensored",
     },
@@ -1901,7 +1901,7 @@ models = [
     },
     {
         "value": "cognitivecomputations/dolphin-mixtral-8x7b",
-        "label": "Dolphin 2.6 Mixtral 8x7B \uD83D\uDC2C",
+        "label": "Dolphin 2.6 Mixtral 8x7B \U0001F42C",
         "cover": "/images/icons/Lepton.png",
         "description": "This is a 16k context fine-tune of [Mixtral-8x7b](/models/mistralai/mixtral-8x7b). It excels in coding tasks due to extensive training with coding data and is known for its obedience, although it lacks DPO tuning.\n\nThe model is uncensored and is stripped of alignment and bias. It requires an external alignment layer for ethical use. Users are cautioned to use this highly compliant model responsibly, as detailed in a blog post about uncensored models at [erichartford.com/uncensored-models](https://erichartford.com/uncensored-models).\n\n#moe #uncensored",
     },

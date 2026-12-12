@@ -1,0 +1,33 @@
+# Distributions bundled into the native g4f binary (pyaot
+# --bundle-requirements).  Versions come from the build interpreter's
+# installed packages (etc/native/build.py installs this checkout with
+# the slim extra plus projects/remote-desktop); nothing is downloaded
+# at bundle time.
+#
+# g4f[slim] is listed for its distribution metadata (g4f.__version__)
+# and the packages provider submodules load dynamically, which
+# auto-bundling cannot see in the static import graph.  The g4f
+# distribution also carries the top-level `tools` package (anondrop,
+# docs_publish).
+g4f[slim]
+g4f-remote-desktop
+# markitdown[all] (magika/onnxruntime, pandas, pdfminer, azure-*, ...)
+# would be most of the bundle; every g4f use of it is an optional
+# try-import, so only document conversion is unavailable without it.
+!markitdown
+!pandas
+aiohttp_socks
+beautifulsoup4
+brotli
+cryptography
+curl_cffi
+ddgs
+fastapi
+nest-asyncio2
+pillow
+primp
+pydantic
+python-dotenv
+requests
+uvicorn
+websockets

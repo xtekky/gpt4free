@@ -12,7 +12,6 @@ from http.cookies import SimpleCookie
 from time import time
 from urllib.parse import urlparse
 from urllib.request import Request
-from collections import OrderedDict
 from concurrent.futures import Future
 from threading import Lock
 
@@ -23,7 +22,8 @@ from ...requests import StreamSession, raise_for_status
 
 AUTH_URL = "https://auth.qwen.ai/api/v2/auths/refresh"
 CHAT_URL = "https://chat.qwen.ai"
-_sessions = OrderedDict()
+# Insertion-ordered (dict keeps order): least recently used first.
+_sessions: dict[str, "QwenAuth"] = {}
 _sessions_lock = Lock()
 
 
@@ -305,7 +305,9 @@ def cached_auth(token=None, refresh_token=None, cookies=None, headers=None, prox
     with _sessions_lock:
         if identity not in _sessions:
             if len(_sessions) >= 32:
-                _sessions.popitem(last=False)
+                del _sessions[next(iter(_sessions))]
             _sessions[identity] = candidate
-        _sessions.move_to_end(identity)
-        return _sessions[identity]
+        # Move to the end: most recently used.
+        session = _sessions.pop(identity)
+        _sessions[identity] = session
+        return session

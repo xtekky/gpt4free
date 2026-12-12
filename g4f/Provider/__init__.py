@@ -36,6 +36,7 @@ class ProviderLoader:
         "CachedSearch",
         "Cerebras",
         "Claude",
+        "ClaudePlan",
         "Cloudflare",
         "CohereForAI_C4AI_Command",
         "Copilot",
