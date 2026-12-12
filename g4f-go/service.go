@@ -179,12 +179,6 @@ func parseServiceArgs(args []string, allowCommand bool) (serviceCLIOptions, erro
 		case arg == "--user-service":
 			opts.Settings.UserService = true
 		case arg == "--system":
-	if strings.HasPrefix(args[0], "-") {
-		return true
-	}
-	return false
-}
-
 			opts.Settings.UserService = false
 		case arg == "--workdir" || arg == "--dir":
 			i++
