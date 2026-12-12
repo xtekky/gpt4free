@@ -41,6 +41,13 @@ shows progress on a terminal; add `--no-progress` to disable it.
 
 `bin/anondrop FILE` is shorthand for `bin/anondrop drop FILE`.
 
+After installing g4f, the same command is available as `anondrop`:
+
+```bash
+anondrop FILE
+anondrop --help
+```
+
 ## Direct download links
 
 An AnonDrop share link (`https://anondrop.io/FILE_ID`) opens a page. The file

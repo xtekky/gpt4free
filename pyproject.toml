@@ -171,12 +171,13 @@ wasmtime = [
 g4f = "g4f.cli:main"
 g4f-mcp = "g4f.mcp.server:main"
 g4f-tray = "g4f.tray:_tray_main"
+anondrop = "tools.anondrop:main"
 
 [tool.setuptools]
 include-package-data = true
 
 [tool.setuptools.packages.find]
-include = ["g4f*"]
+include = ["g4f*", "tools*"]
 
 [tool.setuptools.package-data]
 g4f = ["providers.json"]

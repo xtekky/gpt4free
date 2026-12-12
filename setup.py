@@ -83,6 +83,7 @@ setup(
             "g4f=g4f.cli:main",
             "g4f-mcp=g4f.mcp.server:main",
             "g4f-tray=g4f.tray:_tray_main",
+            "anondrop=tools.anondrop:main",
         ],
     },
     url="https://github.com/xtekky/gpt4free",  # Link to your GitHub repository
