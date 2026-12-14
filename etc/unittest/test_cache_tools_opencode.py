@@ -1,6 +1,7 @@
 """Caches in the cache dir, ClaudePlan client tools, OpenCode model list."""
 
 import asyncio
+import importlib
 import json
 import os
 import tempfile
@@ -14,6 +15,10 @@ from g4f.Provider.needs_auth.OpenCode import OpenCode
 from g4f.Provider.local import OpenCodeFree as opencode_free
 from g4f.Provider.local.OpenCodeFree import OpenCodeFree
 from g4f.errors import RateLimitError
+
+# The template package exports the class under the module's name, so a
+# dotted patch target resolves to the class on some Python versions.
+OPENAI_TEMPLATE_MODULE = importlib.import_module("g4f.Provider.template.OpenaiTemplate")
 from g4f.providers.response import FinishReason, ToolCalls
 
 
@@ -159,7 +164,7 @@ class TestOpenCodeModels(unittest.TestCase):
 
         with patch.object(OpenCode, "models", []), patch.object(OpenCode, "vision_models", []), \
                 patch.object(OpenCode, "model_aliases", {}), patch.object(OpenCode, "_filtered", False, create=True), \
-                patch("g4f.Provider.template.OpenaiTemplate.requests.get", return_value=Response()):
+                patch.object(OPENAI_TEMPLATE_MODULE.requests, "get", return_value=Response()):
             models = OpenCode.get_models()
             self.assertEqual(list(models), ["big-pickle", "mimo-flash-free"])
             self.assertEqual(OpenCode.vision_models, ["mimo-flash-free"])
