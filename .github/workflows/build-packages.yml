@@ -93,38 +93,25 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-unknown-linux-gnu,aarch64-unknown-linux-gnu,x86_64-apple-darwin,aarch64-apple-darwin,x86_64-pc-windows-gnu
+      # Tag builds can only restore caches saved on main (GitHub scopes caches
+      # by ref), so they read the one release-cache.yml keeps warm under the same
+      # shared-key and don't save their own: no later run could use it.
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
+          shared-key: g4f-rs-release
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install cross-compilation tools
         run: |
           sudo apt-get update
           sudo apt-get install -y gcc-aarch64-linux-gnu mingw-w64 zip xz-utils curl
-          python3 -m pip install --upgrade pip
           python3 -m pip install ziglang
-          cargo install cargo-zigbuild --locked
-      - name: Install macOS SDK (for darwin cross-linking)
-        run: |
-          set -euo pipefail
-          sudo mkdir -p /opt/macos-sdk
-          curl -sSL "https://github.com/phracker/MacOSX-SDKs/releases/download/11.3/MacOSX11.3.sdk.tar.xz" -o /tmp/MacOSX11.3.sdk.tar.xz
-          sudo tar -xJf /tmp/MacOSX11.3.sdk.tar.xz -C /opt/macos-sdk
-          echo "SDKROOT=/opt/macos-sdk/MacOSX11.3.sdk" >> "$GITHUB_ENV"
+      # Prebuilt binary instead of compiling it from source on every run.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild
       - name: Build g4f-rs (all targets)
-        working-directory: rust
-        shell: bash
-        env:
-          SDKROOT: /opt/macos-sdk/MacOSX11.3.sdk
-          MACOSX_DEPLOYMENT_TARGET: "11.0"
-          # Zig treats mimalloc's __DATE__/__TIME__ use as an error on Windows.
-          CFLAGS_x86_64_pc_windows_gnu: "-Wno-error=date-time"
-        run: |
-          set -euo pipefail
-          cargo zigbuild --release --target x86_64-unknown-linux-gnu -p g4f-cli
-          cargo zigbuild --release --target aarch64-unknown-linux-gnu -p g4f-cli
-          cargo zigbuild --release --target x86_64-apple-darwin -p g4f-cli
-          cargo zigbuild --release --target aarch64-apple-darwin -p g4f-cli
-          cargo zigbuild --release --target x86_64-pc-windows-gnu -p g4f-cli
+        run: rust/ci/build-g4f-rs.sh
       - name: Package g4f-rs
         shell: bash
         env:
@@ -175,28 +162,35 @@ jobs:
       - uses: android-actions/setup-android@v4.0.4
         with:
           packages: "platform-tools"
+      # The NDK is ~1 GB; reuse the copy release-cache.yml saves on main.
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.ANDROID_HOME }}/ndk/${{ env.NDK_VERSION }}
+          key: android-ndk-${{ env.NDK_VERSION }}
       - name: Install NDK
         run: |
-          sdkmanager --install "ndk;${NDK_VERSION}" "build-tools;34.0.0" "platforms;android-34"
+          packages=("build-tools;34.0.0" "platforms;android-34")
+          [ -d "${ANDROID_HOME}/ndk/${NDK_VERSION}" ] || packages+=("ndk;${NDK_VERSION}")
+          sdkmanager --install "${packages[@]}"
           echo "NDK_HOME=${ANDROID_HOME}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+      # Gradle dependencies of the generated Android project; read-only off
+      # the default branch, written by release-cache.yml on main.
+      - uses: gradle/actions/setup-gradle@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
+      # See build-g4f-rs: tag builds read the cache release-cache.yml saves on main.
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust/apps/g4f-app/src-tauri
-      - name: Install Tauri CLI
-        run: cargo install tauri-cli --version "^2" --locked
-      - name: Generate Android project and icons
-        working-directory: rust/apps/g4f-app/src-tauri
-        run: |
-          cargo tauri android init --ci
-          # Generate the launcher icons after `android init` so Tauri writes them
-          # into gen/android; the desktop bundle icons come from the same g4f.svg.
-          cargo tauri icon icons/g4f-icon.json
+          shared-key: g4f-app-android
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # Prebuilt binary instead of compiling it from source on every run.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: tauri-cli@2
       - name: Build APK
-        working-directory: rust/apps/g4f-app/src-tauri
-        run: cargo tauri android build --apk --target aarch64 armv7 x86_64
+        run: rust/ci/build-g4f-app-android.sh
       - name: Sign APK
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -336,13 +330,67 @@ jobs:
           if-no-files-found: error
 
   # Android App APK
+  # The container prebundle is a Debian arm64 rootfs provisioned with apt and
+  # pip. On an x86 runner every RUN step executes under QEMU emulation; the
+  # native arm64 runner builds it many times faster.
+  build-android-prebundle:
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04-arm
+    needs: build-g4f-go
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Download g4f-go executables
+        uses: actions/download-artifact@v4
+        with:
+          name: g4f-go
+          path: g4f-go/dist
+
+      # assembleRelease does not generate the overlay on its own: the catalog
+      # pins an APK asset (asset:container/prebuilt/...) and ContainerManager
+      # refuses to install without it. Same steps as the Gradle task
+      # copyPrebuiltAssets, without needing Java/Gradle on this runner.
+      - name: Build container prebundle
+        working-directory: projects/android
+        run: |
+          set -euo pipefail
+          test -f ../../g4f-go/dist/linux-arm64/g4f-go
+          python3 -m pip install certifi
+          python3 prepare_ca_bundle.py
+          python3 prepare_prebuilt.py --abi arm64-v8a
+          test -s app/src/main/assets/container/prebuilt-tgz/g4f-bookworm-overlay-v3.tgz
+          python3 -c 'import json; print(json.load(open("app/src/main/assets/container/catalog.json"))["g4f"]["prebuilt"])'
+
+      - name: Upload container prebundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-container-prebundle
+          # Common root app/src/main/assets/container is stripped, so the
+          # artifact holds catalog.json and prebuilt-tgz/<overlay>.
+          path: |
+            projects/android/app/src/main/assets/container/catalog.json
+            projects/android/app/src/main/assets/container/prebuilt-tgz/g4f-bookworm-overlay-v3.tgz
+          # Already gzip-compressed.
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
   build-android:
     permissions:
       contents: read
     runs-on: ubuntu-latest
     # The Android build copies the Linux g4f-go launchers into the container
-    # bin/ and into the v3 prebundle, so it must wait for the Go artifacts.
-    needs: [prepare, build-g4f-go]
+    # bin/, and bundles the overlay built by build-android-prebundle.
+    needs: [prepare, build-g4f-go, build-android-prebundle]
     # Optional stable release key. When these secrets exist, every release is
     # signed with the same key, so APKs can be installed as updates. Without
     # them the build falls back to the throwaway debug key (users must
@@ -366,8 +414,10 @@ jobs:
         with:
           python-version: '3.12'
 
+      # Gradle dependencies and build cache (org.gradle.caching=true).
+      # Read-only off the default branch; release-cache.yml writes it on main.
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v3
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Install Android NDK and CMake
         uses: android-actions/setup-android@v4.0.4
@@ -377,20 +427,19 @@ jobs:
           # replace it are installed by the action itself.
           packages: 'platform-tools'
 
+      # The NDK is ~1 GB; reuse the copy release-cache.yml saves on main.
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.ANDROID_HOME }}/ndk/26.3.11579264
+          key: android-ndk-26.3.11579264
+
       - name: Install native build tools
         run: |
           set -euo pipefail
-          sdkmanager "ndk;26.3.11579264" "cmake;3.22.1"
+          packages=("cmake;3.22.1")
+          [ -d "${ANDROID_HOME}/ndk/26.3.11579264" ] || packages+=("ndk;26.3.11579264")
+          sdkmanager "${packages[@]}"
           echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/26.3.11579264" >> "$GITHUB_ENV"
-
-      # prepare_prebuilt.py cross-builds the Debian arm64 overlay with buildx.
-      # The hosted runner has Docker, but not the binfmt handlers needed to
-      # execute arm64 binaries during the RUN steps.
-      - name: Set up QEMU for the container prebundle
-        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Download g4f-go executables
         uses: actions/download-artifact@v4
@@ -453,16 +502,16 @@ jobs:
       # pins an APK asset (asset:container/prebuilt/...) and ContainerManager
       # refuses to install without it. Build and copy the prebundle first so
       # the assets are merged into the APK with a matching checksum.
-      - name: Build container prebundle for the APK
+      - name: Download container prebundle for the APK
+        uses: actions/download-artifact@v4
+        with:
+          name: android-container-prebundle
+          path: projects/android/app/src/main/assets/container
+
+      - name: Check container prebundle
         working-directory: projects/android
         run: |
           set -euo pipefail
-          chmod +x gradlew || true
-          if [ -f "./gradlew" ]; then
-            ./gradlew copyPrebuiltAssets --no-daemon
-          else
-            gradle copyPrebuiltAssets --no-daemon
-          fi
           test -s app/src/main/assets/container/prebuilt-tgz/g4f-bookworm-overlay-v3.tgz
           python3 -c 'import json; print(json.load(open("app/src/main/assets/container/catalog.json"))["g4f"]["prebuilt"]["url"])'
 
