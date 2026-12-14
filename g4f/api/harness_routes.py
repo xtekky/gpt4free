@@ -17,7 +17,7 @@ g4f.api.protocols and stream back in the caller's native format.
 """
 
 from __future__ import annotations
-from .upstream_headers import upstream_headers
+from ..providers.upstream_headers import upstream_headers
 from ..providers.retry_after import retry_after_header
 
 import logging

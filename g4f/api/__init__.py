@@ -92,7 +92,7 @@ from g4f.config import DEFAULT_PORT, DEFAULT_TIMEOUT
 from g4f.image import EXTENSIONS_MAP, is_data_an_media, process_image, is_safe_url
 from g4f.image.copy_images import get_media_dir, copy_media, get_source_url, secure_filename
 from g4f.providers.retry_after import retry_after_header
-from g4f.api.upstream_headers import upstream_headers
+from g4f.providers.upstream_headers import upstream_headers
 from g4f.errors import (
     ProviderNotFoundError,
     ModelNotFoundError,

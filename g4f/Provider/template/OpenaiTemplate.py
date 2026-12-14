@@ -456,7 +456,7 @@ async def read_response(
 ) -> AsyncResult:
     if yield_request:
         # Rate-limit counters, request ids etc., passed on by the API.
-        from ...api.upstream_headers import is_forwarded
+        from ...providers.upstream_headers import is_forwarded
         yield HeadersResponse.from_dict(
             {
                 key: value
