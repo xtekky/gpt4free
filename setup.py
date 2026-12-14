@@ -12,8 +12,33 @@ long_description = long_description.replace("[!NOTE]", "")
 requirements_files = {
     "requirements.txt": "all",
     "requirements-min.txt": "min",
-    "requirements-slim.txt": "slim"
 }
+
+# The "slim" extra (g4f-go and the slim Docker image install g4f[slim]).
+# docker/Dockerfile-armv7 reads this list from setup.py.
+SLIM_REQUIREMENTS = [
+    "requests",
+    "pycryptodome",
+    "curl_cffi>=0.6.2",
+    "aiohttp",
+    "certifi",
+    "nest-asyncio2",
+    "werkzeug",
+    "pillow",
+    "fastapi",
+    "uvicorn",
+    "websockets",
+    "flask[async]",
+    "brotli",
+    "beautifulsoup4",
+    "aiohttp_socks",
+    "cryptography",
+    "python-multipart",
+    "a2wsgi",
+    "python-dotenv",
+    "ddgs",
+    "pystray",
+]
 
 requirements = {}
 for file, key in requirements_files.items():
@@ -25,6 +50,7 @@ with open(os.path.join(current_dir, "README.md"), "r", encoding="utf-8") as f:
 
 EXTRA_REQUIRE = {
     **requirements,
+    "slim": SLIM_REQUIREMENTS,
     "image": [
         "pillow",
         "cairosvg",

@@ -61,10 +61,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN python3 -m venv /venv
 
 WORKDIR /build
-COPY requirements-slim.txt .
+# Only the packaging metadata (plus an empty g4f package), so this layer is
+# rebuilt when the dependencies change, not on every source change. The
+# g4f[slim] dependencies stay; g4f itself runs from /app.
+COPY setup.py README.md requirements.txt requirements-min.txt ./
 # --no-cache-dir avoids the pip wheel cache; the __pycache__/.pyc sweep keeps
 # compiled bytecode that wheels occasionally ship out of the runtime layer.
-RUN /venv/bin/pip install --no-cache-dir -r requirements-slim.txt && \
+RUN mkdir g4f && touch g4f/__init__.py && \
+    /venv/bin/pip install --no-cache-dir ".[slim]" && \
+    /venv/bin/pip uninstall --yes g4f && \
     find /venv -type d -name '__pycache__' -prune -exec rm -rf {} + && \
     find /venv -type f -name '*.pyc' -delete
 

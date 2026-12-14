@@ -111,6 +111,16 @@ public final class AddressBar extends LinearLayout {
             public boolean shouldOverrideUrlLoading(WebView v, android.webkit.WebResourceRequest request) {
                 return delegate != null && delegate.shouldOverrideUrlLoading(v, request);
             }
+
+            @Override
+            public void onReceivedSslError(WebView v, android.webkit.SslErrorHandler handler,
+                                           android.net.http.SslError error) {
+                if (delegate != null) {
+                    delegate.onReceivedSslError(v, handler, error);
+                } else {
+                    handler.cancel();
+                }
+            }
         });
         showUrl(view.getUrl());
     }

@@ -94,7 +94,7 @@ from ...image import (
     is_safe_url as _is_safe_url,
 )
 from ... import debug
-from ...config import AppConfig, DEFAULT_TIMEOUT
+from ...config import DEFAULT_TIMEOUT
 from ...cookies import get_cookies_dir
 from ...image.copy_images import (
     secure_filename,
@@ -1165,39 +1165,6 @@ class Backend_Api(Api):
             return redirect(
                 f"/media/{match_files[int(request.args.get('skip') or 0)]}", 302
             )
-
-        @app.route("/backend-api/v2/upload_cookies", methods=["POST"])
-        def upload_cookies():
-            # Security: restrict uploads to loopback clients while no API key
-            # is configured, matching the /v1/upload_cookies guard.
-            peer = request.remote or ""
-            if peer not in ("127.0.0.1", "::1") and not peer.startswith("127."):
-                if not AppConfig.g4f_api_key:
-                    return "Forbidden: cookie uploads require an API key", 403
-            file = None
-            if "file" in request.files:
-                file = request.files["file"]
-                if not file.filename:
-                    return "No selected file", 400
-            if (
-                file
-                and (file.filename.endswith(".json") or file.filename.endswith(".har"))
-            ):
-                filename = secure_filename(os.path.basename(file.filename))
-                if not filename:
-                    return "Not supported file", 400
-                cookies_dir = os.path.realpath(get_cookies_dir())
-                target_path = os.path.realpath(os.path.join(cookies_dir, filename))
-                if not target_path.startswith(cookies_dir + os.sep):
-                    return "Forbidden file path", 403
-                file.save(target_path)
-                if hasattr(os, "chmod") and os.name != "nt":
-                    try:
-                        os.chmod(target_path, 0o600)
-                    except OSError:
-                        pass
-                return "File saved", 200
-            return "Not supported file", 400
 
         @self.app.route("/backend-api/v2/chat/<share_id>", methods=["GET"])
         def get_chat(share_id: str) -> str:

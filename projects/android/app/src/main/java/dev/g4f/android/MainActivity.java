@@ -14,7 +14,9 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.webkit.JavascriptInterface;
+import android.net.http.SslError;
 import android.webkit.PermissionRequest;
+import android.webkit.SslErrorHandler;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebView;
@@ -134,6 +136,12 @@ public class MainActivity extends Activity {
         webView.addJavascriptInterface(new ClipboardBridge(), "AndroidClipboard");
         webView.addJavascriptInterface(new AutomationBridge(), "G4FAutomation");
         WebViewClient chatClient = new WebViewClient() {
+            @Override
+            public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
+                // Accepts only the in-memory g4f.local certificate.
+                LocalOrigin.onReceivedSslError(handler, error);
+            }
+
             @Override
             public void onPageFinished(WebView view, String url) {
                 // Patch navigator.clipboard to use the native bridge (reliable
@@ -579,8 +587,15 @@ public class MainActivity extends Activity {
         loadChatWhenReady();
     }
 
-    /** URL of the chat UI served by the embedded Flask app. */
+    /** URL of the chat UI: https://g4f.local/chat/ once the local
+     *  origin is active (see LocalOrigin), else http://127.0.0.1. */
     private String chatUrl() {
+        return LocalOrigin.baseUrl(PORT) + "/chat/";
+    }
+
+    /** Readiness probe: always the plain server (Java's HTTP client
+     *  does not go through the WebView proxy override). */
+    private static String probeUrl() {
         return "http://127.0.0.1:" + PORT + "/chat/";
     }
 
@@ -590,7 +605,7 @@ public class MainActivity extends Activity {
             // "/" used to succeed once and then return HTTP 500 on every
             // later launch (cached page path), which left the splash screen
             // spinning until the timeout expired.
-            String url = chatUrl();
+            String url = probeUrl();
             long deadline = System.currentTimeMillis() + STARTUP_TIMEOUT_MS;
             String lastError = "no response yet";
             boolean up = false;
@@ -638,7 +653,12 @@ public class MainActivity extends Activity {
             android.util.Log.i("g4f-bootstrap", "startup " + (ok ? "ready" : "failed: " + detail));
             runOnUiThread(() -> {
                 if (ok) {
-                    webView.loadUrl(url);
+                    // Serve the chat as https://g4f.local (secure
+                    // context, own hostname); falls back to
+                    // http://127.0.0.1 where WebView lacks the proxy
+                    // override.
+                    LocalOrigin.start(PORT, MainActivity.this::runOnUiThread,
+                            () -> webView.loadUrl(chatUrl()));
                 } else {
                     showError("The g4f server is not serving " + url
                         + "\n\n" + detail

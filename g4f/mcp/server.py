@@ -458,20 +458,25 @@ class MCPServer:
         read_cookie_files()
 
         async def handle_mcp_request(request: web.Request) -> web.Response:
-            nonlocal origin
             """Handle MCP JSON-RPC request over HTTP POST"""
             try:
                 # Parse JSON-RPC request from POST body
                 request_data = await request.json()
-                if origin is None:
-                    origin = request.headers.get("origin")
+                # An explicit origin wins; otherwise this server's own origin
+                # for the host the client used (not the caller's Origin header).
+                scheme = request.scheme
+                if (request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower() == "https"
+                        or '"https"' in request.headers.get("cf-visitor", "")):
+                    scheme = "https"  # TLS terminated by a proxy / cf tunnel
+                host = request.headers.get("x-forwarded-host", "").split(",")[0].strip() or request.host
+                request_origin = origin or f"{scheme}://{host}"
 
                 mcp_request = MCPRequest(
                     jsonrpc=request_data.get("jsonrpc", "2.0"),
                     id=request_data.get("id"),
                     method=request_data.get("method"),
                     params=request_data.get("params"),
-                    origin=origin,
+                    origin=request_origin,
                     user_id=request.headers.get("x-user-id"),
                     workspace_secret=request.headers.get("x-workspace-secret"),
                 )

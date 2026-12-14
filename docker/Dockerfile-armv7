@@ -32,11 +32,14 @@ RUN curl https://sh.rustup.rs -sSf | bash -s -- -y
 # Create app dir and copy the project's requirements file into it
 RUN mkdir -p $G4F_DIR
 COPY requirements-min.txt $G4F_DIR
-COPY requirements-slim.txt $G4F_DIR
+COPY setup.py $G4F_DIR
 
 # Upgrade pip for the latest features and install the project's Python dependencies.
 RUN pip install --no-cache-dir -r requirements-min.txt
-RUN cat requirements-slim.txt | xargs -n 1 timeout 5m pip install --no-cache-dir || true 
+# Install the g4f[slim] extra one package at a time (SLIM_REQUIREMENTS in
+# setup.py), skipping any that fail to build on armv7.
+RUN python3 -c "import ast; tree = ast.parse(open('setup.py').read()); print('\\n'.join(next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') == 'SLIM_REQUIREMENTS')))" \
+  | xargs -n 1 timeout 5m pip install --no-cache-dir || true
 
 USER root
 

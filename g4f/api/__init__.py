@@ -2590,29 +2590,35 @@ class Api:
             # remote credential pollution of the shared cookie store.
             if not AppConfig.g4f_api_key:
                 client_host = request.client.host if request.client else ""
-                if client_host not in ("127.0.0.1", "::1"):
+                if client_host != "::1" and not client_host.startswith("127."):
                     return ErrorResponse.from_exception(
                         HTTPException(
                             status_code=HTTP_403_FORBIDDEN,
                             detail="Cookie uploads require an API key when accessed remotely",
                         ),
                         None,
+                        HTTP_403_FORBIDDEN,
                     )
             response_data = []
             if not AppConfig.ignore_cookie_files:
+                cookies_dir = os.path.realpath(get_cookies_dir())
+                os.makedirs(cookies_dir, exist_ok=True)
                 for file in files:
                     try:
-                        if (
-                            file
-                            and file.filename.endswith(".json")
-                            or file.filename.endswith(".har")
-                        ):
-                            filename = os.path.basename(file.filename)
-                            with open(
-                                os.path.join(get_cookies_dir(), filename), "wb"
-                            ) as f:
-                                shutil.copyfileobj(file.file, f)
-                            response_data.append({"filename": filename})
+                        filename = secure_filename(os.path.basename(file.filename or ""))
+                        if not filename.endswith((".json", ".har")):
+                            continue
+                        target_path = os.path.realpath(os.path.join(cookies_dir, filename))
+                        if not target_path.startswith(cookies_dir + os.sep):
+                            continue
+                        with open(target_path, "wb") as f:
+                            shutil.copyfileobj(file.file, f)
+                        if os.name != "nt":
+                            try:
+                                os.chmod(target_path, 0o600)
+                            except OSError:
+                                pass
+                        response_data.append({"filename": filename})
                     finally:
                         file.file.close()
                 read_cookie_files()
@@ -2855,7 +2861,9 @@ class Api:
                 id=data.get("id"),
                 method=data.get("method"),
                 params=data.get("params"),
-                origin=request.headers.get("origin"),
+                # This server's own origin, not the caller's Origin header:
+                # tools build absolute /media/ URLs from it.
+                origin=_server_origin(request),
                 user_id=request.headers.get("x-user-id"),
                 workspace_secret=request.headers.get("x-workspace-secret"),
             )
@@ -3004,6 +3012,21 @@ def format_exception(
     )
 
 
+def _server_origin(request: Request) -> str:
+    """This server's public origin for a request: the Host it was reached
+    by, https when served with --ssl-certfile or when a TLS-terminating
+    proxy says so (X-Forwarded-Proto, Cloudflare tunnels' CF-Visitor)."""
+    secure = bool(os.environ.get("G4F_API_SSL"))
+    proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    if proto == "https" or '"https"' in request.headers.get("cf-visitor", ""):
+        secure = True
+    host = (
+        request.headers.get("x-forwarded-host", "").split(",")[0].strip()
+        or request.url.netloc
+    )
+    return f"{'https' if secure else 'http'}://{host}"
+
+
 def run_api(
     host: str = "0.0.0.0",
     port: int = None,
@@ -3031,6 +3054,11 @@ def run_api(
     # without extra configuration.
     os.environ["G4F_API_HOST"] = host
     os.environ["G4F_API_PORT"] = str(port)
+    # Served over TLS: the MCP route builds https:// origins from it.
+    if kwargs.get("ssl_certfile"):
+        os.environ["G4F_API_SSL"] = "1"
+    else:
+        os.environ.pop("G4F_API_SSL", None)
 
     if AppConfig.demo and debug:
         method = "create_app_with_demo_and_debug"

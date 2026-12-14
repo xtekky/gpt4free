@@ -29,7 +29,9 @@ itsdangerous         # duplicate method 'X' in class 'X'
 jinja2               # sys.intern is not in the pyaot sys shim
 markupsafe           # base class must be a class defined in this program or a builtin exception
 multidict            # mixing a native pyaot base class with a foreign base class is not supported in p
+nest_asyncio2        # monkeypatches asyncio.run; compiled code calls asyncio.run statically
 opentelemetry        # namespace package (no __init__.py)
+PIL                  # function-level import 'X' (in Image()) is also used outside that function; impo
 primp                # star imports from foreign/shim modules are not supported (names are not known at
 pycparser            # __slots__ containing __dict__/__weakref__ is not supported in pyaot (fields are 
 pydantic             # function-level import 'X' (in _general_metadata_cls()) is also used outside that

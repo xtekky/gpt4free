@@ -167,12 +167,17 @@ def render(filename="home", download_url: str = GITHUB_URL):
                 dist_url = (
                     "/dist/" if os.path.exists(DIST_DIR) else f"{STATIC_URL}dist/"
                 )
+                # SVG <use href> only works same-origin: keep the
+                # brand icon sprite URL as written.
+                keep = "dist/img/brand-icons.svg"
+                html = html.replace(keep, "\0brand-icons\0")
                 html = html.replace('"../dist/', f'"{dist_url}')
                 html = html.replace('"/dist/', f'"{dist_url}')
                 html = html.replace('"dist/', f'"{dist_url}')
                 html = html.replace("'../dist/", f"'{dist_url}")
                 html = html.replace("'/dist/", f"'{dist_url}")
                 html = html.replace("'dist/", f"'{dist_url}")
+                html = html.replace("\0brand-icons\0", keep)
         if html is None:
             with open(cache_file, "wb") as f:
                 f.write(response.content)

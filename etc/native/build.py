@@ -62,8 +62,8 @@ def log(msg: str) -> None:
     print(f"[native] {msg}", flush=True)
 
 
-def platform_tag() -> str:
-    machine = platform.machine().lower()
+def platform_tag(target: str | None = None) -> str:
+    machine = (target.split("-")[0] if target else platform.machine()).lower()
     machine = {"amd64": "x86_64", "arm64": "aarch64"}.get(machine, machine)
     system = "windows" if IS_WINDOWS else "macos" if IS_MACOS else "linux"
     return f"{system}-{machine}"
@@ -251,10 +251,20 @@ def build(args: argparse.Namespace, out_exe: Path) -> None:
                "--bundle-requirements", HERE / "requirements-bundle.txt",
                "--prewarm-file", HERE / "prewarm_rsa.py", *excludes]
         cmd += ["--static-python"] if args.layout == "static" else ["--bundle"]
+        if not args.keep_sources:
+            # Bytecode only: drops the bundled .py (and the duplicate
+            # __pycache__ copy); tracebacks lose their source lines.
+            cmd.append("--bundle-sourceless")
         if args.mode == "ffi-only":
             cmd.append("--ffi-only")
         if args.cc:
             cmd += ["--cc", args.cc]
+        if args.target:
+            cmd += ["--target", args.target]
+        if args.sysroot:
+            cmd += ["--sysroot", args.sysroot]
+        if args.target_python_config:
+            cmd += ["--target-python-config", args.target_python_config]
         run(cmd, env=env, cwd=tmp)
 
 
@@ -284,25 +294,25 @@ def runtime_tree(dest: Path, exe: Path) -> None:
 
 def archive(src: Path, out: Path) -> Path:
     if IS_WINDOWS:
-        out = out.with_suffix(".zip")
+        out = out.with_name(out.name + ".zip")  # not with_suffix: versions have dots
         with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
             for path in sorted(src.rglob("*")):
                 zf.write(path, path.relative_to(src.parent))
     else:
-        out = out.with_suffix(".tar.gz")
+        out = out.with_name(out.name + ".tar.gz")  # not with_suffix: versions have dots
         with tarfile.open(out, "w:gz") as tf:
             tf.add(src, arcname=src.name)
     return out
 
 
-def smoke_test(exe: Path) -> None:
+def smoke_test(exe: Path, runner: list[str] | None = None) -> None:
     """The binary must start and every tool must answer --help."""
     env = dict(os.environ)
     env.setdefault("PYAOT_BUNDLE_CACHE", str(exe.parent / ".bundle-cache"))
     for argv in (["--version"], ["remote-desktop", "--help"], ["anondrop", "--help"],
                  ["docs-publish", "--help"], ["api", "--help"]):
         log(f"smoke: {exe.name} {' '.join(argv)}")
-        result = subprocess.run([str(exe), *argv], env=env, capture_output=True,
+        result = subprocess.run([*(runner or []), str(exe), *argv], env=env, capture_output=True,
                                 text=True, timeout=300)
         if result.returncode != 0:
             sys.exit(f"smoke test failed: {argv}\n{result.stdout}\n{result.stderr}")
@@ -332,6 +342,16 @@ def main() -> int:
     parser.add_argument("--install", action="store_true",
                         help="pip install this checkout (+ remote desktop) first")
     parser.add_argument("--no-smoke", action="store_true", help="skip the smoke test")
+    parser.add_argument("--keep-sources", action="store_true",
+                        help="bundle .py sources too (default: bytecode only, smaller)")
+    # Cross builds (see pyaot's "Cross aarch64 recipe"): target-arch
+    # wheels must shadow the host ones on PYTHONPATH.
+    parser.add_argument("--target", help="cross-compile for this triple, e.g. aarch64-linux-gnu")
+    parser.add_argument("--sysroot", help="target sysroot for --target")
+    parser.add_argument("--target-python-config",
+                        help="the target's python3.X-config, e.g. aarch64-linux-gnu-python3.12-config")
+    parser.add_argument("--smoke-runner", default="",
+                        help="command prefix for the smoke test, e.g. qemu-aarch64")
     args = parser.parse_args()
     args.native = [n.strip() for n in args.native.split(",") if n.strip()]
 
@@ -339,14 +359,15 @@ def main() -> int:
         install_checkout()
     out_dir = Path(args.out).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
-    name = f"g4f-{g4f_version()}-{platform_tag()}"
+    name = f"g4f-{g4f_version()}-{platform_tag(args.target)}"
+    runner = args.smoke_runner.split()
     exe = out_dir / ("g4f.exe" if IS_WINDOWS else "g4f")
     log(f"building {name} ({args.layout}, {args.mode}) with Python "
         f"{sysconfig.get_python_version()} from {sys.base_prefix}")
     build(args, exe)
     if args.layout == "static":
         if not args.no_smoke:
-            smoke_test(exe)
+            smoke_test(exe, runner)
         package = out_dir / name
         package.mkdir(exist_ok=True)
         shutil.copy2(exe, package / exe.name)
@@ -358,7 +379,7 @@ def main() -> int:
             shutil.rmtree(package)
         runtime_tree(package, exe)
         if not args.no_smoke:
-            smoke_test(package / exe.name if IS_WINDOWS else package / "bin" / exe.name)
+            smoke_test(package / exe.name if IS_WINDOWS else package / "bin" / exe.name, runner)
         result = archive(package, out_dir / name)
         shutil.rmtree(package)
     log(f"wrote {result} ({result.stat().st_size / 1e6:.1f} MB)")

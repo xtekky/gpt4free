@@ -1,0 +1,194 @@
+name: Android app
+
+# Builds the Android app (projects/android) on every change to it or to the
+# g4f-go launchers it bundles (and the remote desktop they embed), so breakage shows up before a release tag.
+# Same steps as build-packages.yml's build-android, but cached:
+#
+#   - the container prebundle (a Debian arm64 rootfs provisioned with apt and
+#     pip, the slowest part) is cached by the hash of everything it is built
+#     from, and only rebuilt when one of those inputs changes;
+#   - Go modules/build cache (setup-go), Gradle dependencies + build cache
+#     (setup-gradle; written on main, read-only elsewhere) and the ~1 GB NDK.
+#
+# The APK is signed with the runner's throwaway debug key (no secrets used).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "projects/android/**"
+      - "g4f-go/**"
+      - "projects/remote-desktop/**"
+      - ".github/workflows/android.yml"
+  pull_request:
+    paths:
+      - "projects/android/**"
+      - "g4f-go/**"
+      - "projects/remote-desktop/**"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NDK_VERSION: "26.3.11579264"
+  OVERLAY: g4f-bookworm-overlay-v3.tgz
+
+jobs:
+  prebundle:
+    name: g4f-go + container prebundle
+    # Native arm64: the prebundle's Docker RUN steps would run under QEMU on x86.
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          # The android-arm64 cross-build needs -checklinkname=0 (Go 1.23+).
+          go-version: "1.23"
+          cache-dependency-path: g4f-go/go.sum
+
+      - name: Build g4f-go launchers (Linux)
+        working-directory: g4f-go
+        run: |
+          set -euo pipefail
+          ./build-all.sh linux
+          test -f dist/linux-arm64/g4f-go
+          test -f dist/linux-amd64/g4f-go
+
+      - name: Restore container prebundle
+        id: overlay
+        uses: actions/cache@v4
+        with:
+          path: |
+            projects/android/app/src/main/assets/container/catalog.json
+            projects/android/app/src/main/assets/container/prebuilt-tgz/${{ env.OVERLAY }}
+          key: android-prebundle-v1-${{ hashFiles('projects/android/prepare_prebuilt.py', 'projects/android/prepare_proot.py', 'projects/android/prepare_ca_bundle.py', 'projects/android/app/src/main/assets/container/**', 'g4f-go/**/*.go', 'g4f-go/go.sum', 'g4f-go/bundle/**', 'g4f-go/polli/assets/**', 'g4f-go/build-all.sh') }}
+
+      - uses: actions/setup-python@v5
+        if: steps.overlay.outputs.cache-hit != 'true'
+        with:
+          python-version: "3.12"
+
+      - uses: docker/setup-buildx-action@v3
+        if: steps.overlay.outputs.cache-hit != 'true'
+
+      - name: Build container prebundle
+        if: steps.overlay.outputs.cache-hit != 'true'
+        working-directory: projects/android
+        run: |
+          set -euo pipefail
+          python3 -m pip install certifi
+          python3 prepare_ca_bundle.py
+          python3 prepare_prebuilt.py --abi arm64-v8a
+          test -s "app/src/main/assets/container/prebuilt-tgz/${OVERLAY}"
+
+      - name: Upload g4f-go launchers
+        uses: actions/upload-artifact@v4
+        with:
+          name: g4f-go-linux
+          path: |
+            g4f-go/dist/linux-arm64/g4f-go
+            g4f-go/dist/linux-amd64/g4f-go
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload container prebundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-container-prebundle
+          path: |
+            projects/android/app/src/main/assets/container/catalog.json
+            projects/android/app/src/main/assets/container/prebuilt-tgz/${{ env.OVERLAY }}
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  apk:
+    name: APK
+    needs: prebundle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: "17"
+          distribution: temurin
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Gradle dependencies and build cache; written on main only.
+      - uses: gradle/actions/setup-gradle@v4
+
+      - uses: android-actions/setup-android@v4.0.4
+        with:
+          packages: platform-tools
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.ANDROID_HOME }}/ndk/${{ env.NDK_VERSION }}
+          key: android-ndk-${{ env.NDK_VERSION }}
+
+      - name: Install native build tools
+        run: |
+          set -euo pipefail
+          packages=("cmake;3.22.1")
+          [ -d "${ANDROID_HOME}/ndk/${NDK_VERSION}" ] || packages+=("ndk;${NDK_VERSION}")
+          sdkmanager "${packages[@]}"
+          echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: g4f-go-linux
+          path: g4f-go/dist
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-container-prebundle
+          path: projects/android/app/src/main/assets/container
+
+      - name: Build APK
+        working-directory: projects/android
+        run: |
+          set -euo pipefail
+          # Artifacts drop the executable bit.
+          chmod +x gradlew ../../g4f-go/dist/linux-*/g4f-go
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Verify the APK ships the container prebundle
+        run: |
+          set -euo pipefail
+          apk="$(find projects/android/app/build/outputs/apk/release -name '*.apk' -print -quit)"
+          test -n "$apk"
+          python3 - "$apk" <<'PY'
+          import hashlib, json, sys, zipfile
+
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              prebuilt = json.loads(apk.read("assets/container/catalog.json"))["g4f"]["prebuilt"]
+              url = prebuilt["url"]
+              if not url.startswith("asset:"):
+                  raise SystemExit(f"catalog does not pin a bundled overlay: {url}")
+              path = "assets/" + url[len("asset:"):]
+              digest = hashlib.sha256()
+              with apk.open(path) as overlay:
+                  for chunk in iter(lambda: overlay.read(1 << 20), b""):
+                      digest.update(chunk)
+              if digest.hexdigest() != prebuilt["sha256"]:
+                  raise SystemExit("overlay sha256 mismatch")
+              print(f"verified bundled overlay {path}")
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: g4f-android-apk
+          path: projects/android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 7
