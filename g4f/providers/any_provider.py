@@ -19,6 +19,7 @@ from .base_provider import (
 )
 from .. import models
 from .. import debug
+from .asyncio import run_async
 from .any_model_map import (
     audio_models,
     image_models,
@@ -179,7 +180,7 @@ class AnyModelProviderMixin(ProviderModelMixin):
             try:
                 new_models = provider.get_models()
                 if inspect.isawaitable(new_models):
-                    new_models = asyncio.run(new_models)
+                    new_models = run_async(new_models)
             except Exception as e:
                 debug.error(
                     f"Error getting models for provider {provider.__name__}:", e

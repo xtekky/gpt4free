@@ -20,7 +20,7 @@ except ImportError:
 
 from ..typing import Messages
 from ..providers.helper import filter_none
-from ..providers.asyncio import to_sync_generator
+from ..providers.asyncio import run_async, to_sync_generator
 from ..providers.response import (
     Reasoning,
     FinishReason,
@@ -642,8 +642,7 @@ def iter_run_tools(
                 if isinstance(web_search, str) and web_search != "true"
                 else None
             )
-            # Note: Using asyncio.run inside sync function is not ideal, but maintaining original pattern
-            messages[-1]["content"], sources = asyncio.run(
+            messages[-1]["content"], sources = run_async(
                 do_search(messages[-1]["content"], search_query)
             )
         except Exception as e:

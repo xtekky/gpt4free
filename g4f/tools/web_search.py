@@ -12,6 +12,7 @@ from ..providers.response import Sources
 from ..errors import MissingRequirementsError
 from ..Provider.search.CachedSearch import CachedSearch
 from .. import debug
+from ..providers.asyncio import run_async
 
 DEFAULT_INSTRUCTIONS = """
 Using the provided web search results, to write a comprehensive reply to the user request.
@@ -61,7 +62,7 @@ def get_search_message(
     Synchronously obtains the search message by wrapping the async search call.
     """
     try:
-        result, _ = asyncio.run(do_search(prompt, **kwargs))
+        result, _ = run_async(do_search(prompt, **kwargs))
         return result
     # Use the new DDGSError exception
     except (DDGSException, MissingRequirementsError) as e:

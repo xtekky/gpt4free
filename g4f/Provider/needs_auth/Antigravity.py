@@ -38,7 +38,7 @@ from ...requests.raise_for_status import raise_for_status
 from ...image.copy_images import save_response_media
 from ...image import to_bytes, is_data_an_media
 from ...providers.response import Usage, ImageResponse, ToolCalls, Reasoning
-from ...providers.asyncio import get_running_loop
+from ...providers.asyncio import run_async
 from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin
 from ..helper import get_connector, get_system_prompt, format_media_prompt
 from ... import debug
@@ -2919,8 +2919,7 @@ class Antigravity(AsyncGeneratorProvider, ProviderModelMixin):
     def get_models(cls, **kwargs) -> List[str]:
         if not cls.models and cls.has_credentials():
             try:
-                get_running_loop(check_nested=True)
-                cls.models = asyncio.run(cls._fetch_models())
+                cls.models = run_async(cls._fetch_models())
             except Exception as e:
                 debug.log(f"Failed to fetch dynamic models: {e}")
 

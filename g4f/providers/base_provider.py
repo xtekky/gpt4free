@@ -18,7 +18,7 @@ except ImportError:
 
 from ..typing import AsyncResult, Messages
 from .types import BaseProvider
-from .asyncio import to_sync_generator, to_async_iterator
+from .asyncio import run_async, to_sync_generator, to_async_iterator
 from .response import BaseConversation, AuthResult
 from ..cookies import get_cookies_dir
 from ..requests import raise_for_status
@@ -170,7 +170,7 @@ def get_provider_method(provider: type) -> Optional[callable]:
     if hasattr(provider, "create_async"):
 
         def wrapper(*args, **kwargs):
-            yield asyncio.run(provider.create_async(*args, **kwargs))
+            yield run_async(provider.create_async(*args, **kwargs))
 
         return wrapper
     raise NotImplementedError(f"{provider.__name__} does not implement a create method")

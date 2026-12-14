@@ -8,7 +8,7 @@ from typing import Optional
 
 from ..template import OpenaiTemplate
 from ...requests import StreamSession, raise_for_status
-from ...cookies import get_cookies
+from ...cookies import get_cookies, get_cookies_dir
 from ...typing import AsyncResult, Messages
 from ...config import AppConfig
 from ...errors import MissingAuthError
@@ -25,6 +25,70 @@ class Ollama(OpenaiTemplate):
     local_models: list[str] = []
     model_aliases = {"gpt-oss-120b": "gpt-oss:120b", "gpt-oss-20b": "gpt-oss:20b"}
     default_reasoning_effort = False
+
+    @classmethod
+    async def login(cls, proxy: str = None, timeout: int = 300) -> dict:
+        """Log in to the ollama.com account in the CDP browser.
+
+        Wired to the chat UI's Login button: opens ollama.com visible,
+        waits for the ``__Secure-session`` cookie (the same cookie
+        ``get_quota`` reads) and persists the ollama.com cookies to the
+        cookies dir. An API key from ollama.com/settings/keys in the
+        api_key field remains the alternative.
+        """
+        import asyncio
+        import time
+        from pathlib import Path
+
+        from ...requests import get_nodriver
+        from ...requests.cdp_browser import cdp
+        from ... import debug
+
+        browser, stop_browser = await get_nodriver(
+            proxy=proxy, user_data_dir="ollama", headless=False
+        )
+        try:
+            page = await browser.get("https://ollama.com/signin")
+            deadline = time.time() + timeout
+            while True:
+                result = await page.send(
+                    cdp.network.get_cookies(["https://ollama.com"])
+                )
+                cookie_list = result.get("cookies", [])
+                if any(
+                    c.get("name") == "__Secure-session" and c.get("value")
+                    for c in cookie_list
+                ):
+                    entries = [
+                        {
+                            "domain": c.get("domain") or ".ollama.com",
+                            "name": c["name"],
+                            "value": c["value"],
+                            "path": c.get("path") or "/",
+                            "secure": bool(c.get("secure")),
+                            "httpOnly": bool(c.get("httpOnly")),
+                        }
+                        for c in cookie_list
+                        if c.get("name") and c.get("value")
+                        and "ollama.com" in (c.get("domain") or "")
+                    ]
+                    path = Path(get_cookies_dir()) / "ollama.com.json"
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(json.dumps(entries), encoding="utf-8")
+                    try:
+                        path.chmod(0o600)
+                    except OSError:
+                        pass
+                    debug.log("Ollama: login captured via CDP")
+                    return {"success": True, "message": "Login successful"}
+                if time.time() > deadline:
+                    raise MissingAuthError(
+                        "Ollama: login was not completed in the browser "
+                        "window in time"
+                    )
+                await asyncio.sleep(2)
+        finally:
+            await stop_browser()
 
     @classmethod
     async def get_quota(cls, api_key: Optional[str] = None) -> Optional[dict]:

@@ -37,6 +37,9 @@ import android.widget.Toast;
 
 import androidx.core.content.FileProvider;
 
+import dev.g4f.android.AddressBar;
+import dev.g4f.android.AppUpdater;
+
 import java.io.File;
 import java.io.IOException;
 import java.text.SimpleDateFormat;
@@ -62,7 +65,7 @@ public final class ContainerActivity extends Activity {
     private boolean bound;
     private WebView contentView;
     private StoreView storeView;
-    private Button closeButton;
+    private AddressBar closeButton;
     private Button fullscreenExitButton;
     private View fullscreenView;
     private View actionChrome;
@@ -174,6 +177,16 @@ public final class ContainerActivity extends Activity {
         requestMobileMcpCameraIfNeeded();
         buildUi();
         startAndBindService();
+        // At most once a day, silently offer a newer GitHub release APK.
+        AppUpdater.checkOnLaunch(this);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // Picks up a downloaded update after the user grants the
+        // "install unknown apps" permission in Settings.
+        AppUpdater.onResume(this);
     }
 
     private void requestNotificationsIfNeeded() {
@@ -224,6 +237,7 @@ public final class ContainerActivity extends Activity {
                 confirmInstall(desktopCheckBox.isChecked())));
         actions.addView(button("Classic", v ->
                 startActivity(new Intent(this, dev.g4f.android.MainActivity.class))));
+        actions.addView(button("Update", v -> AppUpdater.checkManually(this)));
         actions.addView(button("Stop", v -> closeAll()));
         HorizontalScrollView actionScroller = new HorizontalScrollView(this);
         actionScroller.addView(actions);
@@ -852,7 +866,7 @@ public final class ContainerActivity extends Activity {
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setUserAgentString("Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 "
                 + "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36");
-        contentView.setWebViewClient(new WebViewClient());
+        // Address bar below binds its client to keep the URL in sync.
         contentView.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onShowCustomView(View view, CustomViewCallback callback) {
@@ -922,15 +936,18 @@ public final class ContainerActivity extends Activity {
         contentView.setVisibility(View.GONE);
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
+        // Leave room for the address bar overlaying the top of the stage.
+        params.topMargin = (int) (52 * getResources().getDisplayMetrics().density);
         stage.addView(contentView, params);
 
-        closeButton = new Button(this);
-        closeButton.setText("✕ Close");
-        closeButton.setOnClickListener(v -> hideContent());
+        // Address bar for the chat/content window (back/forward/reload/
+        // URL/Go/close), replacing the old floating close button. Its
+        // visibility follows the content view everywhere closeButton did.
+        closeButton = new AddressBar(this, () -> hideContent());
+        closeButton.bind(contentView);
         FrameLayout.LayoutParams closeParams = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.END);
-        closeParams.setMargins(0, 8, 8, 0);
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP);
         stage.addView(closeButton, closeParams);
         closeButton.setVisibility(View.GONE);
     }
@@ -987,7 +1004,7 @@ public final class ContainerActivity extends Activity {
             if (contentView != null) {
                 s.setUserAgentString(contentView.getSettings().getUserAgentString());
             }
-            aw.setWebViewClient(new WebViewClient());
+            // Address bar below binds its client to keep the URL in sync.
             aw.setWebChromeClient(new WebChromeClient() {
                 @Override
                 public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
@@ -1036,17 +1053,21 @@ public final class ContainerActivity extends Activity {
                 }
             });
 
-            FrameLayout container = new FrameLayout(this);
-            container.addView(aw, new FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-            Button closeBtn = new Button(this);
-            closeBtn.setText("✕ Close");
-            closeBtn.setOnClickListener(v -> destroyAutomationWebView(targetId));
-            FrameLayout.LayoutParams btnParams = new FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-                    Gravity.TOP | Gravity.END);
-            btnParams.setMargins(0, 48, 24, 0);
-            container.addView(closeBtn, btnParams);
+            // Browser window: address bar (back/forward/reload/URL/close)
+            // on top, the automation WebView below it. The address bar
+            // matters most for provider logins, where the user must see
+            // which site they are signing in to.
+            LinearLayout container = new LinearLayout(this);
+            container.setOrientation(LinearLayout.VERTICAL);
+            container.setBackgroundColor(Color.parseColor("#101411"));
+            AddressBar addressBar = new AddressBar(this,
+                    () -> destroyAutomationWebView(targetId));
+            addressBar.bind(aw);
+            container.addView(addressBar, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT));
+            container.addView(aw, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
             automationWebViews.put(targetId, aw);
             if (automationRefCount == 0 && isWebViewDebugEnabled()) {
@@ -1116,7 +1137,9 @@ public final class ContainerActivity extends Activity {
         fullscreenCallback = null;
         if (contentView != null) contentView.setVisibility(View.VISIBLE);
         if (closeButton != null) {
-            closeButton.setVisibility(nativeFullscreen ? View.GONE : View.VISIBLE);
+            // Address bar stays visible in the fullscreen chat window too.
+            closeButton.setVisibility(View.VISIBLE);
+            closeButton.bringToFront();
         }
         updateChromeVisibility();
     }
@@ -1171,8 +1194,11 @@ public final class ContainerActivity extends Activity {
             getWindow().getDecorView().setSystemUiVisibility(flags);
             updateChromeVisibility();
             if (closeButton != null) {
-                closeButton.setVisibility(!enabled && contentVisible()
+                // Full-window chat keeps its address bar; only the app
+                // chrome rows around the stage are hidden.
+                closeButton.setVisibility(contentVisible()
                         ? View.VISIBLE : View.GONE);
+                if (contentVisible()) closeButton.bringToFront();
             }
             if (fullscreenExitButton != null) {
                 fullscreenExitButton.setVisibility(enabled ? View.VISIBLE : View.GONE);

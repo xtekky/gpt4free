@@ -169,6 +169,22 @@ class OpenaiAccount(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixi
         yield cls._auth_state
 
     @classmethod
+    async def login(cls, proxy: str = None) -> dict:
+        """Log in to the ChatGPT account in the CDP browser.
+
+        Wired to the chat UI's Login button (backend OAuth endpoint):
+        opens chatgpt.com visible, waits for the login and captures the
+        session credentials, like the on-demand auth flow does.
+        """
+        if not has_cdp:
+            raise MissingAuthError(
+                "OpenaiAccount: browser automation unavailable — install aiohttp"
+            )
+        cls._auth_state = await cls._read_cdp(proxy)
+        cls._auth_state_loaded_at = time.time()
+        return {"success": True, "message": "Login successful"}
+
+    @classmethod
     def reset_auth(cls):
         # Drop the cached HAR state along with the persisted cache file, so
         # the next login re-reads the capture (it may have been re-exported).

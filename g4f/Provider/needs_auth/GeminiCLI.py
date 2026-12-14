@@ -24,7 +24,7 @@ from ...requests.raise_for_status import raise_for_status
 from ...image.copy_images import save_response_media
 from ...image import to_bytes, is_data_an_media
 from ...providers.response import Usage, ImageResponse, ToolCalls, Reasoning
-from ...providers.asyncio import get_running_loop
+from ...providers.asyncio import run_async
 from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin
 from ..helper import get_connector, get_system_prompt, format_media_prompt
 from ... import debug
@@ -1054,8 +1054,7 @@ class GeminiCLI(AsyncGeneratorProvider, ProviderModelMixin):
             if cls.auth_manager.get_access_token() is not None:
                 cls.live += 1
             provider = GeminiCLIProvider(env=os.environ, auth_manager=cls.auth_manager)
-            get_running_loop(check_nested=True)
-            buckets = asyncio.run(provider.retrieve_user_quota())
+            buckets = run_async(provider.retrieve_user_quota())
             cls.models = [bucket["modelId"] for bucket in buckets.get("buckets", [])]
         return cls.models if cls.models else cls.fallback_models
 

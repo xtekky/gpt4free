@@ -30,7 +30,10 @@ def get_running_loop(check_nested: bool) -> Optional[AbstractEventLoop]:
                 return loop
         if not hasattr(loop.__class__, "_nest_patched"):
             if has_nest_asyncio:
-                nest_asyncio.apply(loop)
+                # run_close_loop=True: otherwise nest_asyncio2 patches
+                # asyncio.run() to keep the loop it creates open forever
+                # (ResourceWarning: unclosed event loop in later code).
+                nest_asyncio.apply(loop, run_close_loop=True)
             elif check_nested:
                 raise NestAsyncioError(
                     'Install "nest-asyncio2" package | pip install -U nest-asyncio2'
@@ -41,6 +44,32 @@ def get_running_loop(check_nested: bool) -> Optional[AbstractEventLoop]:
 
 
 # Fix for RuntimeError: async generator ignored GeneratorExit
+def run_async(coro):
+    """Run a coroutine from synchronous code and return its result.
+
+    The one sync/async bridge for library code: with no running loop it
+    behaves like ``asyncio.run``; inside a running loop (Jupyter, an async
+    app calling the sync API) it runs on that loop via nest_asyncio
+    instead of failing with "asyncio.run() cannot be called from a
+    running event loop". Entry points (CLI, MCP server) keep plain
+    ``asyncio.run`` at their boundary.
+    """
+    loop = get_running_loop(check_nested=False)
+    if loop is None:
+        return asyncio.run(coro)
+    try:
+        return loop.run_until_complete(coro)
+    except RuntimeError as e:
+        if asyncio.iscoroutine(coro):
+            try:
+                coro.close()
+            except Exception:
+                pass
+        raise NestAsyncioError(
+            'Install "nest-asyncio2" package | pip install -U nest-asyncio2'
+        ) from e
+
+
 async def await_callback(callback: Callable, timeout: Optional[int] = None) -> any:
     try:
         return (
@@ -63,24 +92,10 @@ def to_sync_generator(
 ) -> Iterator:
     loop = get_running_loop(check_nested=False)
     if asyncio.iscoroutine(generator):
-        if loop is not None:
-            try:
-                result = loop.run_until_complete(generator)
-            except RuntimeError as e:
-                if asyncio.iscoroutine(generator):
-                    try:
-                        generator.close()
-                    except Exception:
-                        pass
-                raise NestAsyncioError(
-                    'Install "nest-asyncio2" package | pip install -U nest-asyncio2'
-                ) from e
-        else:
-            result = asyncio.run(generator)
-        yield result
+        yield run_async(generator)
         return
     if not stream:
-        yield from asyncio.run(async_generator_to_list(generator))
+        yield from run_async(async_generator_to_list(generator))
         return
     new_loop = False
     if loop is None:

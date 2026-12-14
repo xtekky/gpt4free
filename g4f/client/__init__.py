@@ -19,7 +19,7 @@ from .. import debug as _debug
 from ..errors import NoMediaResponseError as _NoMediaResponseError
 from ..image import copy_images as _copy_images
 from ..providers import response as _provider_response
-from ..providers.asyncio import to_async_iterator as _to_async_iterator
+from ..providers.asyncio import run_async, to_async_iterator as _to_async_iterator
 from ..providers.retry_provider import IterListProvider as _IterListProvider
 from ..providers.types import ProviderType as _ProviderType
 from ..typing import ImageType as _ImageType, Messages as _Messages
@@ -45,6 +45,20 @@ except NameError:
             return await aiter.__anext__()
         except StopAsyncIteration:
             raise StopIteration
+
+
+async def _first_and_close(aiter):
+    """Return the first item of an async generator and close it.
+
+    Taking only ``anext(gen)`` abandons the generator suspended at its
+    yield; the asyncgen finalizer then schedules ``aclose()`` on a loop
+    that may already be gone ("coroutine method 'aclose' ... was never
+    awaited"). Closing explicitly runs its cleanup deterministically.
+    """
+    try:
+        return await anext(aiter)
+    finally:
+        await aiter.aclose()
 
 
 class Client(_BaseClient):
@@ -185,7 +199,7 @@ class Images:
         """
         Synchronous generate method that runs the async_generate method in an event loop.
         """
-        return asyncio.run(
+        return run_async(
             self.async_generate(
                 prompt, model, provider, response_format, proxy, **kwargs
             )
@@ -335,7 +349,7 @@ class Images:
         response_format: Optional[str] = None,
         **kwargs,
     ) -> _stubs.ImagesResponse:
-        return asyncio.run(
+        return run_async(
             self.async_create_variation(
                 image=image,
                 image_name=image_name,
@@ -578,10 +592,10 @@ class AsyncCompletions:
 
             if stream:
                 return raw_response(response)
-            return anext(raw_response(response))
+            return _first_and_close(raw_response(response))
         if stream:
             return fallback(response)
-        return anext(fallback(response))
+        return _first_and_close(fallback(response))
 
     def stream(
         self, messages: _Messages, model: str = "", **kwargs

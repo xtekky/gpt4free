@@ -73,7 +73,7 @@ class TestChatCompletionNestAsync(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         if not has_nest_asyncio:
             self.skipTest('"nest_asyncio" not installed')
-        nest_asyncio.apply()
+        nest_asyncio.apply(run_close_loop=True)
 
     async def test_create(self):
         result = await ChatCompletion.create_async(

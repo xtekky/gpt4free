@@ -2,7 +2,12 @@ from __future__ import annotations
 
 import json
 import asyncio
+import os
+import ssl
 import weakref
+from pathlib import Path
+from urllib.parse import urlparse
+
 from aiohttp import (
     ClientSession,
     ClientResponse,
@@ -18,7 +23,49 @@ from .defaults import DEFAULT_HEADERS, has_brotli
 from .tracking import start_request
 from ..errors import MissingRequirementsError
 
-_loop_connectors: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, TCPConnector] = weakref.WeakKeyDictionary()
+_loop_connectors: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop, dict[Optional[str], TCPConnector]
+] = weakref.WeakKeyDictionary()
+
+_ssl_contexts: dict[str, ssl.SSLContext] = {}
+
+#: Environment variables checked for a custom CA bundle, in order.
+CA_BUNDLE_ENV_VARS = ("G4F_CA_BUNDLE", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE")
+
+
+def resolve_ca_bundle(ca_bundle: str = None) -> Optional[str]:
+    """Return the custom CA bundle path to use, or None for system roots.
+
+    An explicit ``ca_bundle`` wins; otherwise ``G4F_CA_BUNDLE``,
+    ``SSL_CERT_FILE`` and ``REQUESTS_CA_BUNDLE`` are checked in that order.
+    Empty values count as unset.
+    """
+    candidates = [ca_bundle]
+    candidates.extend(os.environ.get(name) for name in CA_BUNDLE_ENV_VARS)
+    for candidate in candidates:
+        if candidate and str(candidate).strip():
+            return str(candidate).strip()
+    return None
+
+
+def get_ssl_context(ca_bundle: str = None) -> Optional[ssl.SSLContext]:
+    """Build (and cache) an SSL context trusting the given CA bundle.
+
+    Returns None when no custom bundle is configured, meaning aiohttp's
+    default verification against the system roots applies. A configured
+    bundle replaces the system roots, matching ``requests``/curl
+    ``--cacert`` semantics, so pass a complete bundle.
+    """
+    bundle = resolve_ca_bundle(ca_bundle)
+    if bundle is None:
+        return None
+    context = _ssl_contexts.get(bundle)
+    if context is None:
+        if not Path(bundle).is_file():
+            raise ValueError(f"CA bundle not found: {bundle}")
+        context = ssl.create_default_context(cafile=bundle)
+        _ssl_contexts[bundle] = context
+    return context
 
 
 async def _on_request_start(session, trace_config_ctx, params) -> None:
@@ -52,31 +99,65 @@ def _outgoing_trace_config() -> TraceConfig:
     return trace_config
 
 
-def get_shared_connector() -> Optional[TCPConnector]:
-    """Retrieve or create a loop-bound TCPConnector with keep-alive and DNS caching."""
+def get_shared_connector(ca_bundle: str = None) -> Optional[TCPConnector]:
+    """Retrieve or create a loop-bound TCPConnector with keep-alive and DNS caching.
+
+    Connectors are shared per event loop and per CA bundle, so sessions
+    using a custom bundle never reuse connections verified against
+    different roots.
+    """
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
         return None
-    connector = _loop_connectors.get(loop)
+    bundle = resolve_ca_bundle(ca_bundle)
+    connectors = _loop_connectors.setdefault(loop, {})
+    connector = connectors.get(bundle)
     if connector is None or connector.closed:
+        ssl_context = get_ssl_context(bundle)
         connector = TCPConnector(
             limit=100,
             limit_per_host=20,
             keepalive_timeout=30,
             ttl_dns_cache=300,
             enable_cleanup_closed=True,
+            ssl=ssl_context if ssl_context is not None else True,
         )
-        _loop_connectors[loop] = connector
+        connectors[bundle] = connector
     return connector
 
 
 async def close_shared_connectors() -> None:
     """Close all open shared connectors."""
-    for connector in list(_loop_connectors.values()):
-        if not connector.closed:
-            await connector.close()
+    for connectors in list(_loop_connectors.values()):
+        for connector in list(connectors.values()):
+            if not connector.closed:
+                await connector.close()
     _loop_connectors.clear()
+
+
+class HttpProxyConnector(TCPConnector):
+    """TCPConnector routing every request through an http(s) proxy.
+
+    aiohttp supports http(s) proxies natively, but only per request
+    (``session.get(url, proxy=...)``). Injecting the proxy into the
+    request here, before the connection pool key is computed, gives
+    connector-level proxying like ``aiohttp_socks.ProxyConnector``
+    without needing that extra package. A proxy passed explicitly on a
+    request still takes precedence. Credentials in the proxy URL are
+    turned into the ``Proxy-Authorization`` header by aiohttp itself.
+    """
+
+    def __init__(self, proxy: str, **kwargs):
+        from yarl import URL
+
+        self._proxy_url = URL(proxy)
+        super().__init__(**kwargs)
+
+    async def connect(self, req, traces, timeout):
+        if req.proxy is None:
+            req.update_proxy(self._proxy_url, None, None)
+        return await super().connect(req, traces, timeout)
 
 
 class StreamResponse(ClientResponse):
@@ -112,6 +193,7 @@ class StreamSession:
         connector: BaseConnector = None,
         proxy: str = None,
         proxies=None,
+        ca_bundle: str = None,
         impersonate=None,
         connector_owner: bool = None,
         **kwargs,
@@ -132,9 +214,9 @@ class StreamSession:
         if proxy is None:
             proxy = proxies.get("all", proxies.get("https"))
 
-        actual_connector = get_connector(connector, proxy)
+        actual_connector = get_connector(connector, proxy, ca_bundle=ca_bundle)
         if actual_connector is None and not proxy:
-            actual_connector = get_shared_connector()
+            actual_connector = get_shared_connector(ca_bundle)
             if connector_owner is None and actual_connector is not None:
                 connector_owner = False
         if connector_owner is None:
@@ -161,18 +243,41 @@ class StreamSession:
 
 
 def get_connector(
-    connector: BaseConnector = None, proxy: str = None, rdns: bool = False
+    connector: BaseConnector = None,
+    proxy: str = None,
+    rdns: bool = False,
+    ca_bundle: str = None,
 ) -> Optional[BaseConnector]:
-    if proxy and not connector:
+    """Return a connector for ``proxy`` and/or a custom CA bundle.
+
+    http/https proxies use aiohttp's native proxy support via
+    :class:`HttpProxyConnector`, no extra package needed. Only
+    socks4/socks5 (incl. ``socks5h://`` for remote DNS) still require
+    ``aiohttp_socks``. A caller-supplied ``connector`` is returned
+    unchanged, as before.
+    """
+    if connector:
+        return connector
+    ssl_context = get_ssl_context(ca_bundle)
+    ssl_arg = ssl_context if ssl_context is not None else True
+    if not proxy:
+        if ssl_context is not None:
+            return TCPConnector(ssl=ssl_context)
+        return None
+    if "://" not in proxy:
+        proxy = f"http://{proxy}"
+    scheme = urlparse(proxy).scheme.lower()
+    if scheme in ("http", "https"):
+        return HttpProxyConnector(proxy, ssl=ssl_arg)
+    if scheme in ("socks4", "socks5", "socks5h"):
         try:
             from aiohttp_socks import ProxyConnector
-
-            if proxy.startswith("socks5h://"):
-                proxy = proxy.replace("socks5h://", "socks5://")
-                rdns = True
-            connector = ProxyConnector.from_url(proxy, rdns=rdns)
         except ImportError:
             raise MissingRequirementsError(
-                'Install "aiohttp_socks" package for proxy support'
+                'Install "aiohttp_socks" package for SOCKS proxy support'
             )
-    return connector
+        if scheme == "socks5h":
+            proxy = "socks5://" + proxy.split("://", 1)[1]
+            rdns = True
+        return ProxyConnector.from_url(proxy, rdns=rdns, ssl=ssl_arg)
+    raise ValueError(f"Unsupported proxy scheme: {scheme}")

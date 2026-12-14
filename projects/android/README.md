@@ -98,6 +98,24 @@ adb logcat | grep -E "g4f-bootstrap|python.std"
 
 If startup fails, the WebView shows the error message instead of a white screen.
 
+## Auto-update
+
+Release APKs update themselves from GitHub Releases. On launch the app checks
+at most once a day whether a newer release ships `g4f-<version>.apk` (the
+**Update** button checks immediately). When one is found, the app offers to
+download it, verifies that it is the same package, a higher versionCode and
+signed with the same key as the installed app, and hands it to the Android
+package installer. Android still asks for confirmation, and the first update
+also needs the "install unknown apps" permission for G4F. A version can be
+skipped from the update dialog.
+
+The check resolves the newest tag from the `/releases/latest` redirect instead
+of the GitHub API (which is rate-limited per IP), and only falls back to the
+API when the newest release has no APK asset. Play Store installs are left to
+Play, and local builds cannot self-update: their `999999` versionCode and
+debug key mean a release APK would be a downgrade signed with a different key
+(uninstall once, install the release APK, then self-update works).
+
 ## Build from source
 
 Toolchain expected in `~/android-tools` (JDK 17, Gradle 8.7, Android SDK 34,
@@ -303,6 +321,7 @@ installable Chrome, so `CDPSession` attaches to the app's own **WebView**:
   `/g4f-scripts/webview-devtools-socket`; `ContainerActivity` provides the same
   `window.G4FAutomation` bridge as Classic mode
 - On close, the session destroys its automation WebView (or navigates the fallback page back)
+- Automation browser windows have an address bar (back/forward/reload, editable URL with search fallback, close) so login flows show which site is asking for credentials and can be navigated manually
 - Limitation: automation needs the app UI/activity to be running, and sessions cannot run
   in parallel tabs when the app falls back to the single WebView
 

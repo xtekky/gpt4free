@@ -252,20 +252,88 @@ class GLM(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
         with cache_file_path.open("w") as f:
             json.dump(data, f)
 
+    @classmethod
+    async def login(cls, proxy: str = None, timeout: int = 300) -> dict:
+        """Log in to the z.ai (GLM) account in the CDP browser.
+
+        Wired to the chat UI's Login button: opens chat.z.ai visible,
+        waits for the account token the web app stores in localStorage,
+        validates it against /api/v1/auths/ and keeps it as the
+        provider token (instead of the anonymous guest token).
+        """
+        import asyncio
+
+        from ...requests import get_nodriver
+        from ...errors import MissingAuthError
+        from ... import debug
+
+        browser, stop_browser = await get_nodriver(
+            proxy=proxy, user_data_dir="glm", headless=False
+        )
+        try:
+            page = await browser.get(cls.url)
+            deadline = time.time() + timeout
+            while True:
+                try:
+                    token = await page.evaluate(
+                        "localStorage.getItem('token')", return_by_value=True
+                    )
+                except Exception:
+                    token = None
+                if token:
+                    try:
+                        response = requests.get(
+                            f"{cls.url}/api/v1/auths/",
+                            headers={"Authorization": f"Bearer {token}"},
+                            timeout=15,
+                        )
+                        auth_data = response.json()
+                    except Exception:
+                        auth_data = {}
+                    user = auth_data.get("user") or auth_data
+                    user_id = str(user.get("id", "") or "")
+                    role = str(user.get("role", "") or "").lower()
+                    if user_id and role not in ("guest", "anonymous"):
+                        cls.api_key = token
+                        cls.auth_user_id = user_id
+                        cls.auth_user_name = (
+                            user.get("name") or user.get("nickname") or "User"
+                        )
+                        cls.save_auth_to_cache(
+                            {
+                                "token": token,
+                                "id": user_id,
+                                "name": cls.auth_user_name,
+                            }
+                        )
+                        debug.log("GLM: login captured via CDP")
+                        return {"success": True, "message": "Login successful"}
+                if time.time() > deadline:
+                    raise MissingAuthError(
+                        "GLM: login was not completed in the browser "
+                        "window in time"
+                    )
+                await asyncio.sleep(2)
+        finally:
+            await stop_browser()
+
     # ── Models ──────────────────────────────────────────────────────────────
 
     @classmethod
     def get_models(cls, **kwargs) -> list:
         if not cls.models:
-            response = requests.get(
-                f"{cls.url}/api/v1/auths/", timeout=kwargs.get("timeout", 15)
-            )
-            auth_data = response.json()
-            cls.api_key = auth_data.get("token")
-            cls.auth_user_id = str(auth_data.get("id", ""))
-            cls.auth_user_name = (
-                auth_data.get("name") or auth_data.get("nickname") or "User"
-            )
+            if not cls.api_key:
+                # Anonymous guest token; a token captured by login()
+                # must not be overwritten with a guest one.
+                response = requests.get(
+                    f"{cls.url}/api/v1/auths/", timeout=kwargs.get("timeout", 15)
+                )
+                auth_data = response.json()
+                cls.api_key = auth_data.get("token")
+                cls.auth_user_id = str(auth_data.get("id", ""))
+                cls.auth_user_name = (
+                    auth_data.get("name") or auth_data.get("nickname") or "User"
+                )
             response = requests.get(
                 f"{cls.url}/api/models",
                 headers={"Authorization": f"Bearer {cls.api_key}"},

@@ -363,20 +363,106 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
     rotate_tasks = {}
 
     @classmethod
-    async def login_generator(cls, proxy: str = None) -> AsyncIterator[str]:
-        browser, stop_browser = await get_nodriver(proxy=proxy, user_data_dir="gemini")
+    def _cdp_login_available(cls) -> bool:
+        """Whether a user-visible CDP browser can be opened for login.
+
+        True in the Android app (WebView automation, auto-detected) and
+        with the browser-extension relay. On a plain desktop/server there
+        is no window to ask the user to log in with, so the anonymous
+        flow must not block waiting for one. ``G4F_GEMINI_CDP_LOGIN=1``
+        forces it (e.g. a visible local Chrome via CDP).
+        """
+        if os.environ.get("G4F_GEMINI_CDP_LOGIN", "").lower() in ("1", "true", "yes"):
+            return True
+        if os.environ.get("G4F_BROWSER_MODE", "").lower() in ("webview", "extension"):
+            return True
         try:
-            yield RequestLogin(cls.label, os.environ.get("G4F_LOGIN_URL", ""))
+            from ...requests.cdp import _webview_auto_detect
+
+            return bool(_webview_auto_detect())
+        except Exception:
+            return False
+
+    @classmethod
+    def _persist_cookies(cls, cookie_list: list) -> None:
+        """Save captured Google cookies as a JSON cookie file.
+
+        ``read_cookie_files`` picks ``*.json`` exports up on the next
+        start, so the login survives restarts (in the Android app the
+        WebView cookie store persists as well).
+        """
+        try:
+            entries = [
+                {
+                    "domain": c.get("domain") or GOOGLE_COOKIE_DOMAIN,
+                    "name": c["name"],
+                    "value": c["value"],
+                    "path": c.get("path") or "/",
+                    "secure": bool(c.get("secure")),
+                    "httpOnly": bool(c.get("httpOnly")),
+                }
+                for c in cookie_list
+                if c.get("name") and c.get("value")
+                and "google.com" in (c.get("domain") or "")
+            ]
+            if not entries:
+                return
+            cookies_dir = Path(get_cookies_dir())
+            cookies_dir.mkdir(parents=True, exist_ok=True)
+            path = cookies_dir / "gemini.google.com.json"
+            path.write_text(json.dumps(entries), encoding="utf-8")
+            try:
+                path.chmod(0o600)
+            except OSError:
+                pass
+        except Exception as e:
+            debug.error(f"Gemini: failed to persist cookies: {e}")
+
+    @classmethod
+    async def _login_via_cdp(cls, proxy: str = None, timeout: int = 300) -> Cookies:
+        """Ask the user to log in with Google in the CDP browser.
+
+        ``get_nodriver`` is the CDP browser (it emulates the nodriver API
+        on top of CDP, including the Android app's WebView automation
+        target), so this is the same browser the login always used —
+        opened visible, with the address bar showing which Google page
+        is asking for credentials. Waits until the session is actually
+        authenticated (the composer alone also exists anonymously),
+        then captures and persists the Google cookies.
+        """
+        browser, stop_browser = await get_nodriver(
+            proxy=proxy, user_data_dir="gemini", headless=False
+        )
+        try:
             page = await browser.get(f"{cls.url}/app")
-            await page.select("div.ql-editor.textarea", 240)
-            cookies = {}
-            result = await page.send(cdp.network.get_cookies([cls.url]))
-            for c in result.get("cookies", []):
-                cookies[c["name"]] = c["value"]
-            await page.close()
-            cls._cookies = cookies
+            deadline = time.time() + timeout
+            while True:
+                result = await page.send(
+                    cdp.network.get_cookies([cls.url, "https://accounts.google.com"])
+                )
+                cookie_list = result.get("cookies", [])
+                cookies = {c["name"]: c["value"] for c in cookie_list}
+                if _has_authenticated_session(cookies):
+                    cls._cookies = cookies
+                    cls._persist_cookies(cookie_list)
+                    cls._metadata_fetched_at = 0
+                    cls._account_models_fetched_at = 0
+                    debug.log("Gemini: Google login captured via CDP")
+                    return cookies
+                if time.time() > deadline:
+                    raise MissingAuthError(
+                        "Gemini: Google login was not completed in the "
+                        "browser window in time"
+                    )
+                debug.log("Gemini: Waiting for Google login in the browser...")
+                await asyncio.sleep(2)
         finally:
             await stop_browser()
+
+    @classmethod
+    async def login_generator(cls, proxy: str = None) -> AsyncIterator[str]:
+        yield RequestLogin(cls.label, os.environ.get("G4F_LOGIN_URL", ""))
+        await cls._login_via_cdp(proxy)
 
     @classmethod
     async def login(cls, proxy: str = None) -> AsyncIterator[str]:
@@ -650,6 +736,26 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
             cls._cookies = await get_cookies_async(GOOGLE_COOKIE_DOMAIN, False, True)
         request_cookies = dict(cls._cookies or {})
         authenticated_session = _has_authenticated_session(request_cookies)
+        # Continuing a conversation needs the Google account session it
+        # was created with: anonymous sessions cannot reuse conversation
+        # ids (BardErrorInfo 1096). If the login was lost, ask the user
+        # to log in with Google in the CDP browser (Android WebView)
+        # instead of silently dropping the conversation. An explicit
+        # login=True / G4F_GEMINI_LOGIN=1 asks even for a first turn.
+        want_login = bool(kwargs.get("login")) or os.environ.get(
+            "G4F_GEMINI_LOGIN", ""
+        ).lower() in ("1", "true", "yes")
+        if not authenticated_session and (
+            want_login or (conversation is not None and cls._cdp_login_available())
+        ):
+            yield RequestLogin(cls.label, os.environ.get("G4F_LOGIN_URL", ""))
+            try:
+                request_cookies = await cls._login_via_cdp(proxy)
+                authenticated_session = _has_authenticated_session(request_cookies)
+            except Exception as e:
+                # Keep the anonymous fallback: full history is resent
+                # below instead of failing the request outright.
+                debug.error(f"Gemini: CDP login failed, continuing anonymously: {e}")
         conversation = _resolve_gemini_conversation(
             conversation,
             model,

@@ -1,0 +1,87 @@
+name: Validate
+
+# Fast, dependency-free validation of source files and pyproject.toml
+# files. Catches syntax errors and broken packaging metadata before the
+# (much slower) unittest workflow runs. See .github/scripts/validate_sources.py.
+
+on:
+  push:
+    paths:
+      - '**/*.py'
+      - '**/*.js'
+      - '**/*.json'
+      - '**/pyproject.toml'
+      - '.github/workflows/validate.yml'
+      - '.github/scripts/validate_sources.py'
+  pull_request:
+    paths:
+      - '**/*.py'
+      - '**/*.js'
+      - '**/*.json'
+      - '**/pyproject.toml'
+      - '.github/workflows/validate.yml'
+      - '.github/scripts/validate_sources.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pyproject:
+    name: Validate pyproject.toml
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          # tomllib (stdlib TOML parser) needs 3.11+.
+          python-version: "3.13"
+      - name: Validate pyproject.toml files
+        run: python .github/scripts/validate_sources.py pyproject
+
+  python:
+    name: Validate Python sources (${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        # Oldest and newest Python the unittest workflow runs: 3.10
+        # catches too-new syntax, 3.15 catches removed syntax.
+        python-version: ["3.10", "3.15"]
+    steps:
+      - uses: actions/checkout@v6
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Syntax-check Python files
+        run: python .github/scripts/validate_sources.py python
+      - name: Validate JSON files
+        run: python .github/scripts/validate_sources.py json
+
+  javascript:
+    name: Validate JavaScript sources
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Syntax-check JavaScript files
+        # Tracked .js files only; *.min.js are vendored/minified
+        # (e.g. xterm) and are not hand-edited sources.
+        run: |
+          fail=0
+          for file in $(git ls-files '*.js' | grep -v '\.min\.js$'); do
+            node --check "$file" || fail=1
+          done
+          exit $fail

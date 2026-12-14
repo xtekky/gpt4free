@@ -17,6 +17,7 @@ from ...providers.response import AudioResponse
 from ...image.copy_images import get_filename, get_media_dir, ensure_media_dir
 from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
 from ..helper import get_last_message
+from ...providers.asyncio import run_async
 
 
 class EdgeTTS(AsyncGeneratorProvider, ProviderModelMixin):
@@ -30,7 +31,7 @@ class EdgeTTS(AsyncGeneratorProvider, ProviderModelMixin):
     @classmethod
     def get_models(cls) -> list[str]:
         if not cls.models:
-            voices = asyncio.run(VoicesManager.create())
+            voices = run_async(VoicesManager.create())
             cls.default_model = voices.find(Locale=cls.default_locale)[0]["Name"]
             cls.models = [voice["Name"] for voice in voices.voices]
             cls.audio_models = cls.models

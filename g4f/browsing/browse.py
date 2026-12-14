@@ -18,6 +18,7 @@ from urllib.parse import quote_plus, urlencode
 
 from .catalog import get_api, resolve_apis, serialize_api
 from .feeds import _validate_url, fetch_feed, parse_feed
+from ..providers.asyncio import run_async
 
 _MAX_PAGE_BYTES = 3 * 1024 * 1024
 _WS_RE = re.compile(r"\s+")
@@ -160,7 +161,7 @@ async def fast_browse(
 
 
 def browse(urls: Iterable[str], **kwargs) -> List[Dict]:
-    return asyncio.run(fast_browse(urls, **kwargs))
+    return run_async(fast_browse(urls, **kwargs))
 
 
 def _result(

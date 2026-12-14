@@ -84,6 +84,7 @@ class AppConfig:
     provider: Optional[str] = None
     media_provider: Optional[str] = None
     proxy: Optional[str] = None
+    ca_bundle: Optional[str] = None
     gui: bool = False
     demo: bool = False
     dev: bool = False
@@ -109,6 +110,7 @@ class AppConfig:
             os.environ.get("G4F_STREAM_TIMEOUT", cls.stream_timeout)
         )
         cls.proxy = os.environ.get("G4F_PROXY", cls.proxy)
+        cls.ca_bundle = os.environ.get("G4F_CA_BUNDLE", cls.ca_bundle)
         cls.model = os.environ.get("G4F_MODEL", cls.model)
         cls.provider = os.environ.get("G4F_PROVIDER", cls.provider)
         cls.disable_custom_api_key = os.environ.get(

@@ -15,6 +15,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Self-update: download a newer release APK from GitHub and hand it to
+         the system installer (see AppUpdater). The user still has to allow
+         installs from this app and confirm each update. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Optional hardware: app still works on devices without a camera/mic. -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />

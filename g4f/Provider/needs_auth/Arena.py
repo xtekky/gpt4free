@@ -133,6 +133,79 @@ class Arena(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
     _grecaptcha = []
 
     @classmethod
+    async def login(cls, proxy: str = None, timeout: int = 300) -> dict:
+        """Log in to the Arena account in the CDP browser.
+
+        Wired to the chat UI's Login button: opens arena.ai visible in
+        the same browser profile the provider's nodriver flow uses
+        (user_data_dir="nodriver"), waits until the auth cookie exists
+        and the page no longer offers "Sign in", then persists the
+        arena.ai cookies and drops the cached args so the next request
+        picks up the signed-in session.
+        """
+        from ...requests import get_nodriver
+        from ...cookies import get_cookies_dir
+
+        browser, stop_browser = await get_nodriver(
+            proxy=proxy, user_data_dir="nodriver", headless=False
+        )
+        try:
+            page = await browser.get(cls.url)
+            deadline = time.time() + timeout
+            while True:
+                result = await page.send(cdp.network.get_cookies([cls.url]))
+                cookie_list = result.get("cookies", [])
+                has_auth = any(
+                    c.get("name", "").startswith("arena-auth") and c.get("value")
+                    for c in cookie_list
+                )
+                signed_in = False
+                if has_auth:
+                    try:
+                        signed_in = not await page.evaluate(
+                            "!![...document.querySelectorAll('a,button')]"
+                            ".some(el => /^(sign in|log in)$/i.test("
+                            "(el.textContent || '').trim()))"
+                        )
+                    except Exception:
+                        signed_in = False
+                if has_auth and signed_in:
+                    entries = [
+                        {
+                            "domain": c.get("domain") or ".arena.ai",
+                            "name": c["name"],
+                            "value": c["value"],
+                            "path": c.get("path") or "/",
+                            "secure": bool(c.get("secure")),
+                            "httpOnly": bool(c.get("httpOnly")),
+                        }
+                        for c in cookie_list
+                        if c.get("name") and c.get("value")
+                        and "arena.ai" in (c.get("domain") or "")
+                    ]
+                    path = Path(get_cookies_dir()) / "arena.ai.json"
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(json.dumps(entries), encoding="utf-8")
+                    try:
+                        path.chmod(0o600)
+                    except OSError:
+                        pass
+                    try:
+                        cls.get_cache_file().unlink(missing_ok=True)
+                    except Exception:
+                        pass
+                    debug.log("Arena: login captured via CDP")
+                    return {"success": True, "message": "Login successful"}
+                if time.time() > deadline:
+                    raise MissingAuthError(
+                        "Arena: login was not completed in the browser "
+                        "window in time"
+                    )
+                await asyncio.sleep(2)
+        finally:
+            await stop_browser()
+
+    @classmethod
     def load_models(cls, models_data: str):
         if not isinstance(models_data, list):
             # e.g. "$undefined" placeholder on pages without model data

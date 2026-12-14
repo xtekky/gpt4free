@@ -14,32 +14,74 @@ permissions:
 
 jobs:
   build:
-    name: Build unittest
+    name: Build unittest (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
+    strategy:
+      # Both configurations run as parallel jobs; one failing must not
+      # cancel the other.
+      fail-fast: false
+      matrix:
+        include:
+          - python-version: "3.10"
+            requirements: requirements-min.txt
+            extra-packages: ""
+            timeout-minutes: 15
+          - python-version: "3.15"
+            requirements: requirements.txt
+            extra-packages: "httpx"
+            timeout-minutes: 30
     steps:
     - uses: actions/checkout@v6
-    - name: Set up Python 3.10
+    - name: Set up Python ${{ matrix.python-version }}
       uses: actions/setup-python@v6
       with:
-        python-version: "3.10"
-        cache: 'pip'
-    - name: Install min requirements
-      run: pip install -r requirements-min.txt
-    - name: Run tests
-      run: python -m etc.unittest
-      timeout-minutes: 15
-    - name: Set up Python 3.15
-      uses: actions/setup-python@v6
-      with:
-        python-version: "3.15"
+        python-version: ${{ matrix.python-version }}
         cache: 'pip'
     - name: Install requirements
       run: |
-        pip install -r requirements.txt
-        pip install httpx
-    - name: Run tests
-      run: python -m etc.unittest
-      timeout-minutes: 30
+        pip install -r ${{ matrix.requirements }} ${{ matrix.extra-packages }}
+        # Test runner only; not a package dependency.
+        pip install pytest pytest-xdist
+    - name: Run tests (parallel)
+      timeout-minutes: ${{ matrix.timeout-minutes }}
+      run: |
+        # etc.unittest.__main__ defines the test set (a curated subset of
+        # etc/unittest) and skips modules whose optional dependencies are
+        # missing (e.g. flask with the min requirements). Mirror that:
+        # collect the imported modules, drop the ones that fail to import,
+        # then run exactly those files. --dist loadfile keeps each file's
+        # tests in one worker process, so module-level state and any
+        # per-file setup stay intact while files run in parallel.
+        # --import-mode=importlib is required for the relative imports in
+        # the test modules (etc/ is a namespace package without __init__).
+        python - <<'PY' > test-files.txt
+        import ast, importlib, pathlib, sys
+        import g4f.debug
+        g4f.debug.version_check = False
+        tree = ast.parse(pathlib.Path("etc/unittest/__main__.py").read_text())
+        modules = []
+        for node in tree.body:
+            nodes = node.body if isinstance(node, ast.Try) else [node]
+            for n in nodes:
+                if isinstance(n, ast.ImportFrom) and n.level == 1 and n.module:
+                    modules.append(n.module)
+        for module in modules:
+            try:
+                importlib.import_module(f"etc.unittest.{module}")
+            except ImportError as error:
+                print(f"Skipping {module}: {error}", file=sys.stderr)
+                continue
+            print(f"etc/unittest/{module}.py")
+        PY
+        cat test-files.txt
+        python -m pytest $(cat test-files.txt) \
+          -n auto --dist loadfile --import-mode=importlib \
+          -q -p no:cacheprovider
+
+  pr-number:
+    name: Save PR number
+    runs-on: ubuntu-latest
+    steps:
     - name: Save PR number
       env:
         PR_NUMBER: ${{ github.event.number }}

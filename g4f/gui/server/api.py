@@ -38,6 +38,7 @@ from ...providers.cache import FileStorage
 from ...config import AppConfig
 from ...version import utils as version_utils
 from ...Provider import ProviderLoader
+from ...providers.asyncio import run_async
 from ...files import secure_filename
 from ... import Provider
 from ... import debug
@@ -290,7 +291,7 @@ class Api:
                 try:
                     models = provider.get_models(timeout=10)
                     if inspect.isawaitable(models):
-                        models = asyncio.run(models)
+                        models = run_async(models)
                     return provider.__name__, list(models)
                 except MissingAuthError as e:
                     return provider.__name__, []
@@ -452,7 +453,7 @@ class Api:
                             kwargs.get("aspect_ratio"),
                             kwargs.get("resolution"),
                         ]
-                        media = asyncio.run(
+                        media = run_async(
                             copy_media(
                                 chunk.get_list(),
                                 chunk.get("cookies"),

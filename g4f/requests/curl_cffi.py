@@ -141,9 +141,19 @@ if has_curl_cffi:
         Inherits from AsyncSession.
         """
 
-        def __init__(self, impersonate: str = None, **kwargs) -> None:
+        def __init__(
+            self, impersonate: str = None, ca_bundle: str = None, **kwargs
+        ) -> None:
             if impersonate == "chrome":
                 impersonate = BrowserConfig.impersonate
+            # Custom CA bundle (explicit, or G4F_CA_BUNDLE / SSL_CERT_FILE /
+            # REQUESTS_CA_BUNDLE) so it works on this backend too, not
+            # only in the aiohttp session.
+            from .aiohttp import resolve_ca_bundle
+
+            self._ca_bundle = resolve_ca_bundle(ca_bundle)
+            if self._ca_bundle and "verify" not in kwargs:
+                kwargs["verify"] = self._ca_bundle
             super().__init__(impersonate=impersonate, **kwargs)
 
         def request(self, method: str, url: str, ssl=None, **kwargs) -> StreamResponse:
@@ -163,6 +173,9 @@ if has_curl_cffi:
                 kwargs.get("headers"),
                 _request_body_text(body),
             )
+            if ssl is None:
+                # Don't let verify=None clobber a session CA bundle.
+                ssl = getattr(self, "_ca_bundle", None)
             try:
                 inner = super().request(method, url, stream=True, verify=ssl, **kwargs)
             except BaseException as error:

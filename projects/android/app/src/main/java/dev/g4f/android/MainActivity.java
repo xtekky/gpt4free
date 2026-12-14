@@ -26,6 +26,7 @@ import android.view.KeyEvent;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 
 import androidx.core.content.FileProvider;
 
@@ -130,7 +131,7 @@ public class MainActivity extends Activity {
 
         webView.addJavascriptInterface(new ClipboardBridge(), "AndroidClipboard");
         webView.addJavascriptInterface(new AutomationBridge(), "G4FAutomation");
-        webView.setWebViewClient(new WebViewClient() {
+        WebViewClient chatClient = new WebViewClient() {
             @Override
             public void onPageFinished(WebView view, String url) {
                 // Patch navigator.clipboard to use the native bridge (reliable
@@ -160,7 +161,7 @@ public class MainActivity extends Activity {
                     }
                 }
             }
-        });
+        };
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
@@ -238,7 +239,20 @@ public class MainActivity extends Activity {
         });
 
         rootLayout = new FrameLayout(this);
-        rootLayout.addView(webView, new FrameLayout.LayoutParams(
+        // Address bar above the chat window (back/forward/reload/URL/Go),
+        // like the automation browser windows. Automation windows are
+        // added to rootLayout later and overlay this container.
+        LinearLayout chatContainer = new LinearLayout(this);
+        chatContainer.setOrientation(LinearLayout.VERTICAL);
+        chatContainer.setBackgroundColor(Color.parseColor("#101411"));
+        AddressBar addressBar = new AddressBar(this, null);
+        addressBar.bind(webView, chatClient);
+        chatContainer.addView(addressBar, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        chatContainer.addView(webView, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        rootLayout.addView(chatContainer, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(rootLayout);
 
@@ -364,7 +378,7 @@ public class MainActivity extends Activity {
             s.setAllowFileAccess(true);
             s.setAllowContentAccess(true);
             s.setUserAgentString(webView.getSettings().getUserAgentString());
-            aw.setWebViewClient(new WebViewClient());
+            // Address bar below binds its client to keep the URL in sync.
             aw.setWebChromeClient(new WebChromeClient() {
                 @Override
                 public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
@@ -414,19 +428,19 @@ public class MainActivity extends Activity {
                 }
             });
 
-            // Container: the automation WebView plus a close button on top,
-            // layered in front of the chat UI.
-            FrameLayout container = new FrameLayout(this);
-            container.addView(aw, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-            Button closeBtn = new Button(this);
-            closeBtn.setText("✕ Close");
-            closeBtn.setOnClickListener(v -> destroyAutomationWebView(targetId));
-            FrameLayout.LayoutParams btnParams = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.END);
-            btnParams.setMargins(0, 48, 24, 0);
-            container.addView(closeBtn, btnParams);
+            // Browser window in front of the chat UI: address bar
+            // (back/forward/reload/URL/close) on top, WebView below it.
+            LinearLayout container = new LinearLayout(this);
+            container.setOrientation(LinearLayout.VERTICAL);
+            container.setBackgroundColor(Color.parseColor("#101411"));
+            AddressBar addressBar = new AddressBar(this,
+                    () -> destroyAutomationWebView(targetId));
+            addressBar.bind(aw);
+            container.addView(addressBar, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT));
+            container.addView(aw, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
             automationWebViews.put(targetId, aw);
             if (automationRefCount == 0 && isWebViewDebugEnabled()) {

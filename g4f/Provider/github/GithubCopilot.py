@@ -11,7 +11,7 @@ from typing import Optional
 from ...typing import Messages, AsyncResult
 from ...errors import MissingAuthError
 from ..template import OpenaiTemplate
-from ...providers.asyncio import get_running_loop
+from ...providers.asyncio import run_async
 from .copilotTokenProvider import (
     CopilotTokenProvider,
     EDITOR_VERSION,
@@ -167,8 +167,7 @@ class GithubCopilot(OpenaiTemplate):
         if not api_key:
             try:
                 token_provider = cls._get_token_provider()
-                get_running_loop(check_nested=True)
-                creds = asyncio.run(token_provider.get_valid_token())
+                creds = run_async(token_provider.get_valid_token())
                 api_key = creds.get("token")
                 if not base_url:
                     base_url = creds.get("endpoint", cls.base_url)

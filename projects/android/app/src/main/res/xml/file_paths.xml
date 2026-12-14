@@ -3,4 +3,6 @@
     <cache-path name="camera_captures" path="camera/" />
     <external-cache-path name="external_camera_captures" path="camera/" />
     <files-path name="shared_files" path="shared/" />
+    <!-- Downloaded update APKs handed to the system package installer. -->
+    <cache-path name="update_apks" path="updates/" />
 </paths>

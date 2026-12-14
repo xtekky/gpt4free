@@ -27,6 +27,7 @@ from ..config import get_cache_dir
 from .browse import fast_browse, search
 from .feeds import fetch_feed
 from .notifications import notifications
+from ..providers.asyncio import run_async
 
 _STORE_LOCK = threading.RLock()
 _MAX_SEEN = 500
@@ -378,7 +379,7 @@ def _update_run_state(trigger_id: str, seen: Optional[List[str]] = None, error: 
 
 
 def run_trigger_sync(trigger_id: str, timeout: float = 20.0) -> Dict:
-    return asyncio.run(run_trigger(trigger_id, timeout=timeout))
+    return run_async(run_trigger(trigger_id, timeout=timeout))
 
 
 def due_triggers(now: Optional[float] = None) -> List[Dict]:

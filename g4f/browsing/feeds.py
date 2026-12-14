@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Dict, Iterable, List, Optional
 from urllib.parse import urlparse
+from ..providers.asyncio import run_async
 
 _MAX_FEED_BYTES = 4 * 1024 * 1024
 _WS_RE = re.compile(r"\s+")
@@ -241,7 +242,7 @@ async def fetch_feed(
 
 def read_feed(url: str, limit: int = 50, timeout: float = 20.0) -> Dict:
     """Synchronous convenience wrapper around :func:`fetch_feed`."""
-    return asyncio.run(fetch_feed(url, limit=limit, timeout=timeout))
+    return run_async(fetch_feed(url, limit=limit, timeout=timeout))
 
 
 def feed_to_conversation(
