@@ -43,6 +43,24 @@ class TestApiCors(unittest.TestCase):
             response.headers.get("access-control-allow-credentials"), "true"
         )
 
+    def test_preflight_allows_mcp_headers(self):
+        # Browser MCP clients (Streamable HTTP) send these on POST /mcp.
+        response = self.client.options(
+            "/mcp",
+            headers={
+                "Origin": "https://g4f.dev",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type,mcp-protocol-version,mcp-session-id",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.headers.get("access-control-allow-origin"), "https://g4f.dev"
+        )
+        allowed = response.headers.get("access-control-allow-headers", "").lower()
+        for header in ("mcp-protocol-version", "mcp-session-id"):
+            self.assertIn(header, allowed)
+
     def test_unauthorized_response_keeps_cors_headers(self):
         response = self.client.get(
             "/v1/models",

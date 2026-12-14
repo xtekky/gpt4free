@@ -936,7 +936,11 @@ class MCPServer:
                 headers={
                     "access-control-allow-origin": "*",
                     "access-control-allow-methods": "POST, OPTIONS",
-                    "access-control-allow-headers": "Content-Type",
+                    "access-control-allow-headers": (
+                        "Content-Type, Authorization, Mcp-Protocol-Version, "
+                        "Mcp-Session-Id, Last-Event-ID"
+                    ),
+                    "access-control-expose-headers": "Mcp-Session-Id",
                 }
             ),
         )

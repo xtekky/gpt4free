@@ -192,6 +192,22 @@
     "login": false
   },
   {
+    "name": "ClaudePlan",
+    "label": "Claude (Pro/Max plan via Claude Code)",
+    "parent": null,
+    "image": 0,
+    "audio": 0,
+    "video": 0,
+    "vision": true,
+    "nodriver": false,
+    "hf_space": false,
+    "active_by_default": false,
+    "auth": true,
+    "login_url": "https://code.claude.com/docs/en/setup",
+    "live": 0,
+    "login": false
+  },
+  {
     "name": "Cloudflare",
     "label": "Cloudflare AI",
     "parent": null,

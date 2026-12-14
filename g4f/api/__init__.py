@@ -689,12 +689,18 @@ def create_app():
         "x-requested-with",
         "x-workspace-secret",
         "x-raw-blob",
+        # MCP Streamable HTTP transport (POST /mcp from browser clients).
+        "Mcp-Protocol-Version",
+        "Mcp-Session-Id",
+        "Last-Event-ID",
     ]
     _cors_expose_headers = [
         "Content-Length",
         "Content-Type",
         "Content-Disposition",
         "X-Request-ID",
+        # MCP clients read the session id the server assigns.
+        "Mcp-Session-Id",
     ]
 
     @app.middleware("http")
