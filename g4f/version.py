@@ -210,6 +210,11 @@ class VersionUtils:
 utils = VersionUtils()
 __version__ = utils.current_version
 
+
+def get_user_agent() -> str:
+    """User-Agent for API requests that identify as g4f: ``g4f/{version}``."""
+    return f"g4f/{utils.current_version or 'unknown'}"
+
 if __name__ == "__main__":
     v = utils.current_version or "unknown"
     print(f"g4f {v}")

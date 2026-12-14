@@ -17,7 +17,7 @@ from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
 from ...typing import AsyncResult, Messages, MediaListType
 from ...image import is_data_an_audio
 from ...errors import MissingAuthError
-from ...requests.defaults import DEFAULT_HEADERS
+from ...version import get_user_agent
 from ...requests.raise_for_status import raise_for_status
 from ...requests.aiohttp import get_connector
 from ...image import use_aspect_ratio
@@ -93,6 +93,11 @@ class Pollinations(AsyncGeneratorProvider, ProviderModelMixin):
     balance: Optional[float] = None
     current_models_endpoint: Optional[str] = None
 
+    @staticmethod
+    def get_headers() -> dict:
+        """Headers for Pollinations requests: identify as g4f/{version}."""
+        return {"accept": "*/*", "user-agent": get_user_agent()}
+
     @classmethod
     def load_stored_api_key(cls) -> Optional[str]:
         """Read the API key stored by the Pollinations CLI (``polli auth login``)."""
@@ -120,7 +125,9 @@ class Pollinations(AsyncGeneratorProvider, ProviderModelMixin):
         cls, api_key: Optional[str] = None, timeout: Optional[float] = None
     ) -> Optional[float]:
         try:
-            headers = {"authorization": f"Bearer {api_key}"} if api_key else None
+            headers = cls.get_headers()
+            if api_key:
+                headers["authorization"] = f"Bearer {api_key}"
             response = requests.get(cls.quota_url, headers=headers, timeout=timeout)
             response.raise_for_status()
             data = response.json()
@@ -168,7 +175,7 @@ class Pollinations(AsyncGeneratorProvider, ProviderModelMixin):
                     debug.error(f"Failed to load cached models from {path}: {e}")
             try:
                 # Update of image models
-                image_response = requests.get(image_url, timeout=timeout)
+                image_response = requests.get(image_url, headers=cls.get_headers(), timeout=timeout)
                 if image_response.ok:
                     new_image_models = image_response.json()
                 else:
@@ -196,7 +203,7 @@ class Pollinations(AsyncGeneratorProvider, ProviderModelMixin):
                     else:
                         cls.image_models[model] = {"id": model}
 
-                text_response = requests.get(models_url, timeout=timeout)
+                text_response = requests.get(models_url, headers=cls.get_headers(), timeout=timeout)
                 text_response.raise_for_status()
                 models = text_response.json()
                 models = models if isinstance(models, list) else models.get("data", [])
@@ -453,7 +460,7 @@ class Pollinations(AsyncGeneratorProvider, ProviderModelMixin):
         if api_key:
             headers = {"authorization": f"Bearer {api_key}"}
         async with ClientSession(
-            headers=DEFAULT_HEADERS,
+            headers=cls.get_headers(),
             connector=get_connector(proxy=proxy),
             timeout=ClientTimeout(),
         ) as session:
@@ -547,7 +554,7 @@ class Pollinations(AsyncGeneratorProvider, ProviderModelMixin):
     #         seed = random.randint(0, 2**32)
 
         async with ClientSession(
-            headers=DEFAULT_HEADERS, connector=get_connector(proxy=proxy)
+            headers=cls.get_headers(), connector=get_connector(proxy=proxy)
         ) as session:
             extra_body.update(
                 {param: kwargs[param] for param in extra_parameters if param in kwargs}

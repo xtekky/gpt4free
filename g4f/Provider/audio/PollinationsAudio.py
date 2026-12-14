@@ -10,7 +10,6 @@ from ...image.copy_images import save_response_media
 from ...providers.response import AudioResponse
 from ...providers.base_provider import AsyncGeneratorProvider, ProviderModelMixin
 from ...requests.aiohttp import get_connector
-from ...requests.defaults import DEFAULT_HEADERS
 from ...requests.raise_for_status import raise_for_status
 from ...image import to_bytes
 from ...tools.media import merge_media
@@ -89,7 +88,9 @@ class PollinationsAudio(AsyncGeneratorProvider, ProviderModelMixin):
         if not cls.models:
             try:
                 response = requests.get(
-                    cls.models_endpoint, timeout=kwargs.get("timeout", 15)
+                    cls.models_endpoint,
+                    headers=Pollinations.get_headers(),
+                    timeout=kwargs.get("timeout", 15),
                 )
                 response.raise_for_status()
                 models = response.json()
@@ -224,12 +225,10 @@ class PollinationsAudio(AsyncGeneratorProvider, ProviderModelMixin):
             )
             return
 
-        headers = {
-            **DEFAULT_HEADERS,
-            "authorization": f"Bearer {api_key}",
-        }
+        headers = {"authorization": f"Bearer {api_key}"}
         async with ClientSession(
-            headers=headers, connector=get_connector(proxy=proxy)
+            headers={**Pollinations.get_headers(), **headers},
+            connector=get_connector(proxy=proxy),
         ) as session:
             async with session.post(cls.speech_api_endpoint, json=payload) as response:
                 await raise_for_status(response)
@@ -273,7 +272,8 @@ class PollinationsAudio(AsyncGeneratorProvider, ProviderModelMixin):
 
         headers = {"authorization": f"Bearer {api_key}"}
         async with ClientSession(
-            headers=headers, connector=get_connector(proxy=proxy)
+            headers={**Pollinations.get_headers(), **headers},
+            connector=get_connector(proxy=proxy),
         ) as session:
             async with session.post(
                 cls.transcription_api_endpoint, data=form

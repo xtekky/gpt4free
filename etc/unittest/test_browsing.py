@@ -388,6 +388,10 @@ class TestTriggers(unittest.IsolatedAsyncioTestCase):
             os.environ, {"G4F_BROWSING_STORE": os.path.join(self.tmp.name, "triggers.json")}
         )
         self.env.start()
+        # The store is disabled in production; exercise it here.
+        self.store = patch.object(trigger_module, "_LOAD_FROM_STORE", True)
+        self.store.start()
+        self.addCleanup(self.store.stop)
 
     def tearDown(self):
         self.env.stop()

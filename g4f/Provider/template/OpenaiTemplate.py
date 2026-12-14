@@ -14,6 +14,7 @@ from ...image.copy_images import save_response_media
 from ...providers.response import *
 from ...tools.media import render_messages
 from ...config import SPACE_URL, AppConfig
+from ...version import get_user_agent
 from ...errors import MissingAuthError
 from ... import debug
 
@@ -96,6 +97,7 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
             "max_tokens": 1,
             "reasoning_effort": cls.default_reasoning_effort,
         }
+        headers["User-Agent"] = get_user_agent()
         async with StreamSession() as session:
             async with session.post(url, headers=headers, json=json_data) as response:
                 await raise_for_status(response)
@@ -437,6 +439,7 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
     ) -> dict:
         return {
             "Accept": "text/event-stream" if stream else "application/json",
+            "User-Agent": get_user_agent(),
             **cls.headers,
             **({"Authorization": f"Bearer {api_key}"} if api_key else {}),
             **({} if headers is None else headers),

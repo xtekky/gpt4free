@@ -52,8 +52,13 @@ def _store_path() -> Path:
     return root / "triggers.json"
 
 
+# Loading saved triggers is disabled for now; the tests switch it back on.
+_LOAD_FROM_STORE = False
+
+
 def _load() -> List[Dict]:
-    return []  # Disable loading triggers from store
+    if not _LOAD_FROM_STORE:
+        return []
     path = _store_path()
     if not path.exists():
         return []

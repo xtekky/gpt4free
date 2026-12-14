@@ -742,6 +742,35 @@ class _LimitedStringIO(io.StringIO):
         return n
 
 
+class _SandboxTimeout(BaseException):
+    """Raised inside a sandbox thread whose execution timed out.
+
+    A BaseException so sandboxed ``except Exception`` handlers don't catch it.
+    """
+
+
+def _stop_thread(thread: threading.Thread, attempts: int = 5, wait: float = 0.2) -> bool:
+    """Raise :class:`_SandboxTimeout` inside *thread* until it exits.
+
+    Python threads cannot be killed, and an abandoned ``while True: pass``
+    would otherwise spin forever, hold the GIL and slow down the whole
+    process (and keep the lowered recursion limit in place). A pure-Python
+    loop sees the async exception within a few bytecodes; code blocked in a
+    C call only once that call returns. Returns whether the thread stopped.
+    """
+    try:
+        import ctypes
+        set_async_exc = ctypes.pythonapi.PyThreadState_SetAsyncExc
+    except (ImportError, AttributeError):  # not CPython
+        return False
+    for _ in range(attempts):
+        if not thread.is_alive() or thread.ident is None:
+            break
+        set_async_exc(ctypes.c_ulong(thread.ident), ctypes.py_object(_SandboxTimeout))
+        thread.join(wait)
+    return not thread.is_alive()
+
+
 def _exec_in_thread(
     compiled: Any,
     safe_globals: Dict[str, Any],
@@ -773,6 +802,8 @@ def _exec_in_thread(
         # Otherwise imports land only in the locals dict and are invisible
         # to class methods (NameError at call time).
         exec(compiled, safe_globals, safe_globals)  # noqa: S102
+    except _SandboxTimeout:
+        pass  # stopped by execute_safe_code after the timeout
     except Exception:  # noqa: BLE001
         exc_box.append(traceback.format_exc())
     finally:
@@ -1220,8 +1251,9 @@ def execute_safe_code(
     thread.join(timeout=timeout)
 
     if thread.is_alive():
-        # The thread is still running — timeout was hit.  We cannot kill it
-        # but as a daemon thread it will be reaped when the process exits.
+        # Timeout hit: stop the thread. If it is stuck in a C call it stays
+        # behind as a daemon thread, reaped when the process exits.
+        stopped = _stop_thread(thread)
         stdout = stdout_buf.getvalue()
         stderr = stderr_buf.getvalue()
         if stdout_buf.truncated or stderr_buf.truncated:
@@ -1232,7 +1264,7 @@ def execute_safe_code(
             stderr=stderr,
             error=(
                 f"Execution timed out after {timeout:.1f} s. "
-                "The thread has been abandoned."
+                + ("The execution was stopped." if stopped else "The thread has been abandoned.")
             ),
         )
 
