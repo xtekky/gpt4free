@@ -43,6 +43,45 @@ def add_chunk(content, chunk):
     return content
 
 
+def _process_chunk(content, chunk, stream, stop):
+    """Return accumulated or pending text, stream deltas, and stop state."""
+    if not stream:
+        first, content, _ = find_stop(stop, add_chunk(content, chunk))
+        return content, (), first != -1
+    if not stop or isinstance(chunk, (Reasoning, ToolCalls)):
+        return content, (chunk,), False
+    if not isinstance(chunk, str):
+        # Media separates text runs. Flush any prefix before the original
+        # object without looking for stop sequences in its rendered markup.
+        return "", (content, chunk) if content else (chunk,), False
+
+    first, text, _ = find_stop(stop, content + chunk)
+    end = len(text)
+    if first == -1:
+        # Deltas cannot be retracted. Hold only the longest suffix that
+        # could become a stop sequence when the next text chunk arrives.
+        for marker in stop:
+            if not marker:
+                continue
+            for start in range(max(0, len(text) - len(marker) + 1), end):
+                if text[start] == marker[0] and marker.startswith(text[start:]):
+                    end = start
+                    break
+    return text[end:], (text[:end],) if end else (), first != -1
+
+
+def _stream_chunk(chunk, completion_id, provider_info, headers):
+    delta = ChatCompletionChunk.model_construct(
+        chunk, None, completion_id, int(time.time())
+    )
+    if provider_info is not None:
+        delta.provider = provider_info.name
+        delta.model = provider_info.model
+    if headers is not None:
+        delta._headers = headers
+    return delta
+
+
 def _is_empty_reasoning(chunk) -> bool:
     """True for bare end-of-thinking markers, i.e. Reasoning(status="").
 
@@ -128,27 +167,16 @@ def iter_response(
         elif not chunk:
             continue
 
-        content = add_chunk(content, chunk)
+        content, deltas, stopped = _process_chunk(content, chunk, stream, stop)
         idx += 1
 
-        if max_tokens is not None and idx >= max_tokens:
+        if stopped:
+            finish_reason = "stop"
+        elif max_tokens is not None and idx >= max_tokens:
             finish_reason = "length"
 
-        first, content, chunk = find_stop(stop, content, chunk if stream else None)
-
-        if first != -1:
-            finish_reason = "stop"
-
-        if stream:
-            chunk = ChatCompletionChunk.model_construct(
-                chunk, None, completion_id, int(time.time())
-            )
-            if provider_info is not None:
-                chunk.provider = provider_info.name
-                chunk.model = provider_info.model
-            if headers is not None:
-                chunk._headers = headers
-            yield chunk
+        for delta in deltas:
+            yield _stream_chunk(delta, completion_id, provider_info, headers)
 
         if finish_reason is not None:
             break
@@ -165,6 +193,8 @@ def iter_response(
     )
 
     if stream:
+        if content:
+            yield _stream_chunk(content, completion_id, provider_info, headers)
         chat_completion = ChatCompletionChunk.model_construct(
             None, finish_reason, completion_id, int(time.time()), usage=usage,
             conversation=conversation,
@@ -250,27 +280,16 @@ async def async_iter_response(
             elif not chunk:
                 continue
 
-            content = add_chunk(content, chunk)
+            content, deltas, stopped = _process_chunk(content, chunk, stream, stop)
             idx += 1
 
-            if max_tokens is not None and idx >= max_tokens:
+            if stopped:
+                finish_reason = "stop"
+            elif max_tokens is not None and idx >= max_tokens:
                 finish_reason = "length"
 
-            first, content, chunk = find_stop(stop, content, chunk if stream else None)
-
-            if first != -1:
-                finish_reason = "stop"
-
-            if stream:
-                chunk = ChatCompletionChunk.model_construct(
-                    chunk, None, completion_id, int(time.time())
-                )
-                if provider_info is not None:
-                    chunk.provider = provider_info.name
-                    chunk.model = provider_info.model
-                if headers is not None:
-                    chunk._headers = headers
-                yield chunk
+            for delta in deltas:
+                yield _stream_chunk(delta, completion_id, provider_info, headers)
 
             if finish_reason is not None:
                 break
@@ -287,6 +306,8 @@ async def async_iter_response(
             usage = UsageModel.model_construct(**usage.get_dict())
 
         if stream:
+            if content:
+                yield _stream_chunk(content, completion_id, provider_info, headers)
             chat_completion = ChatCompletionChunk.model_construct(
                 None,
                 finish_reason,
