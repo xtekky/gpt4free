@@ -2,7 +2,6 @@
 
 import asyncio
 import base64
-import hashlib
 import json
 import math
 import datetime
@@ -83,7 +82,7 @@ class QwenAuth:
             self._set_cookie(cookie)
         if refresh_token is not None:
             self._set_cookie(dict(name="refresh_token", value=refresh_token, domain=".qwen.ai"))
-        self.cache_id = hashlib.sha256((self.refresh_token or token or str(id(self))).encode()).hexdigest()
+        self.cache_id = uuid.uuid4().hex
 
     def _set_cookie(self, data):
         name, value = data.get("name"), data.get("value")
@@ -301,7 +300,7 @@ def cached_auth(token=None, refresh_token=None, cookies=None, headers=None, prox
     credential = candidate.refresh_token or token
     if not credential:
         return candidate
-    identity = hashlib.sha256(json.dumps([credential, candidate.fingerprint, proxy], sort_keys=True).encode()).hexdigest()
+    identity = candidate.cache_id
     with _sessions_lock:
         if identity not in _sessions:
             if len(_sessions) >= 32:
