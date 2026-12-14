@@ -773,7 +773,10 @@ def dedup_messages(messages: Messages) -> tuple[Messages, int]:
     """Remove duplicate and redundant messages.
 
     * Drops empty/whitespace-only messages (except the system prompt).
-    * Removes exact duplicate messages (same role + content), keeping first.
+    * Collapses an exact duplicate of the message right before it (same role
+      + content), e.g. a double-submitted turn. Repeats further apart are
+      kept: a user may legitimately send "again" or "yes" twice, and dropping
+      the later one would remove the turn the model is meant to answer.
     * Preserves tool calls and their results.
 
     Returns (messages, bytes_saved).
@@ -783,7 +786,6 @@ def dedup_messages(messages: Messages) -> tuple[Messages, int]:
 
     original_bytes = sum(_msg_bytes(m) for m in messages)
 
-    seen: set = set()
     result: list = []
 
     for msg in messages:
@@ -826,11 +828,6 @@ def dedup_messages(messages: Messages) -> tuple[Messages, int]:
             # Neither has tool_calls — only drop a true duplicate.
             if sig[1] and sig == _msg_signature(prev):
                 continue
-
-        # Remove exact duplicates (same role + content hash).
-        if sig[1] and sig in seen:
-            continue
-        seen.add(sig)
 
         result.append(msg)
 

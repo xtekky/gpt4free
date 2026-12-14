@@ -10,12 +10,10 @@ class PerplexityApi(OpenaiTemplate):
     working = True
     needs_auth = True
     base_url = "https://api.perplexity.ai"
-    default_model = "llama-3-sonar-large-32k-online"
+    default_model = "sonar"
     models = [
-        "llama-3-sonar-small-32k-chat",
         default_model,
-        "llama-3-sonar-large-32k-chat",
-        "llama-3-sonar-large-32k-online",
-        "llama-3-8b-instruct",
-        "llama-3-70b-instruct",
+        "sonar-pro",
+        "sonar-reasoning",
+        "sonar-reasoning-pro",
     ]

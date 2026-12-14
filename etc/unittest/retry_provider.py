@@ -78,7 +78,11 @@ class TestIterListProvider(unittest.IsolatedAsyncioTestCase):
         client = AsyncClient(
             provider=IterListProvider([YieldProviderMock, YieldProviderMock], False)
         )
-        messages = [{"role": "user", "content": chunk} for chunk in ["You ", "You "]]
+        # Two different turns: identical adjacent messages are collapsed by
+        # the request optimizer, which would leave the mock a single chunk.
+        messages = [
+            {"role": role, "content": "You "} for role in ("user", "assistant")
+        ]
         response = client.chat.completions.create(
             messages, "Hello", stream=True, max_tokens=2
         )

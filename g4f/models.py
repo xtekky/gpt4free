@@ -526,18 +526,20 @@ kimi = Model(
 )
 
 ### "Perplexity" AI ###
-sonar = Model(name="sonar", base_provider="Perplexity AI", best_provider="Perplexity")
+# The sonar models are served by the paid API, not the perplexity.ai web
+# chat (the free "Perplexity" provider has its own model ids).
+sonar = Model(name="sonar", base_provider="Perplexity AI", best_provider="PerplexityApi")
 
 sonar_pro = Model(
-    name="sonar-pro", base_provider="Perplexity AI", best_provider="Perplexity"
+    name="sonar-pro", base_provider="Perplexity AI", best_provider="PerplexityApi"
 )
 
 sonar_reasoning = Model(
-    name="sonar-reasoning", base_provider="Perplexity AI", best_provider="Perplexity"
+    name="sonar-reasoning", base_provider="Perplexity AI", best_provider="PerplexityApi"
 )
 
 sonar_reasoning_pro = Model(
-    name="sonar-reasoning-pro", base_provider="Perplexity AI", best_provider="Perplexity"
+    name="sonar-reasoning-pro", base_provider="Perplexity AI", best_provider="PerplexityApi"
 )
 
 r1_1776 = Model(

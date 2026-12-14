@@ -81,6 +81,28 @@ class ToolMessageOptimizationTests(unittest.TestCase):
         self.assertEqual(messages[:3], [assistant] + replies)
         self.assertEqual(len(messages), 42)
 
+    def test_repeated_user_turn_is_kept(self):
+        # "again" sent twice, further apart, is two real turns: dropping the
+        # last one would leave the model answering the previous request.
+        messages = [
+            {"role": "user", "content": "Write a poem"},
+            {"role": "assistant", "content": "Roses..."},
+            {"role": "user", "content": "again"},
+            {"role": "assistant", "content": "Violets..."},
+            {"role": "user", "content": "again"},
+        ]
+        expected = list(messages)
+        optimize_request(messages, None)
+        self.assertEqual(messages, expected)
+
+    def test_adjacent_duplicate_turn_is_collapsed(self):
+        messages = [
+            {"role": "user", "content": "hello"},
+            {"role": "user", "content": "hello"},
+        ]
+        optimize_request(messages, None)
+        self.assertEqual(messages, [{"role": "user", "content": "hello"}])
+
     def test_empty_trailing_tool_reply_is_preserved(self):
         messages = [
             {"role": "assistant", "tool_calls": [
