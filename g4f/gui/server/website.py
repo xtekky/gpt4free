@@ -115,7 +115,9 @@ def render(filename="home", download_url: str = GITHUB_URL):
     qs_suffix = ""
     if not request.args.get("g4f_session") and request.query_string:
         qs_suffix = "_" + hashlib.md5(request.query_string, usedforsecurity=False).hexdigest()[:8]
-    safe_filename = secure_filename(os.path.basename(filename))
+    # The full path, not the basename: apps/index.html and index.html must
+    # not share one cache file (/apps/ showed the cached home page).
+    safe_filename = secure_filename(filename)
     safe_prefix = secure_filename(f"{version.utils.current_version}-{latest_version}")
     cache_file_name = f"{safe_prefix}{qs_suffix}.{safe_filename}"
     real_cache_dir = os.path.realpath(cache_dir)
@@ -213,6 +215,7 @@ class Website:
                 "function": self._playground,
                 "methods": ["GET"],
             },
+            "/apps": {"function": lambda: redirect("/apps/"), "methods": ["GET"]},
             "/apps/": {"function": self._apps, "methods": ["GET"]},
             "/apps/<path:filename>": {"function": self._apps, "methods": ["GET"]},
             "/agent": {"function": self._agent, "methods": ["GET"]},
@@ -683,6 +686,8 @@ class Website:
         return render(f"dist/{name}")
 
     def _apps(self, filename: str = "index.html"):
+        if not filename or filename.endswith("/"):
+            filename += "index.html"
         return render(f"apps/{filename}")
 
     def _playground(self, filename: str = "index.html"):

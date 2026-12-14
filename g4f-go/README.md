@@ -109,6 +109,7 @@ g4f-go -m <module> [args...] run a Python module (bundled or installed)
 g4f-go script.py [args...]  run a .py file with the bundled Python
 g4f-go api --port 8080      start the OpenAI-compatible API server
 g4f-go gui                  launch the web GUI
+g4f-go window               open the GUI in its own app window (or: gui --window)
 g4f-go status               show runtime download/install status
 g4f-go browser install      install the headless browser (Lightpanda) for this OS
 g4f-go browser serve        run the browser's CDP server in the foreground
@@ -134,6 +135,24 @@ g4f-go uninstall            remove g4f-go, its runtime, browser and caches
 g4f-go -v <version> <cmd>   pin the g4f package version (e.g. g4f-go -v 1.5.0 api)
 g4f-go -v latest            stop pinning (track the latest g4f release)
 g4f-go help                 show help
+```
+
+### Window mode (`window`)
+
+`g4f-go window` (same as `g4f-go gui --window`) starts the GUI on a free
+loopback port and opens `/chat/` in its own window: an installed
+Chromium-family browser (Edge, Chrome, Chromium, Brave or Vivaldi) in app
+mode, with no tabs or address bar and a separate profile under
+`~/.config/g4f-go/window-profile`. Closing the window stops the GUI server.
+No webview library is linked, so the binary stays CGO-free. Windows always
+ships Edge; on other systems, when no such browser is found, the GUI opens in
+the default browser and runs until Ctrl-C.
+
+```
+g4f-go window                      # /chat/ in an app window
+g4f-go window --path /apps/        # another page
+g4f-go window --port 8080 --debug  # fixed port; other flags go to `g4f gui`
+G4F_WINDOW_BROWSER=/path/to/chrome g4f-go window   # pick the browser
 ```
 
 ## Pinning the g4f version (`-v`)

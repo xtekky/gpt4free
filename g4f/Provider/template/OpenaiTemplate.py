@@ -344,7 +344,7 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
                     content_type = response.headers.get("content-type", "")
                     if content_type.startswith("application/json"):
                         data = await response.json()
-                        cls.raise_error(data, response.status)
+                        cls.raise_error(data, response.status, response.headers)
                         model = data.get("model")
                         if model:
                             yield ProviderInfo(**cls.get_dict(), model=model)
@@ -455,11 +455,13 @@ async def read_response(
     yield_request: bool = True,
 ) -> AsyncResult:
     if yield_request:
+        # Rate-limit counters, request ids etc., passed on by the API.
+        from ...api.upstream_headers import is_forwarded
         yield HeadersResponse.from_dict(
             {
                 key: value
                 for key, value in response.headers.items()
-                if key.lower().startswith("x-")
+                if is_forwarded(key)
             }
         )
     content_type = response.headers.get(
@@ -471,7 +473,7 @@ async def read_response(
             data = next(iter(data), {})
         if yield_request and isinstance(data, dict):
             yield JsonResponse.from_dict(data)
-        OpenaiTemplate.raise_error(data, response.status)
+        OpenaiTemplate.raise_error(data, response.status, response.headers)
         await raise_for_status(response)
         model = data.get("model")
         if model:

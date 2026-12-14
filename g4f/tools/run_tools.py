@@ -45,6 +45,8 @@ from .web_search import do_search, get_search_message
 from .auth import AuthManager
 from .tool_support import normalize_tool_defs, normalize_tool_calls
 from .. import debug
+from ..providers.retry_after import FailedRequests
+from .request_store import RequestRecord
 
 
 
@@ -344,6 +346,9 @@ async def async_iter_run_tools(
 
     # Optimize the system prompt and tool descriptions to reduce token usage.
     # This is applied for all providers and the saved tokens are tracked.
+    # Opt-in request/response storage (store_request=True or
+    # G4F_STORE_REQUESTS=1); records the request as the caller sent it.
+    record = RequestRecord.start(provider, model, messages, kwargs)
     tools_ref = kwargs.get("tools")
     saved_tokens, _optimize_logs = optimize_request(messages, tools_ref)
     
@@ -449,7 +454,10 @@ async def async_iter_run_tools(
         kwargs["conversation"] = cached_conversation
     conversation: JsonConversation = kwargs.get("conversation")
 
-    # Generate response
+    # Generate response. An identical request that just failed (e.g. a 429
+    # with Retry-After) fails fast instead of being sent upstream again.
+    failed_key = FailedRequests.key(provider, model, messages, kwargs)
+    FailedRequests.check(failed_key)
     method = get_async_provider_method(provider)
     response = method(model=model, messages=messages, **kwargs)
     timeout = (
@@ -466,6 +474,8 @@ async def async_iter_run_tools(
         completion_tokens = 0
         usage = None
         async for chunk in response:
+            if record is not None:
+                record.add(chunk)
             if isinstance(chunk, FinishReason):
                 if sources is not None:
                     yield sources
@@ -492,6 +502,9 @@ async def async_iter_run_tools(
         if usage is None:
             usage = get_usage(messages, completion_tokens)
             yield usage
+        if record is not None:
+            record.add(usage)
+            record.finish()
         usage_dict = {
             "user": kwargs.get("user"),
             "model": usage_model,
@@ -539,15 +552,17 @@ async def async_iter_run_tools(
         usage_dir.mkdir(parents=True, exist_ok=True)
         try:
             with usage_file.open("a") as f:
-                json.dump(usage, f)
                 f.write(f"{json.dumps(usage)}\n")
         except Exception as e:
             debug.log(f"Failed to write usage: {e}")
     
         if completion_tokens > 0:
             provider.live += 1
-    except Exception:
+    except Exception as error:
         provider.live -= 1
+        FailedRequests.record(failed_key, error)
+        if record is not None:
+            record.finish(error)
         raise
 
     # Yield sources if available
@@ -566,6 +581,9 @@ def iter_run_tools(
 
     # Optimize the system prompt and tool descriptions to reduce token usage.
     # This is applied for all providers and the saved tokens are tracked.
+    # Opt-in request/response storage (store_request=True or
+    # G4F_STORE_REQUESTS=1); records the request as the caller sent it.
+    record = RequestRecord.start(provider, model, messages, kwargs)
     tools_ref = kwargs.get("tools")
     saved_tokens, _optimize_logs = optimize_request(messages, tools_ref)
 
@@ -684,6 +702,7 @@ def iter_run_tools(
     conversation: JsonConversation = kwargs.get("conversation")
 
     # Process response chunks
+    failed_key = None
     try:
         thinking_start_time = 0
         processor = ThinkingProcessor()
@@ -692,10 +711,14 @@ def iter_run_tools(
         usage_label = getattr(provider, "label", usage_provider)
         completion_tokens = 0
         usage = None
+        failed_key = FailedRequests.key(provider, model, messages, kwargs)
+        FailedRequests.check(failed_key)
         method = get_provider_method(provider)
         for chunk in method(
             model=model, messages=messages, provider=provider, **kwargs
         ):
+            if record is not None:
+                record.add(chunk)
             if isinstance(chunk, FinishReason):
                 if sources is not None:
                     yield sources
@@ -730,6 +753,9 @@ def iter_run_tools(
         if usage is None:
             usage = get_usage(messages, completion_tokens)
             yield usage
+        if record is not None:
+            record.add(usage)
+            record.finish()
         usage_dict = {
             "user": kwargs.get("user"),
             "model": usage_model,
@@ -759,8 +785,12 @@ def iter_run_tools(
             f.write(f"{json.dumps(usage)}\n")
         if completion_tokens > 0:
             provider.live += 1
-    except Exception:
+    except Exception as error:
         provider.live -= 1
+        if failed_key is not None:
+            FailedRequests.record(failed_key, error)
+        if record is not None:
+            record.finish(error)
         raise
 
     if sources is not None:

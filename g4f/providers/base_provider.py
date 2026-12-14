@@ -500,7 +500,9 @@ def get_model_tags(
 
 class RaiseErrorMixin:
     @staticmethod
-    def raise_error(data: dict, status: int = None):
+    def raise_error(data: dict, status: int = None, headers=None):
+        """Raise the error in an API error body. *headers* (the response's)
+        supply Retry-After, stored on the error as ``retry_after``."""
         message = None
         if "error_message" in data:
             message = data["error_message"]
@@ -525,17 +527,22 @@ class RaiseErrorMixin:
             else:
                 message = str(data["error"])
         if message is not None:
-            if status is not None:
-                if status == 401:
-                    raise MissingAuthError(f"Error {status}: {message}")
-                elif status == 402:
-                    raise PaymentRequiredError(f"Error {status}: {message}")
-                elif status == 400:
-                    raise BadRequestError(f"Error {status}: {message}")
-                elif status == 429:
-                    raise RateLimitError(f"Error {status}: {message}")
-                raise ResponseError(f"Error {status}: {message}")
-            raise ResponseError(f"Error: {message}")
+            if status is None:
+                raise ResponseError(f"Error: {message}")
+            if status == 401:
+                error = MissingAuthError(f"Error {status}: {message}")
+            elif status == 402:
+                error = PaymentRequiredError(f"Error {status}: {message}")
+            elif status == 400:
+                error = BadRequestError(f"Error {status}: {message}")
+            elif status == 429:
+                error = RateLimitError(f"Error {status}: {message}", status_code=status)
+            else:
+                error = ResponseError(f"Error {status}: {message}")
+            from .retry_after import parse_retry_after
+            error.retry_after = parse_retry_after(headers)
+            error.status_code = status
+            raise error
 
 
 class AuthFileMixin:

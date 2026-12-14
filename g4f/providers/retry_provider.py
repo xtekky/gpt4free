@@ -4,6 +4,7 @@ import time
 import os
 import random
 
+from .retry_after import retry_after_of
 from ..typing import Dict, Type, List, Messages, AsyncResult
 from .types import BaseProvider, BaseRetryProvider, ProviderType
 from .response import ProviderInfo, JsonConversation, is_content
@@ -161,7 +162,9 @@ class RotatedProvider(BaseRetryProvider):
             except Exception as e:
                 provider.live -= 1
                 if not isinstance(e, (MissingAuthError, NoValidHarFileError)):
-                    ProviderCircuitBreaker.record_failure(provider.__name__)
+                    ProviderCircuitBreaker.record_failure(
+                        provider.__name__, retry_after_of(e)
+                    )
                 exceptions[provider.__name__] = e
                 debug.error(f"{provider.__name__} failed: {e}")
                 if started:
@@ -190,7 +193,16 @@ class ProviderCircuitBreaker:
 
     @classmethod
     def record_failure(cls, provider_name: str, cooldown: Optional[float] = None):
+        """Count a failure. *cooldown* is the upstream's Retry-After: when
+        given, the provider is skipped for that long right away instead of
+        after MAX_CONSECUTIVE_FAILURES."""
         cls._failures[provider_name] = cls._failures.get(provider_name, 0) + 1
+        if cooldown:
+            cls._cooldowns[provider_name] = max(
+                cls._cooldowns.get(provider_name, 0), time.time() + cooldown
+            )
+            debug.log(f"Provider {provider_name} asked to retry after {cooldown:.0f}s")
+            return
         if cls._failures[provider_name] >= cls.MAX_CONSECUTIVE_FAILURES:
             cooldown_time = cooldown or cls.COOLDOWN_SECONDS
             cls._cooldowns[provider_name] = time.time() + cooldown_time
@@ -261,7 +273,7 @@ class IterListProvider(BaseRetryProvider):
                     ProviderCircuitBreaker.record_success(provider.__name__)
                     return
             except Exception as e:
-                ProviderCircuitBreaker.record_failure(provider.__name__)
+                ProviderCircuitBreaker.record_failure(provider.__name__, retry_after_of(e))
                 exceptions[provider.__name__] = e
                 debug.error(f"{provider.__name__}:", e)
                 if started:

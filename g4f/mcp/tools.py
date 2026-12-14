@@ -1736,6 +1736,87 @@ class GrepSearchTool(MCPTool):
             return {"error": f"Grep search failed: {exc}"}
 
 
+# ── GitHub authentication ──────────────────────────────────────────────
+
+_GH_CLI_CACHE: Dict[str, Any] = {"token": None, "at": 0.0}
+_GH_CLI_TTL = 300.0
+
+
+def resolve_github_token(explicit: Optional[str] = None) -> Optional[str]:
+    """GitHub token for the GitHub tools, looked up on every call so a login
+    after the server started is picked up.
+
+    Order: the token the server was created with, ``GITHUB_TOKEN`` /
+    ``GH_TOKEN``, the GitHub CLI login (``gh auth token``), then g4f's own
+    GitHub login (``g4f auth github-copilot``, the GitHub Copilot provider).
+    """
+    if explicit:
+        return explicit
+    for name in ("GITHUB_TOKEN", "GH_TOKEN"):
+        value = os.environ.get(name, "").strip()
+        if value:
+            return value
+    now = time.time()
+    if now - _GH_CLI_CACHE["at"] > _GH_CLI_TTL:
+        _GH_CLI_CACHE["at"] = now
+        _GH_CLI_CACHE["token"] = None
+        gh = shutil.which("gh")
+        if gh:
+            import subprocess
+            try:
+                done = subprocess.run([gh, "auth", "token"], capture_output=True,
+                                      text=True, timeout=5)
+                if done.returncode == 0 and done.stdout.strip():
+                    _GH_CLI_CACHE["token"] = done.stdout.strip()
+            except (OSError, subprocess.SubprocessError):
+                pass
+    if _GH_CLI_CACHE["token"]:
+        return _GH_CLI_CACHE["token"]
+    try:
+        from ..Provider.github.sharedTokenManager import SharedTokenManager
+        path = SharedTokenManager.getInstance().getCredentialFilePath()
+        if path and Path(path).is_file():
+            token = json.loads(Path(path).read_text(encoding="utf-8")).get("access_token")
+            if token:
+                return token
+    except Exception:
+        pass
+    return None
+
+
+GITHUB_LOGIN_HINT = (
+    "Sign in to GitHub: run `g4f auth github-copilot` or `gh auth login`, "
+    "or set GITHUB_TOKEN."
+)
+
+
+def github_headers(token: Optional[str]) -> Dict[str, str]:
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
+
+
+def github_error(resp: Any, token: Optional[str]) -> Dict[str, Any]:
+    """Readable error for a failed GitHub API response."""
+    if resp.status == 401 or (resp.status in (401, 403, 422) and not token):
+        return {"error": "GitHub code search needs a GitHub login. " + GITHUB_LOGIN_HINT}
+    if resp.status in (403, 429):
+        wait = resp.headers.get("Retry-After")
+        reset = resp.headers.get("X-RateLimit-Reset")
+        if not wait and reset and reset.isdigit():
+            wait = str(max(0, int(reset) - int(time.time())))
+        return {
+            "error": "GitHub API rate limit exceeded."
+            + (f" Retry in {wait}s." if wait else " Try again later."),
+            **({"retry_after": int(wait)} if wait and wait.isdigit() else {}),
+        }
+    return {"error": f"GitHub API error: HTTP {resp.status}"}
+
+
 class GithubRepoTool(MCPTool):
     """Search a GitHub repository for relevant source code snippets."""
 
@@ -1777,19 +1858,12 @@ class GithubRepoTool(MCPTool):
 
         try:
             search_url = f"https://api.github.com/search/code?q={urllib.parse.quote(query)}+repo:{urllib.parse.quote(repo)}"
-            headers = {
-                "Accept": "application/vnd.github+json",
-                "X-GitHub-Api-Version": "2022-11-28",
-                "Authorization": f"Bearer {self.github_token}" if self.github_token else "",
-            }
+            token = resolve_github_token(self.github_token)
+            headers = github_headers(token)
             async with ClientSession() as session:
                 async with session.get(search_url, headers=headers) as resp:
-                    if resp.status == 403:
-                        return {
-                            "error": "GitHub API rate limit exceeded. Try again later."
-                        }
                     if resp.status != 200:
-                        return {"error": f"GitHub API error: HTTP {resp.status}"}
+                        return github_error(resp, token)
                     data = await resp.json()
 
             items = data.get("items", [])[:10]
@@ -1868,19 +1942,12 @@ class GithubTextSearchTool(MCPTool):
                 f"?q={urllib.parse.quote(query)}+{urllib.parse.quote(qualifier)}"
                 f"&per_page={min(max_results, 100)}"
             )
-            headers = {
-                "Accept": "application/vnd.github+json",
-                "X-GitHub-Api-Version": "2022-11-28",
-                "Authorization": f"Bearer {self.github_token}" if self.github_token else "",
-            }
+            token = resolve_github_token(self.github_token)
+            headers = github_headers(token)
             async with ClientSession() as session:
                 async with session.get(search_url, headers=headers) as resp:
-                    if resp.status == 403:
-                        return {
-                            "error": "GitHub API rate limit exceeded. Try again later."
-                        }
                     if resp.status != 200:
-                        return {"error": f"GitHub API error: HTTP {resp.status}"}
+                        return github_error(resp, token)
                     data = await resp.json()
 
             items = data.get("items", [])[:max_results]

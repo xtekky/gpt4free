@@ -75,6 +75,7 @@ class ProviderLoader:
         "OpenaiAccount",
         "OpenAIFM",
         "OpenRouterFree",
+        "OVHcloud",
         "ChatGPT",
         "OperaAria",
         "Perplexity",

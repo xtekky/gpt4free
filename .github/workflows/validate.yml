@@ -63,6 +63,10 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Syntax-check Python files
         run: python .github/scripts/validate_sources.py python
+      # A package directory without __init__.py imports from a checkout but
+      # is silently left out of the wheel.
+      - name: Check every package has an __init__.py
+        run: python .github/scripts/validate_sources.py packages
       - name: Validate JSON files
         run: python .github/scripts/validate_sources.py json
 

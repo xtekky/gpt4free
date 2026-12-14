@@ -21,6 +21,8 @@ except ImportError:
     AsyncSession = None
     has_curl_cffi = False
 
+from ...providers.retry_after import parse_retry_after
+from ...errors import RateLimitError
 from ...typing import AsyncResult, MediaListType, Messages
 from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
 from ...providers.response import FinishReason, ImageResponse, Sources
@@ -578,6 +580,13 @@ class _Client:
                 except Exception:
                     pass
                 await response.aclose()
+                retry_after = parse_retry_after(response.headers)
+                if response.status_code == 429 and retry_after is not None:
+                    # Fresh tokens won't help when the server set a wait.
+                    raise RateLimitError(
+                        f"DuckDuckGo chat endpoint returned 429: {error_text}",
+                        retry_after=retry_after, status_code=429,
+                    )
                 if response.status_code in _RETRY_STATUSES and attempt == 0:
                     self.hash1 = None
                     if not self.fe_version:

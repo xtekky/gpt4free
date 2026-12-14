@@ -15,6 +15,7 @@ from urllib.parse import quote, quote_plus, unquote_plus
 
 from aiohttp import BaseConnector, ClientError, ClientSession
 
+from ...providers.retry_after import parse_retry_after
 from ...requests.cdp_browser import cdp
 from ... import debug
 from ...typing import Messages, Cookies, MediaListType, AsyncResult, AsyncIterator
@@ -126,6 +127,8 @@ MODEL_CACHE_SECONDS = 15 * 60
 MAX_PROMPT_CHARACTERS = 1_000_000
 MAX_CONCURRENT_UPLOADS = 4
 RETRYABLE_STATUS_CODES = {408, 425, 429, 500, 502, 503, 504}
+# Longest Retry-After waited out in place; longer ones are raised.
+MAX_INLINE_RETRY_WAIT = 30.0
 
 models = {
     # Values captured from authenticated Gemini Web requests. The model is
@@ -939,12 +942,14 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
                             data.pop("at", None)
                         response = None
                         continue
-                    retry_after = None
-                    if response is not None:
-                        try:
-                            retry_after = float(response.headers.get("Retry-After", ""))
-                        except ValueError:
-                            pass
+                    retry_after = (
+                        parse_retry_after(response.headers) if response is not None else None
+                    )
+                    if retry_after is not None and retry_after > MAX_INLINE_RETRY_WAIT:
+                        # Don't hold the request for minutes: hand the wait to
+                        # the caller (fallback providers, API Retry-After).
+                        error.retry_after = retry_after
+                        raise
                     delay = (
                         retry_after
                         if retry_after is not None

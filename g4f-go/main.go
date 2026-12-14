@@ -26,6 +26,7 @@ Usage:
   g4f-go script.py [args...]  run a .py file with the bundled Python
   g4f-go api --port 8080      start the OpenAI-compatible API server
   g4f-go gui                  launch the web GUI
+  g4f-go window               open the GUI in its own app window (or: gui --window)
   g4f-go status               show runtime download/install status
   g4f-go logo                 display the g4f-go banner art
   g4f-go browser install      install the headless browser (Lightpanda) for this OS
@@ -310,6 +311,11 @@ func runMain() int {
 		fmt.Fprintln(os.Stderr, "g4f-go:", err)
 	}
 
+	// `window` / `gui --window`: the GUI in its own app window.
+	if isWindowCommand(args) {
+		return runWindowCommand(ctx, py, args, extraEnv)
+	}
+
 	// Default: forward everything to the g4f module.
 	code, err := runPython(ctx, py, append([]string{"-m", "g4f"}, args...), extraEnv...)
 	if err != nil {
@@ -382,7 +388,7 @@ func normalizeArgs(args []string) []string {
 // automatic g4f upgrade (only when g4f is already installed).
 func isUpgradeCommand(arg string) bool {
 	switch arg {
-	case "api", "gui":
+	case "api", "gui", "window":
 		return true
 	}
 	return false

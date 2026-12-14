@@ -12,6 +12,7 @@ from ..errors import (
     CloudflareError,
 )
 from . import Response, StreamResponse
+from ..providers.retry_after import parse_retry_after
 
 
 def is_cloudflare(text: str) -> bool:
@@ -67,23 +68,25 @@ async def raise_for_status_async(
             message = "HTML content"
     if response.status == 520:
         message = "Unknown error (Cloudflare)"
+    retry = {"retry_after": parse_retry_after(response.headers),
+             "status_code": response.status}
     if response.status in (429, 402):
-        raise RateLimitError(f"Response {response.status}: {message}")
+        raise RateLimitError(f"Response {response.status}: {message}", **retry)
     if response.status == 401:
         raise MissingAuthError(f"Response {response.status}: {message}")
     if response.status == 403 and is_cloudflare(message):
-        raise CloudflareError(f"Response {response.status}: Cloudflare detected")
+        raise CloudflareError(f"Response {response.status}: Cloudflare detected", **retry)
     elif response.status == 403 and (is_openai(message) or is_arena(message)):
         raise MissingAuthError(f"Response {response.status}: OpenAI Bot detected")
     elif response.status == 502:
-        raise ResponseStatusError(f"Response {response.status}: Bad Gateway")
+        raise ResponseStatusError(f"Response {response.status}: Bad Gateway", **retry)
     elif response.status == 504:
-        raise RateLimitError(f"Response {response.status}: Gateway Timeout ")
+        raise RateLimitError(f"Response {response.status}: Gateway Timeout ", **retry)
     elif response.status == 400 and "API key not valid" in message:
         raise MissingAuthError(f"Response {response.status}: Invalid API key")
     else:
         raise ResponseStatusError(
-            f"Response {response.status}: {message}"
+            f"Response {response.status}: {message}", **retry
         )
 
 
@@ -103,21 +106,23 @@ def raise_for_status(
         message = response.text
     if response.status_code == 520:
         message = "Unknown error (Cloudflare)"
+    retry = {"retry_after": parse_retry_after(response.headers),
+             "status_code": response.status_code}
     if response.status_code in (429, 402):
-        raise RateLimitError(f"Response {response.status_code}: {message}")
+        raise RateLimitError(f"Response {response.status_code}: {message}", **retry)
     if response.status_code == 401:
         raise MissingAuthError(f"Response {response.status_code}: {message}")
     if response.status_code == 403 and is_cloudflare(response.text):
-        raise CloudflareError(f"Response {response.status_code}: Cloudflare detected")
+        raise CloudflareError(f"Response {response.status_code}: Cloudflare detected", **retry)
     elif response.status_code == 403 and is_openai(response.text):
         raise MissingAuthError(f"Response {response.status_code}: OpenAI Bot detected")
     elif response.status_code == 502:
-        raise ResponseStatusError(f"Response {response.status_code}: Bad Gateway")
+        raise ResponseStatusError(f"Response {response.status_code}: Bad Gateway", **retry)
     elif response.status_code == 504:
-        raise RateLimitError(f"Response {response.status_code}: Gateway Timeout ")
+        raise RateLimitError(f"Response {response.status_code}: Gateway Timeout ", **retry)
     elif response.status_code == 400 and "API key not valid" in message:
         raise MissingAuthError(f"Response {response.status_code}: Invalid API key")
     else:
         raise ResponseStatusError(
-            f"Response {response.status_code}: {message}"
+            f"Response {response.status_code}: {message}", **retry
         )

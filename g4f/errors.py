@@ -89,9 +89,17 @@ class ResponseError(G4FError):
 
 
 class ResponseStatusError(ResponseError):
-    """Raised when an HTTP response returns a non-success status code."""
+    """Raised when an HTTP response returns a non-success status code.
 
-    pass
+    ``retry_after`` holds the seconds the upstream asked to wait (from its
+    ``Retry-After`` header), or None.
+    """
+
+    def __init__(self, *args, retry_after: "float | None" = None,
+                 status_code: "int | None" = None) -> None:
+        super().__init__(*args)
+        self.retry_after = retry_after
+        self.status_code = status_code
 
 
 class CloudflareError(ResponseStatusError):

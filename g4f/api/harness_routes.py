@@ -17,6 +17,8 @@ g4f.api.protocols and stream back in the caller's native format.
 """
 
 from __future__ import annotations
+from .upstream_headers import upstream_headers
+from ..providers.retry_after import retry_after_header
 
 import logging
 from typing import Optional
@@ -77,7 +79,9 @@ def _protocol_error(protocol: str, status: int, message: str, exc: Optional[Exce
         body = P.gemini_error(message, status, g_status)
     else:
         body = {"error": {"message": message, "type": o_type, "code": o_type, "param": None}}
-    return JSONResponse(body, status_code=status)
+    retry_after = retry_after_header(exc) if exc is not None else None
+    headers = {"Retry-After": retry_after} if retry_after else None
+    return JSONResponse(body, status_code=status, headers=headers)
 
 
 def _request_api_key(request: Request) -> Optional[str]:
@@ -194,7 +198,7 @@ class ProtocolRunner:
                 data = convert(result, model, input_tokens)
                 if on_complete is not None:
                     on_complete(data)
-                return JSONResponse(data)
+                return JSONResponse(data, headers=upstream_headers(result) or None)
 
             try:
                 first_chunk = await response.__anext__()
@@ -240,7 +244,8 @@ class ProtocolRunner:
                     except Exception:
                         pass
 
-        headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+        headers = {**upstream_headers(first_chunk),
+                   "Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
         return StreamingResponse(generate(), media_type=media_type, headers=headers)
 
     @staticmethod

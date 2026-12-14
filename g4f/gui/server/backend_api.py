@@ -20,6 +20,7 @@ from typing import Generator
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qsl, urlencode, urlunsplit
 
+from ...providers.retry_after import retry_after_header
 from ...proxy.constants import (
     _PROXY_DROP_REQUEST_HEADERS,
     _PROXY_DROP_RESPONSE_HEADERS,
@@ -962,7 +963,9 @@ class Backend_Api(Api):
                 return jsonify({"error": {"message": "Authentication required"}}), 401
             except RateLimitError as e:
                 debug.error(e)
-                return jsonify({"error": {"message": "Rate limit exceeded"}}), 429
+                retry_after = retry_after_header(e)
+                headers = {"Retry-After": retry_after} if retry_after else {}
+                return jsonify({"error": {"message": "Rate limit exceeded"}}), 429, headers
             except Exception as e:
                 _log_exception(e)
                 return jsonify({"error": {"message": "An error occurred during request generation"}}), 500

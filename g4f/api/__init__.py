@@ -91,6 +91,8 @@ from g4f.client.helper import filter_none
 from g4f.config import DEFAULT_PORT, DEFAULT_TIMEOUT
 from g4f.image import EXTENSIONS_MAP, is_data_an_media, process_image, is_safe_url
 from g4f.image.copy_images import get_media_dir, copy_media, get_source_url, secure_filename
+from g4f.providers.retry_after import retry_after_header
+from g4f.api.upstream_headers import upstream_headers
 from g4f.errors import (
     ProviderNotFoundError,
     ModelNotFoundError,
@@ -254,9 +256,48 @@ def _record_outgoing_request(entry: dict) -> None:
     _request_log.append(log_entry)
 
 
-def _try_parse_body(body_bytes: bytes, content_type: str):
+def _decode_content_encoding(body_bytes: bytes, content_encoding: str) -> bytes:
+    """Undo Content-Encoding (gzip, deflate, br, zstd; also chained) so the
+    log shows the body as text. Unknown or failing encodings keep the bytes."""
+    if not body_bytes or not content_encoding:
+        return body_bytes
+    data = body_bytes
+    # Encodings are listed in the order they were applied: undo in reverse.
+    for coding in reversed([c.strip().lower() for c in content_encoding.split(",") if c.strip()]):
+        try:
+            if coding in ("gzip", "x-gzip"):
+                import gzip
+                data = gzip.decompress(data)
+            elif coding == "deflate":
+                import zlib
+                try:
+                    data = zlib.decompress(data)
+                except zlib.error:
+                    data = zlib.decompress(data, -zlib.MAX_WBITS)  # raw deflate
+            elif coding == "br":
+                try:
+                    import brotli
+                except ImportError:
+                    import brotlicffi as brotli
+                data = brotli.decompress(data)
+            elif coding == "zstd":
+                try:
+                    from compression import zstd  # Python 3.14+
+                    data = zstd.decompress(data)
+                except ImportError:
+                    import zstandard
+                    data = zstandard.ZstdDecompressor().decompressobj().decompress(data)
+            elif coding != "identity":
+                return body_bytes
+        except Exception:
+            return body_bytes
+    return data
+
+
+def _try_parse_body(body_bytes: bytes, content_type: str, content_encoding: str = ""):
     if not body_bytes:
         return None
+    body_bytes = _decode_content_encoding(body_bytes, content_encoding)
     if len(body_bytes) > _MAX_BODY_LOG_SIZE:
         return f"<{len(body_bytes)} bytes – truncated>"
     if "application/json" in content_type:
@@ -625,6 +666,20 @@ async def lifespan(app: FastAPI):
 
 _LOG_SKIP_PREFIXES = ("/api/logs/", "/images/", "/media/", "/thumbnail/", "/dist/", "/.well-known/")
 _LOG_SKIP_EXACT = {"/api/logs", "/logs", "/favicon.ico"}
+# POST requests that stay in the in-memory request log but are never written
+# to HAR files: MCP tool calls and the GUI's usage reports are frequent,
+# carry workspace/tool payloads, and are not useful for debugging providers.
+_FILE_LOG_SKIP_POST_EXACT = {"/mcp", "/backend-api/v2/usage"}
+_FILE_LOG_SKIP_POST_PREFIXES = ("/mcp/", "/backend-api/v2/usage/", "/backend-api/v2/webmcp/")
+
+
+def _skip_file_log(request: Request) -> bool:
+    if request.method != "POST":
+        return False
+    path = request.url.path.rstrip("/") or "/"
+    return path in _FILE_LOG_SKIP_POST_EXACT or any(
+        (path + "/").startswith(prefix) for prefix in _FILE_LOG_SKIP_POST_PREFIXES
+    )
 
 from ..proxy.constants import (
     _PROXY_DROP_REQUEST_HEADERS,
@@ -714,6 +769,8 @@ def create_app():
         "X-Request-ID",
         # MCP clients read the session id the server assigns.
         "Mcp-Session-Id",
+        # Browser clients read it to back off after a 429.
+        "Retry-After",
     ]
 
     @app.middleware("http")
@@ -734,14 +791,15 @@ def create_app():
         audit_body = os.environ.get("G4F_ENABLE_AUDIT_LOG", "").lower() in ("1", "true", "yes")
         # In debug mode, request/response pairs are saved as HAR files
         # (see _save_request_har) so they can be inspected later.
-        har_log_enabled = g4f.debug.logging
+        har_log_enabled = g4f.debug.logging and not _skip_file_log(request)
         har_min_status = _har_log_min_status()
         capture_body = audit_body or har_log_enabled
         req_body = None
         if capture_body:
             req_body_bytes = await request.body()
             req_body = _try_parse_body(
-                req_body_bytes, request.headers.get("content-type", "")
+                req_body_bytes, request.headers.get("content-type", ""),
+                request.headers.get("content-encoding", ""),
             )
 
         start = time.monotonic()
@@ -760,7 +818,10 @@ def create_app():
                 async for chunk in response.body_iterator:
                     chunks.append(chunk)
                 resp_body_bytes = b"".join(chunks)
-                resp_body = _try_parse_body(resp_body_bytes, resp_content_type)
+                resp_body = _try_parse_body(
+                    resp_body_bytes, resp_content_type,
+                    response.headers.get("content-encoding", ""),
+                )
                 # Reconstruct response so it can still be sent to the client
                 resp_headers = {
                     k: v
@@ -787,7 +848,9 @@ def create_app():
                         yield chunk
                     # After iteration completes, parse and store the full SSE body
                     raw = b"".join(sse_chunks)
-                    parsed = _try_parse_body(raw, "text/plain")
+                    parsed = _try_parse_body(
+                        raw, "text/plain", response.headers.get("content-encoding", "")
+                    )
                     log_entry["response_body"] = parsed
                     # Streaming errors arrive as 200 responses with error
                     # chunks inside the SSE body – save those HARs too.
@@ -944,7 +1007,10 @@ class ErrorResponse(Response):
         status_code: int = HTTP_500_INTERNAL_SERVER_ERROR,
     ):
         _log_exception(exception)
-        return cls(format_exception(exception, config), status_code)
+        # Pass the upstream's Retry-After on, so clients back off too.
+        retry_after = retry_after_header(exception)
+        headers = {"Retry-After": retry_after} if retry_after else None
+        return cls(format_exception(exception, config), status_code, headers=headers)
 
     @classmethod
     def from_message(
@@ -1172,7 +1238,11 @@ class Api:
                 return RedirectResponse("/v1", 302)
 
         @self.app.get("/v1")
+        @self.app.get("/v1/", include_in_schema=False)
         async def read_root_v1():
+            # Registered with and without the slash: with the GUI mounted,
+            # FastAPI's slash redirect never runs and /v1/ fell through to
+            # the GUI's 404 page.
             return HTMLResponse(V1_LANDING_PAGE)
 
         @self.app.get(
@@ -1522,9 +1592,7 @@ class Api:
                         if hasattr(result, "model_dump_json")
                         else result.json(),
                         media_type="application/json",
-                        headers=getattr(result, "_headers").get_dict()
-                        if hasattr(result, "_headers")
-                        else None,
+                        headers=upstream_headers(result) or None,
                     )
 
                 first_chunk = await response.__anext__()
@@ -1571,17 +1639,7 @@ class Api:
                                 pass
                     yield "data: [DONE]\n\n"
 
-                headers = (
-                    getattr(first_chunk, "_headers").get_dict()
-                    if hasattr(first_chunk, "_headers")
-                    else {}
-                )
-                headers = {
-                    k.encode("latin-1", "ignore")
-                    .decode("latin-1"): v.encode("latin-1", "ignore")
-                    .decode("latin-1")
-                    for k, v in headers.items()
-                }
+                headers = upstream_headers(first_chunk)
                 return StreamingResponse(
                     streaming(), media_type="text/event-stream", headers=headers
                 )
@@ -1962,7 +2020,10 @@ class Api:
                     "geolocation=(), camera=(), microphone=(), "
                     "payment=(), usb=(), fullscreen=()"
                 ),
-                "Cache-Control": "no-store",
+                # Storable (back/forward cache, offline reloads) but checked
+                # with the server before each use, so edited workspace files
+                # still show at once.
+                "Cache-Control": "no-cache",
             }
 
             return FileResponse(

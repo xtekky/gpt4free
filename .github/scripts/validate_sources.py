@@ -173,8 +173,37 @@ def check_pyproject(files: list[str]) -> list[str]:
     return errors
 
 
+#: Package roots: every directory below one that holds .py files must be a
+#: regular package. setuptools' packages.find skips directories without an
+#: __init__.py, so their modules import from a checkout but are missing from
+#: the installed wheel (g4f/Provider/extra once shipped as "__ini__.py").
+PACKAGE_ROOTS = ("g4f", "tools", "projects/remote-desktop/remote_desktop")
+
+
+def check_packages(files: list[str]) -> list[str]:
+    errors = []
+    dirs = set()
+    for name in files:
+        path = Path(name)
+        if path.suffix != ".py":
+            continue
+        for root in PACKAGE_ROOTS:
+            root_path = Path(root)
+            if path == root_path or root_path in path.parents:
+                parent = path.parent
+                while parent != root_path.parent:
+                    dirs.add(parent)
+                    parent = parent.parent
+                break
+    for directory in sorted(dirs):
+        if not (directory / "__init__.py").is_file():
+            errors.append(f"{directory}: missing __init__.py (package would be left out of the wheel)")
+    return errors
+
+
 CHECKS = {
     "pyproject": (check_pyproject, ("*pyproject.toml",)),
+    "packages": (check_packages, ("*.py",)),
     "python": (check_python, ("*.py",)),
     "json": (check_json, ("*.json",)),
 }
