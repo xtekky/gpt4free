@@ -5,7 +5,6 @@ video_models = ['video']
 model_map = {
   "auto": {
     "DeepInfra": "",
-    "LLM7": "",
     "ChatGPT": "",
     "KiloCode": "",
     "TeachAnything": "",

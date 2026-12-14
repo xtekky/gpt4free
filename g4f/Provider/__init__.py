@@ -68,13 +68,11 @@ class ProviderLoader:
         "Nvidia",
         "RelayRouter",
         "KiloCode",
-        "LLM7",
         "Ollama",
         "OmniRoute",
         "PiFreeflow",
         "OpenaiAccount",
         "OpenAIFM",
-        "OpenCode",
         "OpenCodeFree",
         "OpenRouterFree",
         "OVHcloud",
@@ -98,6 +96,8 @@ class ProviderLoader:
     ]
     extra = [
         "APIRoute",
+        "LLM7",
+        "OpenCode",
         "OpenaiTemplate",
         "OrcaRouter",
         "AIBadgr",
