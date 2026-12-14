@@ -421,6 +421,75 @@ async def _search_serper(session, query: str, limit: int) -> List[Dict]:
     ]
 
 
+_SPECSTREAM_BASE = "https://api.specstream.ai/v1"
+
+
+def _specstream_headers() -> Dict[str, str]:
+    key = (os.environ.get("SPECSTREAM_API_KEY") or "").strip()
+    if not key:
+        raise ValueError("SPECSTREAM_API_KEY is not configured")
+    return {**_headers(), "Authorization": f"Bearer {key}"}
+
+
+async def _specstream_data(response) -> Dict:
+    """Return the ``data`` envelope of a SpecStream response or raise with its error message."""
+    if response.status >= 400:
+        message = ""
+        try:
+            body = await response.json(content_type=None)
+            error = body.get("error") if isinstance(body, dict) else None
+            if isinstance(error, dict):
+                message = error.get("message") or ""
+        except ValueError:
+            pass
+        suffix = f": {message}" if message else ""
+        raise ValueError(f"HTTP {response.status} from SpecStream{suffix}")
+    body = await response.json(content_type=None)
+    if not isinstance(body, dict) or not isinstance(body.get("data"), dict):
+        return {}
+    return body["data"]
+
+
+async def _search_specstream(session, query: str, limit: int) -> List[Dict]:
+    headers = _specstream_headers()
+    async with session.get(
+        f"{_SPECSTREAM_BASE}/web-search",
+        params={"q": query, "num": limit, "speed": "fast"},
+        headers=headers,
+    ) as response:
+        data = await _specstream_data(response)
+    return [
+        _result(
+            "specstream",
+            row.get("title", ""),
+            row.get("url", ""),
+            row.get("snippet") or " ".join(row.get("highlights") or []),
+            row.get("published") or "",
+        )
+        for row in (data.get("sources") or [])[:limit]
+        if row.get("url")
+    ]
+
+
+async def _fetch_specstream(session, urls: List[str]) -> List[Dict]:
+    """Extract pages as markdown; only results with ``status == "ok"`` are returned."""
+    headers = _specstream_headers()
+    async with session.post(
+        f"{_SPECSTREAM_BASE}/extract",
+        json={"urls": urls, "format": "markdown"},
+        headers=headers,
+    ) as response:
+        data = await _specstream_data(response)
+    results = data.get("results") or []
+    pages = [row for row in results if row.get("status") == "ok"]
+    if not pages and results:
+        reasons = ", ".join(
+            f"{row.get('url')}: {row.get('reason') or row.get('status')}" for row in results
+        )
+        raise ValueError(f"SpecStream could not extract {reasons}")
+    return pages
+
+
 def _json_from_text(text: str):
     """Parse JSON, tolerating an SSE/fenced or prefixed payload."""
     if not text:
@@ -786,6 +855,7 @@ _SEARCHERS = {
     "tavily": _search_tavily,
     "serper": _search_serper,
     "keenable": _search_keenable,
+    "specstream": _search_specstream,
     "exa": _search_exa,
     "parallel": _search_parallel,
     "firecrawl": _search_firecrawl,
@@ -944,6 +1014,20 @@ async def execute_api(
                 "url": data.get("url") or url,
                 "title": data.get("title", ""),
                 "content": (data.get("content") or "")[:20000],
+            }
+        if api_id == "specstream":
+            async with aiohttp.ClientSession(
+                timeout=aiohttp.ClientTimeout(total=timeout)
+            ) as session:
+                pages = await _fetch_specstream(session, [url])
+            if not pages:
+                raise ValueError(f"SpecStream could not extract {url}")
+            page = pages[0]
+            return {
+                "api": api_id,
+                "url": page.get("final_url") or page.get("url") or url,
+                "title": page.get("title") or "",
+                "content": (page.get("text") or "")[:20000],
             }
         if api_id == "firecrawl":
             key = os.environ.get("FIRECRAWL_API_KEY")
