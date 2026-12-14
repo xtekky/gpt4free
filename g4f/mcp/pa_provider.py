@@ -30,8 +30,9 @@ The sandbox mitigates the following vectors:
 * **Execution timeout** — code runs in a dedicated thread; if it does not
   complete within :data:`MAX_EXEC_TIMEOUT` seconds the result is returned with
   an error and the thread is abandoned.
-* **Runaway recursion** — ``sys.setrecursionlimit`` is reduced to
-  :data:`MAX_RECURSION_DEPTH` for the duration of the sandboxed call.
+* **Runaway recursion** — the call depth of the sandbox thread is capped at
+  :data:`MAX_RECURSION_DEPTH` by a per-thread profile hook (not
+  ``sys.setrecursionlimit``, which would cap every thread of the process).
 * **Output flooding** — stdout and stderr are each capped at
   :data:`MAX_OUTPUT_BYTES`; excess output is silently truncated.
 
@@ -57,6 +58,7 @@ Typical layout of a ``.pa.py`` file::
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import io
 import os as _os
@@ -701,8 +703,8 @@ SAFE_MODULES: FrozenSet[str] = frozenset(
 #: Wall-clock seconds allowed for a single :func:`execute_safe_code` call.
 MAX_EXEC_TIMEOUT: float = 30.0
 
-#: Maximum Python call-stack depth inside the sandbox (passed to
-#: ``sys.setrecursionlimit``).  The default CPython limit is 1 000; using a
+#: Maximum Python call depth inside the sandbox (enforced per thread by
+#: :func:`_limited_depth`).  The default CPython limit is 1 000; using a
 #: lower value catches infinite-recursion attacks early.
 MAX_RECURSION_DEPTH: int = 500
 
@@ -740,6 +742,40 @@ class _LimitedStringIO(io.StringIO):
         n = super().write(s)
         self._bytes_written += len(s.encode("utf-8", errors="replace"))
         return n
+
+
+@contextlib.contextmanager
+def _limited_depth(max_depth: int):
+    """Bound the Python call depth of the *current thread* to *max_depth*.
+
+    A profile hook counts calls in this thread only. ``sys.setrecursionlimit``
+    would be process-wide: while sandboxed code ran, every other thread (the
+    event loop, other requests) would hit ``RecursionError`` once its own
+    stack was deeper than *max_depth*. If the thread already has a hook (an
+    enclosing sandbox call, a profiler), it is left in place.
+    """
+    if sys.getprofile() is not None:
+        yield
+        return
+    depth = 0
+
+    def hook(frame, event, arg):
+        nonlocal depth
+        if event == "call":
+            depth += 1
+            if depth > max_depth:
+                depth -= 1  # the frame never starts, so no "return" follows
+                raise RecursionError(
+                    f"maximum recursion depth exceeded (sandbox limit {max_depth})"
+                )
+        elif event == "return":
+            depth -= 1
+
+    sys.setprofile(hook)
+    try:
+        yield
+    finally:
+        sys.setprofile(None)
 
 
 class _SandboxTimeout(BaseException):
@@ -780,8 +816,8 @@ def _exec_in_thread(
 ) -> None:
     """Run *compiled* code with a bounded recursion depth.
 
-    ``sys.setrecursionlimit`` is set to *max_depth* for the lifetime of this
-    call and restored afterwards.  stdout / stderr capture is handled by
+    The depth is bounded per thread by :func:`_limited_depth`.
+    stdout / stderr capture is handled by
     the custom ``print`` injected into the sandbox builtins — no global
     ``sys.stdout`` redirection is performed so an abandoned timeout thread
     cannot corrupt the caller's output streams.
@@ -793,21 +829,18 @@ def _exec_in_thread(
     automatically discarded when the process exits, even if the sandboxed
     code is stuck in an infinite loop.
     """
-    prev = sys.getrecursionlimit()
-    sys.setrecursionlimit(max_depth)
     try:
         # Use safe_globals as both globals and locals so that top-level
         # imports (e.g. ``from aiohttp import ClientSession``) are stored in
         # the same namespace that class method ``__globals__`` points to.
         # Otherwise imports land only in the locals dict and are invisible
         # to class methods (NameError at call time).
-        exec(compiled, safe_globals, safe_globals)  # noqa: S102
+        with _limited_depth(max_depth):
+            exec(compiled, safe_globals, safe_globals)  # noqa: S102
     except _SandboxTimeout:
         pass  # stopped by execute_safe_code after the timeout
     except Exception:  # noqa: BLE001
         exc_box.append(traceback.format_exc())
-    finally:
-        sys.setrecursionlimit(prev)
 
 
 #: Cache of workspace modules loaded by :func:`_load_workspace_module`.
@@ -929,17 +962,14 @@ def _load_workspace_module(
 
     # Execute in the current thread (no timeout — module loading is expected
     # to be fast and we need the module object synchronously).
-    prev_depth = sys.getrecursionlimit()
-    sys.setrecursionlimit(MAX_RECURSION_DEPTH)
     try:
-        exec(compiled, module.__dict__, module.__dict__)  # noqa: S102
+        with _limited_depth(MAX_RECURSION_DEPTH):
+            exec(compiled, module.__dict__, module.__dict__)  # noqa: S102
     except Exception:
         raise ImportError(
             f"Failed to load workspace module '{name}' "
             f"({source_path}):\n{traceback.format_exc()}"
         )
-    finally:
-        sys.setrecursionlimit(prev_depth)
 
     _WORKSPACE_MODULE_CACHE[name] = module
     return module
@@ -1194,8 +1224,8 @@ def execute_safe_code(
     """Execute *code* inside a safe sandbox with whitelisted module imports.
 
     The execution runs in a dedicated thread so that a wall-clock *timeout*
-    can be enforced without blocking the caller's event loop.  A custom
-    ``sys.setrecursionlimit`` guards against stack-overflow attacks.  Both
+    can be enforced without blocking the caller's event loop.  A per-thread
+    call-depth limit guards against stack-overflow attacks.  Both
     stdout and stderr are capped at :data:`MAX_OUTPUT_BYTES`.
 
     Args:
