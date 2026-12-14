@@ -864,8 +864,9 @@ public final class ContainerActivity extends Activity {
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
-        settings.setUserAgentString("Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 "
-                + "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36");
+        // Chrome's user agent with the WebView's real Chrome version (WebGPU
+        // detection reads it; a fixed Chrome/120 predates WebGPU on Android).
+        settings.setUserAgentString(dev.g4f.android.WebGpuSupport.browserUserAgent(this));
         // Address bar below binds its client to keep the URL in sync.
         contentView.setWebChromeClient(new WebChromeClient() {
             @Override
@@ -944,7 +945,18 @@ public final class ContainerActivity extends Activity {
         // URL/Go/close), replacing the old floating close button. Its
         // visibility follows the content view everywhere closeButton did.
         closeButton = new AddressBar(this, () -> hideContent());
-        closeButton.bind(contentView);
+        closeButton.bind(contentView, new WebViewClient() {
+            private boolean probed;
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                // Check WebGPU once the container's chat UI is up.
+                if (!probed && url != null && url.startsWith("http://127.0.0.1:1337/chat")) {
+                    probed = true;
+                    dev.g4f.android.WebGpuSupport.probe(ContainerActivity.this, view);
+                }
+            }
+        });
         FrameLayout.LayoutParams closeParams = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP);

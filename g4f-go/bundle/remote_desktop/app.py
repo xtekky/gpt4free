@@ -21,7 +21,18 @@ from .rooms import ROLE_HOST, ROLE_VIEWER, Peer, RoomError, RoomRegistry
 
 logger = logging.getLogger(__name__)
 
-WEB_ROOT = Path(__file__).resolve().parent.parent / "web"
+def _web_root() -> Path:
+    """Static web app directory: inside the package when installed
+    (pyproject maps web/ to remote_desktop/web), next to the package in
+    the source tree."""
+    here = Path(__file__).resolve().parent
+    for candidate in (here / "web", here.parent / "web"):
+        if (candidate / "host.html").is_file():
+            return candidate
+    return here.parent / "web"
+
+
+WEB_ROOT = _web_root()
 
 #: Path prefix the whole app is served under. The g4f API proxies this exact
 #: prefix to the standalone server, so absolute URLs work in both setups.

@@ -121,7 +121,9 @@ public class MainActivity extends Activity {
         ws.setMediaPlaybackRequiresUserGesture(false);
         ws.setJavaScriptCanOpenWindowsAutomatically(true);
         ws.setCacheMode(WebSettings.LOAD_DEFAULT);
-        ws.setUserAgentString("Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36");
+        // Chrome's user agent with the WebView's real Chrome version (WebGPU
+        // detection reads it; a fixed Chrome/120 predates WebGPU on Android).
+        ws.setUserAgentString(WebGpuSupport.browserUserAgent(this));
 
         // WebView debugging master switch (manifest meta-data, like
         // cordova-plugin-debuggable-webview): exposes the DevTools socket
@@ -140,6 +142,9 @@ public class MainActivity extends Activity {
                 // A prompt from the phone's selection menu has to wait until
                 // the chat page (and its message listener) is ready.
                 if (view == webView && url != null && url.startsWith(chatUrl())) {
+                    if (!chatLoaded) {
+                        WebGpuSupport.probe(MainActivity.this, view);
+                    }
                     chatLoaded = true;
                     if (pendingPrompt != null) {
                         String prompt = pendingPrompt;
