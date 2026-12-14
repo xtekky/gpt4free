@@ -11,7 +11,7 @@ from urllib.parse import quote_plus
 from flask import jsonify, send_from_directory, redirect, request, Response, abort
 
 from ...files import secure_filename
-from ...cookies import get_cookies_dir
+from ...cookies import get_cache_path
 from ...errors import VersionNotFoundError
 from ...config import STATIC_URL, DOWNLOAD_URL, DIST_DIR, GITHUB_URL
 from ... import version
@@ -111,7 +111,7 @@ def render(filename="home", download_url: str = GITHUB_URL):
             )
     latest_version = _latest_version()
     today = datetime.today().strftime("%Y-%m-%d")
-    cache_dir = os.path.join(get_cookies_dir(), ".gui_cache", today)
+    cache_dir = os.path.join(get_cache_path(".gui_cache"), today)
     qs_suffix = ""
     if not request.args.get("g4f_session") and request.query_string:
         qs_suffix = "_" + hashlib.md5(request.query_string, usedforsecurity=False).hexdigest()[:8]
@@ -712,7 +712,7 @@ class Website:
                 max_age=31536000,
             )
         # Use cache dir
-        cache_dir = os.path.join(get_cookies_dir(), ".playground_cache")
+        cache_dir = get_cache_path(".playground_cache")
         safe_path = os.path.normpath(os.path.join(cache_dir, filename))
         if not safe_path.startswith(cache_dir + os.sep) and safe_path != cache_dir:
             return jsonify({"error": "Invalid filename"}), 400

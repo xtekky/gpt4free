@@ -14,7 +14,7 @@ from ...requests.raise_for_status import raise_for_status
 from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
 from ..openai.har_file import get_har_files
 from ...image import to_data_uri
-from ...cookies import get_cookies_dir
+from ...cookies import get_cache_path
 from ..helper import format_media_prompt, render_messages
 from ...providers.response import JsonConversation, ImageResponse
 from ...tools.media import merge_media
@@ -2587,7 +2587,7 @@ class BlackboxPro(AsyncGeneratorProvider, ProviderModelMixin):
     async def fetch_validated(
         cls, url: str = "https://www.blackbox.ai", force_refresh: bool = False
     ) -> Optional[str]:
-        cache_file = Path(get_cookies_dir()) / "blackbox.json"
+        cache_file = Path(get_cache_path("blackbox.json"))
 
         if not force_refresh and cache_file.exists():
             try:

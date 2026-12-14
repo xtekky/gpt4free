@@ -74,6 +74,8 @@ class ProviderLoader:
         "PiFreeflow",
         "OpenaiAccount",
         "OpenAIFM",
+        "OpenCode",
+        "OpenCodeFree",
         "OpenRouterFree",
         "OVHcloud",
         "ChatGPT",

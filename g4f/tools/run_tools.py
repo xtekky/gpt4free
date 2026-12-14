@@ -39,7 +39,7 @@ from ..providers.base_provider import (
     get_provider_method,
     wait_for,
 )
-from ..cookies import get_cookies_dir
+from ..cookies import get_cache_path
 from ..config import AppConfig
 from .web_search import do_search, get_search_message
 from .auth import AuthManager
@@ -547,7 +547,7 @@ async def async_iter_run_tools(
                 + f"/{prompt_tokens} tokens ({round(cached_tokens / prompt_tokens * 100)}%)",
             )
         usage = usage_dict
-        usage_dir = Path(get_cookies_dir()) / ".usage"
+        usage_dir = Path(get_cache_path(".usage"))
         usage_file = usage_dir / f"{datetime.date.today()}.jsonl"
         usage_dir.mkdir(parents=True, exist_ok=True)
         try:
@@ -778,7 +778,7 @@ def iter_run_tools(
                 f"Token savings: {saved_tokens}/{prompt_tokens} tokens ({saved_percent}%)"
             )
         usage = usage_dict
-        usage_dir = Path(get_cookies_dir()) / ".usage"
+        usage_dir = Path(get_cache_path(".usage"))
         usage_file = usage_dir / f"{datetime.date.today()}.jsonl"
         usage_dir.mkdir(parents=True, exist_ok=True)
         with usage_file.open("a") as f:

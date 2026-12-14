@@ -95,7 +95,7 @@ from ...image import (
 )
 from ... import debug
 from ...config import DEFAULT_TIMEOUT
-from ...cookies import get_cookies_dir
+from ...cookies import get_cache_path
 from ...image.copy_images import (
     secure_filename,
     get_media_dir,
@@ -483,7 +483,7 @@ class Backend_Api(Api):
 
         @app.route("/backend-api/v2/usage", methods=["POST"])
         def add_usage():
-            cache_dir = Path(get_cookies_dir()) / ".usage"
+            cache_dir = Path(get_cache_path(".usage"))
             cache_file = cache_dir / f"{datetime.date.today()}.jsonl"
             cache_dir.mkdir(parents=True, exist_ok=True)
             data = {"user": request.headers.get("x-user", "unknown"), **request.json}
@@ -499,7 +499,7 @@ class Backend_Api(Api):
                 safe_date = datetime.date.fromisoformat(date).isoformat()
             except ValueError:
                 return (jsonify({"error": {"message": "Invalid date"}}), 400)
-            real_dir = os.path.realpath(str(Path(get_cookies_dir()) / ".usage"))
+            real_dir = os.path.realpath(str(Path(get_cache_path(".usage"))))
             target = os.path.realpath(os.path.join(real_dir, f"{safe_date}.jsonl"))
             if not target.startswith(real_dir + os.sep):
                 return (jsonify({"error": {"message": "Invalid date"}}), 400)
@@ -533,7 +533,7 @@ class Backend_Api(Api):
             days = max(1, min(days, 365))
             filter_user = request.args.get("user")
 
-            cache_dir = Path(get_cookies_dir()) / ".usage"
+            cache_dir = Path(get_cache_path(".usage"))
             if not cache_dir.is_dir():
                 return jsonify(
                     {
@@ -755,7 +755,7 @@ class Backend_Api(Api):
 
         @app.route("/backend-api/v2/log", methods=["GET", "POST"])
         def handle_log():
-            cache_dir = Path(get_cookies_dir()) / ".logging"
+            cache_dir = Path(get_cache_path(".logging"))
             if request.method == "POST":
                 cache_file = cache_dir / f"{datetime.date.today()}.jsonl"
                 cache_dir.mkdir(parents=True, exist_ok=True)
@@ -902,7 +902,7 @@ class Backend_Api(Api):
                         cache_id.encode()
                         + json.dumps(parameters, sort_keys=True).encode()
                     ).hexdigest()
-                    cache_dir = Path(get_cookies_dir()) / ".scrape_cache" / "create"
+                    cache_dir = Path(get_cache_path(".scrape_cache")) / "create"
                     cache_file = cache_dir / f"{cache_id}.txt"
                     response = None
                     if cache_file.exists():

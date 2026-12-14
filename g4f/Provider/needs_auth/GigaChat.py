@@ -20,7 +20,7 @@ from ...typing import AsyncResult, Messages
 from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
 from ...errors import MissingAuthError
 from ..helper import get_connector
-from ...cookies import get_cookies_dir
+from ...cookies import get_cache_path
 
 access_token = ""
 token_expires_at = 0
@@ -95,9 +95,8 @@ class GigaChat(AsyncGeneratorProvider, ProviderModelMixin):
         if not api_key:
             raise MissingAuthError('Missing "api_key"')
 
-        # Create certificate file in cookies directory
-        cookies_dir = Path(get_cookies_dir())
-        cert_file = cookies_dir / "russian_trusted_root_ca.crt"
+        # Create certificate file in the cache directory
+        cert_file = Path(get_cache_path("russian_trusted_root_ca.crt"))
 
         # Write certificate if it doesn't exist
         if not cert_file.exists():

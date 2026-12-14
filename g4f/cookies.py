@@ -249,6 +249,30 @@ def get_cookies_dir() -> str:
     return path
 
 
+def get_cache_path(name: str) -> str:
+    """Path of the cache/log entry ``name`` in the cache dir (G4F_CACHE_DIR,
+    default ~/.g4f/cache). These used to live in the cookies dir; an entry
+    still there is moved over on first use so usage history and logs carry
+    over."""
+    from .config import get_cache_dir
+
+    path = os.path.join(get_cache_dir(), name)
+    if not os.path.exists(path):
+        legacy = os.path.join(CookiesConfig.cookies_dir, name)
+        if os.path.exists(legacy):
+            try:
+                os.replace(legacy, path)
+            except OSError:
+                # another filesystem: copy the tree/file, then drop the old one
+                try:
+                    import shutil
+
+                    shutil.move(legacy, path)
+                except OSError:
+                    return legacy
+    return path
+
+
 def _get_domain(entry: dict) -> Optional[str]:
     headers = entry["request"].get("headers", [])
     host_values = [

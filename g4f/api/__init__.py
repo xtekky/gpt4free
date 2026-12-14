@@ -101,7 +101,7 @@ from g4f.errors import (
     MissingRequirementsError,
     RateLimitError,
 )
-from g4f.cookies import read_cookie_files, get_cookies_dir
+from g4f.cookies import read_cookie_files, get_cookies_dir, get_cache_path
 from g4f.providers.types import ProviderType
 from g4f.providers.response import AudioResponse
 from g4f.providers.any_provider import AnyProvider, clean_name
@@ -328,8 +328,8 @@ def _har_log_min_status() -> int:
 
 def _get_har_log_root() -> str:
     """Root directory that holds the date-keyed HAR request logs."""
-    return os.environ.get("G4F_HAR_LOG_DIR", "").strip() or os.path.join(
-        get_cookies_dir(), "request_logs"
+    return os.environ.get("G4F_HAR_LOG_DIR", "").strip() or get_cache_path(
+        "request_logs"
     )
 
 def _get_har_log_dir() -> str:

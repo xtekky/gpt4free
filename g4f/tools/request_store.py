@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .. import debug
-from ..cookies import get_cookies_dir
+from ..cookies import get_cache_path
 from ..providers.response import (
     FinishReason,
     ProviderInfo,
@@ -62,7 +62,7 @@ _lock = threading.Lock()
 
 
 def store_dir() -> Path:
-    return Path(get_cookies_dir()) / ".requests"
+    return Path(get_cache_path(".requests"))
 
 
 def enabled_by_env() -> bool:
