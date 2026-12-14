@@ -51,7 +51,7 @@ WORKDIR $G4F_DIR
 
 # Copy the project source into the container (as root so g4f-go can provision
 # its shared python runtime into /opt/g4f below).
-COPY setup.py README.md MANIFEST.in $G4F_DIR/
+COPY pyproject.toml README.md MANIFEST.in $G4F_DIR/
 COPY requirements.txt $G4F_DIR
 ADD g4f $G4F_DIR/g4f
 

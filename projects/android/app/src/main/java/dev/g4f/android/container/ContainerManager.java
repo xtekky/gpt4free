@@ -352,17 +352,17 @@ public final class ContainerManager {
         if (marker.exists()) {
             return;
         }
-        // The Gradle copyG4fAssets task also drops setup.py and README.md into
+        // The Gradle copyG4fAssets task also drops pyproject.toml and README.md into
         // assets/g4f, so this becomes a pip-installable source tree. It lives
         // outside filesDir/app because Classic mode extracts its own tree there.
         deleteRecursively(appDir);
         appDir.mkdirs();
         // assets/g4f contains the *contents* of the g4f package plus the
         // pip-installable metadata. Wrap the package in g4f/ for "import g4f",
-        // then lift setup.py and friends to the source root for pip.
+        // then lift pyproject.toml and friends to the source root for pip.
         File packageDir = new File(appDir, "g4f");
         copyAssetTree("g4f", packageDir);
-        for (String name : new String[] { "setup.py", "README.md", "requirements.txt" }) {
+        for (String name : new String[] { "pyproject.toml", "README.md", "requirements.txt" }) {
             copyFile(new File(packageDir, name), new File(appDir, name));
         }
         marker.createNewFile();

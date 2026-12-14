@@ -249,7 +249,7 @@ task copyG4fAssets(type: Copy) {
     }
     // The container installs gpt4free with pip from the same source tree.
     from("${rootDir}/../..") {
-        include "setup.py", "README.md", "requirements.txt"
+        include "pyproject.toml", "README.md", "requirements.txt"
         into "g4f"
     }
     into("src/main/assets")

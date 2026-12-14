@@ -56,6 +56,7 @@ jobs:
       - name: Build package
         env:
           G4F_VERSION: ${{ needs.prepare.outputs.version }}
+          SETUPTOOLS_SCM_PRETEND_VERSION: ${{ needs.prepare.outputs.version }}
         run: python -m build
       - name: Verify package
         run: |

@@ -7,6 +7,7 @@ permissions:
 
 env:
   G4F_VERSION: ${{ github.ref_name }}
+  SETUPTOOLS_SCM_PRETEND_VERSION: ${{ github.ref_name }}
 
 jobs:
   build:

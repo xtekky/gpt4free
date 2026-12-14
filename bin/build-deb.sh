@@ -69,7 +69,11 @@ chmod 755 debian/${PACKAGE_NAME}/DEBIAN/prerm
 
 # Install the package files
 export PYTHONPATH=""
-python3 setup.py install --root=debian/${PACKAGE_NAME} --prefix=/usr --install-lib=/usr/lib/python3/dist-packages --install-scripts=/usr/bin
+SETUPTOOLS_SCM_PRETEND_VERSION="${VERSION}" python3 -m pip install --no-deps --no-compile \
+    --target "debian/${PACKAGE_NAME}/usr/lib/python3/dist-packages" .
+mkdir -p "debian/${PACKAGE_NAME}/usr/bin"
+mv "debian/${PACKAGE_NAME}/usr/lib/python3/dist-packages/bin/"* "debian/${PACKAGE_NAME}/usr/bin/"
+rmdir "debian/${PACKAGE_NAME}/usr/lib/python3/dist-packages/bin"
 
 # Create documentation
 cp README.md debian/${PACKAGE_NAME}/usr/share/doc/${PACKAGE_NAME}/

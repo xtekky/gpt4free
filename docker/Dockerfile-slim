@@ -64,7 +64,7 @@ WORKDIR /build
 # Only the packaging metadata (plus an empty g4f package), so this layer is
 # rebuilt when the dependencies change, not on every source change. The
 # g4f[slim] dependencies stay; g4f itself runs from /app.
-COPY setup.py README.md requirements.txt requirements-min.txt ./
+COPY pyproject.toml README.md requirements.txt requirements-min.txt ./
 # --no-cache-dir avoids the pip wheel cache; the __pycache__/.pyc sweep keeps
 # compiled bytecode that wheels occasionally ship out of the runtime layer.
 RUN mkdir g4f && touch g4f/__init__.py && \

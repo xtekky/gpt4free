@@ -751,12 +751,12 @@ class AndroidContainerCatalogTests(unittest.TestCase):
         self.assertIn('Log.w("g4f-container", "Skipping unsafe tar entry:', manager)
         self.assertNotIn('throw new IOException("Unsafe tar entry:', manager)
         # Classic mode owns filesDir/app; the container needs its own source
-        # tree so a pip install still finds setup.py after Classic extraction.
+        # tree so a pip install still finds pyproject.toml after Classic extraction.
         self.assertIn('return new File(base, "g4f-src")', manager)
         # assets/g4f holds package contents; wrap them so import g4f works.
         self.assertIn('File packageDir = new File(appDir, "g4f")', manager)
         self.assertIn('copyAssetTree("g4f", packageDir)', manager)
-        self.assertIn('"setup.py", "README.md", "requirements.txt"', manager)
+        self.assertIn('"pyproject.toml", "README.md", "requirements.txt"', manager)
         self.assertIn('"G4F_CONTAINER=1"', manager)
         self.assertIn('"PYTHONHOME="', manager)
         self.assertIn('"exec /g4f-bin/g4f-go api --bind 127.0.0.1:"', manager)

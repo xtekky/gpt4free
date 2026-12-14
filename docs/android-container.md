@@ -23,7 +23,7 @@ filesDir/
 └── container/
     ├── g4f-src/            # bundled gpt4free source, bound at /g4f-src
     │   ├── g4f/
-    │   ├── setup.py
+    │   ├── pyproject.toml
     │   └── README.md
     ├── bin/                # repo bin commands + Linux g4f-go, bound at /g4f-bin
     ├── downloads/          # verified .deb, rootfs and v3 overlay archives

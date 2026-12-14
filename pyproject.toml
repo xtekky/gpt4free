@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61.0.0", "wheel"]
+requires = ["setuptools>=64", "setuptools-scm>=8", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -182,3 +182,9 @@ include = ["g4f*", "tools*"]
 
 [tool.setuptools.package-data]
 g4f = ["providers.json"]
+
+# The version comes from the git tag (v9.2.6 -> 9.2.6). Release builds set
+# SETUPTOOLS_SCM_PRETEND_VERSION; trees without .git (Docker, Android)
+# fall back to 0.0.0 (g4f.version still prefers G4F_VERSION at runtime).
+[tool.setuptools_scm]
+fallback_version = "0.0.0"
