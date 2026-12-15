@@ -173,6 +173,19 @@ def _account_prefix(auth_user: int | str | None) -> str:
     return f"/u/{quote(str(auth_user), safe='')}"
 
 
+def _merge_response_cookies(cookies: dict, response) -> dict:
+    """Copy Set-Cookie values of *response* into *cookies*.
+
+    Returns the cookies that changed.
+    """
+    updated = {}
+    for name, morsel in response.cookies.items():
+        if morsel.value and cookies.get(name) != morsel.value:
+            updated[name] = morsel.value
+    cookies.update(updated)
+    return updated
+
+
 def _make_sapisid_hash(cookies: Cookies) -> str | None:
     sapisid = cookies.get("SAPISID") or cookies.get("__Secure-1PAPISID")
     if not sapisid:
@@ -899,15 +912,42 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
                 if stream_timeout <= 0:
                     raise ValueError("stream_timeout must be a positive number or None")
             response = None
+            redirected = False
             for attempt in range(max_retries + 1):
                 try:
+                    # Don't follow redirects: Google answers stale or rotated
+                    # cookies with a redirect loop (TooManyRedirects, #3607),
+                    # because the per-request cookies win over the Set-Cookie
+                    # updates on every hop.
                     response = await session.post(
                         f"{cls.url}{prefix}{REQUEST_PATH}",
                         data=data,
                         params=params,
                         headers=request_headers or None,
                         cookies=request_cookies,
+                        allow_redirects=False,
                     )
+                    if 300 <= response.status < 400:
+                        location = response.headers.get("Location", "")
+                        updated = _merge_response_cookies(
+                            request_cookies, response
+                        )
+                        response.release()
+                        response = None
+                        if updated:
+                            cls._cookies = {**(cls._cookies or {}), **updated}
+                        redirect_error = MissingAuthError(
+                            "Gemini redirected the request"
+                            + (f" to {location.split('?', 1)[0]}" if location else "")
+                            + ": the Google cookies are expired or invalid."
+                            " Log in to gemini.google.com again and export"
+                            " fresh cookies or a new .har file."
+                        )
+                        if redirected or not updated or attempt >= max_retries:
+                            raise redirect_error
+                        redirected = True
+                        debug.log("Gemini: redirect with rotated cookies, retrying")
+                        continue
                     await raise_for_status(response)
                     break
                 except (ClientError, RateLimitError, ResponseStatusError) as error:

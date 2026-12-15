@@ -502,6 +502,121 @@ class GeminiStreamTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(request[80], 2)
         self.assertEqual(request[96], 1)
 
+    async def _run_with_redirects(self, statuses, set_cookies):
+        from http.cookies import SimpleCookie
+
+        class FakeResponse:
+            def __init__(self, status, cookie=None):
+                self.status = status
+                self.headers = (
+                    {"Location": "https://accounts.google.com/ServiceLogin?continue=x"}
+                    if 300 <= status < 400
+                    else {}
+                )
+                self.cookies = SimpleCookie(cookie or "")
+                self.released = False
+                self.content = self
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, _exc_type, _exc, _traceback):
+                return False
+
+            async def iter_any(self):
+                yield b"[]\n"
+
+            def release(self):
+                self.released = True
+
+        class FakeSession:
+            def __init__(self, responses):
+                self.responses = iter(responses)
+                self.calls = []
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, _exc_type, _exc, _traceback):
+                return False
+
+            async def post(self, _url, **kwargs):
+                self.calls.append(
+                    {
+                        "cookies": dict(kwargs["cookies"]),
+                        "allow_redirects": kwargs.get("allow_redirects", True),
+                    }
+                )
+                return next(self.responses)
+
+        class ProbeGemini(Gemini):
+            auto_refresh = False
+            _cookies = None
+            _metadata_cookie_key = None
+            _metadata_auth_user = None
+            _metadata_fetched_at = 0
+            _account_status = None
+            _account_models = {}
+            _account_models_fetched_at = 0
+            _snlm0e = None
+            _sid = None
+
+        responses = [
+            FakeResponse(status, cookie)
+            for status, cookie in zip(statuses, set_cookies)
+        ]
+        session = FakeSession(responses)
+        error = None
+        with patch.object(GEMINI_MODULE, "ClientSession", return_value=session), \
+                patch.object(ProbeGemini, "fetch_snlm0e", new_callable=AsyncMock), \
+                patch.object(ProbeGemini, "fetch_account_models", new_callable=AsyncMock), \
+                patch.object(
+                    ProbeGemini, "upload_images", new_callable=AsyncMock, return_value=[]
+                ), \
+                patch.object(GEMINI_MODULE, "raise_for_status", new_callable=AsyncMock):
+            generator = ProbeGemini.create_async_generator(
+                model="gemini-3.6-flash",
+                messages=None,
+                prompt="hi",
+                cookies={"__Secure-1PSID": "session", "__Secure-1PSIDTS": "old"},
+                max_retries=2,
+            )
+            try:
+                await generator.__anext__()
+            except StopAsyncIteration:
+                pass
+            except Exception as e:
+                error = e
+            await generator.aclose()
+        return ProbeGemini, session, responses, error
+
+    async def test_redirect_with_rotated_cookie_is_retried(self):
+        provider, session, responses, error = await self._run_with_redirects(
+            [302, 200], ["__Secure-1PSIDTS=new; Path=/", None]
+        )
+        self.assertIsNone(error)
+        self.assertEqual(len(session.calls), 2)
+        self.assertFalse(session.calls[0]["allow_redirects"])
+        self.assertEqual(session.calls[1]["cookies"]["__Secure-1PSIDTS"], "new")
+        self.assertEqual(provider._cookies["__Secure-1PSIDTS"], "new")
+        self.assertTrue(responses[0].released)
+
+    async def test_redirect_loop_raises_missing_auth(self):
+        provider, session, responses, error = await self._run_with_redirects(
+            [302, 302, 302], ["__Secure-1PSIDTS=new; Path=/", "__Secure-1PSIDTS=newer; Path=/", None]
+        )
+        self.assertIsInstance(error, MissingAuthError)
+        self.assertIn("accounts.google.com/ServiceLogin", str(error))
+        self.assertNotIn("continue=", str(error))
+        self.assertEqual(len(session.calls), 2)
+
+    async def test_redirect_without_new_cookies_raises_missing_auth(self):
+        provider, session, responses, error = await self._run_with_redirects(
+            [302], [None]
+        )
+        self.assertIsInstance(error, MissingAuthError)
+        self.assertEqual(len(session.calls), 1)
+
     async def test_auto_refresh_waits_before_rotating(self):
         with patch.object(
             GEMINI_MODULE.asyncio,
