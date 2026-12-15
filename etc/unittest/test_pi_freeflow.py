@@ -90,6 +90,17 @@ class TestPiFreeflowModels(unittest.TestCase):
         PiFreeflow.default_model = None
         PiFreeflow.models_loaded = False
         self.addCleanup(self._reset)
+        # Isolate the OpenaiTemplate models cache (the tests below clear
+        # the environment, so they pass this file explicitly).
+        cache_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(cache_dir.cleanup)
+        self.cache_file = os.path.join(cache_dir.name, "models.json")
+        env = patch.dict(os.environ, {"G4F_MODELS_CACHE_FILE": self.cache_file})
+        env.start()
+        self.addCleanup(env.stop)
+        module = importlib.import_module("g4f.Provider.template.OpenaiTemplate")
+        module.clear_models_cache()
+        self.addCleanup(module.clear_models_cache)
 
     def _reset(self):
         PiFreeflow.models = []
@@ -106,6 +117,7 @@ class TestPiFreeflowModels(unittest.TestCase):
             {
                 "PI_FREEFLOW_BASE_URL": "http://freeflow.test/v1",
                 "FREEFLOW_TOKEN": "secret",
+                "G4F_MODELS_CACHE_FILE": self.cache_file,
             },
             clear=True,
         ), patch.object(module.requests, "get", return_value=response) as get:
@@ -123,7 +135,9 @@ class TestPiFreeflowModels(unittest.TestCase):
         module = importlib.import_module("g4f.Provider.template.OpenaiTemplate")
         response = FakeResponse({"data": [{"id": "free-model"}]})
         with patch.dict(
-            os.environ, {"FREEFLOW_TOKEN": "secret"}, clear=True
+            os.environ,
+            {"FREEFLOW_TOKEN": "secret", "G4F_MODELS_CACHE_FILE": self.cache_file},
+            clear=True,
         ), patch.object(module.requests, "get", return_value=response) as get:
             PiFreeflow.get_models()
             PiFreeflow.get_models()
@@ -132,7 +146,9 @@ class TestPiFreeflowModels(unittest.TestCase):
 
     def test_get_models_returns_empty_when_proxy_is_down(self):
         module = importlib.import_module("g4f.Provider.template.OpenaiTemplate")
-        with patch.dict(os.environ, {}, clear=True), patch.object(
+        with patch.dict(
+            os.environ, {"G4F_MODELS_CACHE_FILE": self.cache_file}, clear=True
+        ), patch.object(
             module.requests, "get", side_effect=OSError("connection refused")
         ):
             self.assertEqual(PiFreeflow.get_models(), [])

@@ -162,9 +162,12 @@ class TestOpenCodeModels(unittest.TestCase):
             def json(self):
                 return data
 
-        with patch.object(OpenCode, "models", []), patch.object(OpenCode, "vision_models", []), \
-                patch.object(OpenCode, "model_aliases", {}), patch.object(OpenCode, "_filtered", False, create=True), \
+        with tempfile.TemporaryDirectory() as cache_dir, \
+                patch.dict(os.environ, {"G4F_MODELS_CACHE_FILE": os.path.join(cache_dir, "models.json")}), \
+                patch.object(OpenCode, "models", []), patch.object(OpenCode, "vision_models", []), \
+                patch.object(OpenCode, "model_aliases", {}), \
                 patch.object(OPENAI_TEMPLATE_MODULE.requests, "get", return_value=Response()):
+            OPENAI_TEMPLATE_MODULE.clear_models_cache()
             models = OpenCode.get_models()
             self.assertEqual(list(models), ["big-pickle", "mimo-flash-free"])
             self.assertEqual(OpenCode.vision_models, ["mimo-flash-free"])

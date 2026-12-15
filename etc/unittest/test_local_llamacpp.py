@@ -1,6 +1,7 @@
 """On-device models: the LlamaCpp provider and `sandbox-cli llamacpp`."""
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import subprocess
@@ -46,6 +47,18 @@ class TestLlamaCppProvider(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.saved = LlamaCpp.models, LlamaCpp.default_model, LlamaCpp.base_url
         LlamaCpp.models = []
+        # Keep the OpenaiTemplate models cache out of the real cache dir.
+        cache_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(cache_dir.cleanup)
+        env = patch.dict(
+            os.environ,
+            {"G4F_MODELS_CACHE_FILE": os.path.join(cache_dir.name, "models.json")},
+        )
+        env.start()
+        self.addCleanup(env.stop)
+        module = importlib.import_module("g4f.Provider.template.OpenaiTemplate")
+        module.clear_models_cache()
+        self.addCleanup(module.clear_models_cache)
 
     def tearDown(self):
         LlamaCpp.models, LlamaCpp.default_model, LlamaCpp.base_url = self.saved

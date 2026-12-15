@@ -45,7 +45,10 @@ class OpenCode(OpenaiTemplate):
     @classmethod
     def get_models(cls, api_key: Optional[str] = None, **kwargs: Any) -> list[str]:
         models = super().get_models(api_key=api_key, **kwargs)
-        if isinstance(models, dict) and models and not getattr(cls, "_filtered", False):
+        # Filter on every call: the template cache is keyed by API key and
+        # base URL, so a later call can hand back an unfiltered catalogue
+        # for a different key even after an earlier one was filtered.
+        if isinstance(models, dict) and models:
             chat = {
                 model_id: model for model_id, model in models.items()
                 if _is_chat_completions(model)
@@ -65,6 +68,6 @@ class OpenCode(OpenaiTemplate):
                     if model_id.endswith("-free") and _is_free(model)
                     and model_id.removesuffix("-free") not in chat
                 }
-                cls._filtered = True
-            return cls.models
+                return dict(chat)
+            return models
         return models

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib
 import os
+import tempfile
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -19,6 +20,18 @@ class TestAPIRoute(unittest.TestCase):
         self.models_patch = patch.object(APIRoute, "models", {})
         self.models_patch.start()
         self.addCleanup(self.models_patch.stop)
+        # Isolate the OpenaiTemplate models cache: a catalogue cached by an
+        # earlier test (or run) must not answer instead of the mocked GET.
+        cache_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(cache_dir.cleanup)
+        env = patch.dict(
+            os.environ,
+            {"G4F_MODELS_CACHE_FILE": os.path.join(cache_dir.name, "models.json")},
+        )
+        env.start()
+        self.addCleanup(env.stop)
+        OPENAI_TEMPLATE_MODULE.clear_models_cache()
+        self.addCleanup(OPENAI_TEMPLATE_MODULE.clear_models_cache)
 
     def test_named_provider_and_environment_key(self):
         self.assertIs(ProviderLoader.from_name("APIRoute"), APIRoute)
