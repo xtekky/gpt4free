@@ -232,7 +232,12 @@ class HuggingFaceMedia(AsyncGeneratorProvider, ProviderModelMixin):
                     url = f"{base_url}/v1/models/{provider_id}/predictions"
                     data = {"input": data}
                 elif provider_key in ("hf-inference", "hf-free"):
-                    base_url = "https://api-inference.huggingface.co"
+                    # api-inference.huggingface.co is decommissioned
+                    # (404/410 "no longer supported"); HF Inference now
+                    # lives behind the Inference Providers router, with
+                    # the same inputs/parameters payload and raw-media
+                    # response. (router.../v1 is chat-only.)
+                    base_url = "https://router.huggingface.co/hf-inference"
                     url = f"{base_url}/models/{provider_id}"
                     data = {
                         "inputs": prompt,

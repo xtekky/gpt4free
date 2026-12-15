@@ -85,6 +85,7 @@ from .test_strict_core import *
 from .test_strict_gemini import *
 from .test_strict_misc_providers import *
 from .test_providers_cache import *
+from .test_huggingface_media import *
 
 # Registered by the excluded-test triage (2026-12-16): these files passed
 # locally but were never collected by CI.
