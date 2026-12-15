@@ -1,5 +1,5 @@
 requests
-aiohttp
+aiohttp>=3.14.4
 brotli>=1.2.1
 pycryptodome
 nest-asyncio2
