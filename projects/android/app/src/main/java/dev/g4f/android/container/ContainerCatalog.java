@@ -117,8 +117,12 @@ public final class ContainerCatalog {
         if (Build.SUPPORTED_ABIS != null) {
             preferred.addAll(Arrays.asList(Build.SUPPORTED_ABIS));
         }
-        preferred.add("arm64-v8a");
-        preferred.add("x86_64");
+        // Only guess when the device reports no ABIs: a 32-bit-only device
+        // (armeabi-v7a) cannot run the arm64 rootfs, so it gets none.
+        if (preferred.isEmpty()) {
+            preferred.add("arm64-v8a");
+            preferred.add("x86_64");
+        }
         for (String abi : preferred) {
             if (rootfs.has(abi)) {
                 return abi;

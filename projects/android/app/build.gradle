@@ -66,8 +66,11 @@ android {
         versionName g4fVersionName
 
         ndk {
-            // Chaquopy and the container catalog both support these ABIs.
-            abiFilters 'arm64-v8a', 'x86_64'
+            // Chaquopy supports all three. armeabi-v7a (32-bit phones such as
+            // Android Go devices) runs the app, its g4f server and cake baking;
+            // the container catalog has no 32-bit rootfs, so the container is
+            // unavailable there.
+            abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64'
         }
         externalNativeBuild {
             cmake {
@@ -85,12 +88,15 @@ android {
 
     chaquopy {
         defaultConfig {
-            version "3.12"
+            // 3.11: Chaquopy ships armeabi-v7a (32-bit) only up to Python 3.11,
+            // and one APK serves every ABI. Gradle needs a matching host
+            // python3.11 on PATH (CI: setup-python 3.11).
+            version "3.11"
             pip {
                 install "requests"
                 install "aiohttp"
-                // Chaquopy provides Android wheels for this version on both bundled ABIs.
-                install "brotli==1.1.0"
+                // The only Brotli with Chaquopy wheels for Python 3.11 on all bundled ABIs.
+                install "brotli==1.0.7"
                 install "pycryptodome"
                 install "nest-asyncio2"
                 install "flask"

@@ -413,7 +413,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: '3.11'  # Chaquopy builds with the app's Python (3.11)
 
       # Gradle dependencies and build cache (org.gradle.caching=true).
       # Read-only off the default branch; release-cache.yml writes it on main.

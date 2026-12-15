@@ -136,7 +136,9 @@ cd android
 # output: app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The build checks that Brotli is included in the APK for both bundled ABIs.
+The build checks that Brotli is included in the APK for all bundled ABIs
+(arm64-v8a, armeabi-v7a, x86_64). Chaquopy builds with a host Python matching
+the app's (3.11): put `python3.11` on PATH.
 To check an existing APK: `python3 check_brotli.py app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Signing key
@@ -227,7 +229,7 @@ ContainerActivity (launcher)
 ```
 MainActivity (Java)
  ├─ extracts assets/g4f + assets/g4.dev → filesDir/app   (versioned .extracted-N marker)
- ├─ starts Chaquopy Python 3.12
+ ├─ starts Chaquopy Python 3.11
  └─ bootstrap.main(app_root, 1337)  →  g4f.gui Flask server on 127.0.0.1:1337
 WebView polls /chat/ until 200, then loads it (2-thread executor: server + poller)
 ```

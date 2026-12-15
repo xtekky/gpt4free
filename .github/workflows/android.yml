@@ -123,7 +123,7 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.11"  # Chaquopy builds with the app's Python (3.11)
 
       # Gradle dependencies and build cache; written on main only.
       - uses: gradle/actions/setup-gradle@v4

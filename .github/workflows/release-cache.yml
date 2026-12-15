@@ -110,7 +110,7 @@ jobs:
           distribution: 'temurin'
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: '3.11'  # Chaquopy builds with the app's Python (3.11)
       # Writes the Gradle dependency and build cache on main.
       - uses: gradle/actions/setup-gradle@v4
       - uses: android-actions/setup-android@v4.0.4
