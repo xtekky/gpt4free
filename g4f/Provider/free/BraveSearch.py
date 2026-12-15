@@ -19,7 +19,7 @@ from ...image import to_bytes
 from ...tools.media import merge_media
 from ...providers.base_provider import AsyncGeneratorProvider, ProviderModelMixin
 from ... import debug
-from typing import Optional
+from typing import Any, Optional
 
 
 BRAVE_URL = "https://search.brave.com"
@@ -41,7 +41,7 @@ class Conversation(JsonConversation):
     nonce: str = None
     sig: str = None
 
-    def __init__(self, **kwargs):
+    def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
         if self.symmetric_key is None:
             self.symmetric_key = (
@@ -81,7 +81,7 @@ class BraveSearch(AsyncGeneratorProvider, ProviderModelMixin):
         return model == "brave-deep-research"
 
     @classmethod
-    def _parse_sveltekit_tap_data(cls, raw_json: dict) -> dict:
+    def _parse_sveltekit_tap_data(cls, raw_json: dict[str, Any]) -> dict[str, Any]:
         """
         Parse SvelteKit __data.json format to extract nonce and sig
         from the tap (Ask) page node.
@@ -128,7 +128,7 @@ class BraveSearch(AsyncGeneratorProvider, ProviderModelMixin):
         return result
 
     @classmethod
-    def _process_research_event(cls, event: dict):
+    def _process_research_event(cls, event: dict[str, Any]):
         """
         Process a Deep Research 'research' event and return
         a Reasoning object for status display, or None.

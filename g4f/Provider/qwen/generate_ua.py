@@ -47,12 +47,12 @@ DEFAULT_TEMPLATE: Dict[str, Any] = {
 
 
 class BXUAGenerator:
-    def __init__(self):
+    def __init__(self) -> None:
         self.version = "231"
         self.aes_key = None
         self.aes_iv = None
 
-    def _generate_key_iv(self, seed_data: str) -> tuple:
+    def _generate_key_iv(self, seed_data: str) -> tuple[Any, ...]:
         """Generate AES key and IV from seed data"""
         # Create deterministic key/IV from seed
         seed_hash = hashlib.sha256(seed_data.encode()).digest()

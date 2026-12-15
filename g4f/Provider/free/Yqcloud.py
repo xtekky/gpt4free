@@ -14,7 +14,7 @@ class Conversation(JsonConversation):
     userId: str = None
     message_history: Messages = []
 
-    def __init__(self, model: str):
+    def __init__(self, model: str) -> None:
         self.model = model
         self.userId = f"#/chat/{int(time.time() * 1000)}"
 

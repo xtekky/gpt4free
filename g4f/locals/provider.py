@@ -5,8 +5,9 @@ import os
 from gpt4all import GPT4All
 from .models import get_models
 from ..typing import Messages
+from typing import Any
 
-MODEL_LIST: dict[str, dict] = None
+MODEL_LIST: dict[str, dict[str, Any]] = None
 
 
 def find_model_dir(model_file: str) -> str:
@@ -77,7 +78,7 @@ class LocalProvider:
             + "\nASSISTANT: "
         )
 
-        def should_not_stop(token_id: int, token: str):
+        def should_not_stop(token_id: int, token: str) -> bool:
             return "USER" not in token
 
         with model.chat_session(system_message, prompt_template):

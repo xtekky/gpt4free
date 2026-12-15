@@ -1,7 +1,7 @@
 import json
 import uuid
 from aiohttp import ClientSession
-from typing import Optional, AsyncGenerator
+from typing import Any, Optional, AsyncGenerator
 
 from ...typing import AsyncResult, Messages
 from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
@@ -26,7 +26,7 @@ class Quillbot(AsyncGeneratorProvider, ProviderModelMixin):
     @classmethod
     async def create_async_generator(
         cls, model: str, messages: Messages, proxy: Optional[str] = None, **kwargs
-    ) -> AsyncGenerator:
+    ) -> AsyncGenerator[Any, Any]:
         conversation_id = str(uuid.uuid4())
         api_url = cls.api_endpoint.format(conversation_id)
 

@@ -56,7 +56,7 @@ _UNSUPPORTED_SCHEMA_KEYS = {
 }
 
 
-def _sanitize_schema(schema: dict) -> dict:
+def _sanitize_schema(schema: dict[str, Any]) -> dict[str, Any]:
     """Recursively remove JSON Schema keywords unsupported by the Gemini API."""
     if not isinstance(schema, dict):
         return schema
@@ -139,11 +139,11 @@ class GeminiCLIOAuthCallbackHandler(BaseHTTPRequestHandler):
     callback_result: Optional[Dict[str, str]] = None
     callback_error: Optional[str] = None
 
-    def log_message(self, format, *args):
+    def log_message(self, format, *args) -> None:
         """Suppress default logging."""
         pass
 
-    def do_GET(self):
+    def do_GET(self) -> None:
         """Handle GET request for OAuth callback."""
         parsed = urlparse(self.path)
 
@@ -171,7 +171,7 @@ class GeminiCLIOAuthCallbackHandler(BaseHTTPRequestHandler):
             )
             self._send_error_response("Missing parameters")
 
-    def _send_success_response(self):
+    def _send_success_response(self) -> None:
         """Send success HTML response."""
         html = """<!DOCTYPE html>
 <html lang="en">
@@ -202,7 +202,7 @@ class GeminiCLIOAuthCallbackHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(html.encode())
 
-    def _send_error_response(self, error: str):
+    def _send_error_response(self, error: str) -> None:
         """Send error HTML response."""
         html = f"""<!DOCTYPE html>
 <html lang="en">
@@ -239,7 +239,7 @@ class GeminiCLIOAuthCallbackServer:
 
     def __init__(
         self, port: int = CALLBACK_PORT, timeout: float = 300.0
-    ):
+    ) -> None:
         self.port = port
         self.timeout = timeout
         self.server: Optional[HTTPServer] = None
@@ -265,7 +265,7 @@ class GeminiCLIOAuthCallbackServer:
             debug.log(f"Failed to start OAuth callback server: {e}")
             return False
 
-    def _serve(self):
+    def _serve(self) -> None:
         """Serve requests until shutdown or result received."""
         start_time = time.time()
         while not self._stop_flag and self.server:
@@ -305,7 +305,7 @@ class GeminiCLIOAuthCallbackServer:
 
         return GeminiCLIOAuthCallbackHandler.callback_result
 
-    def stop(self):
+    def stop(self) -> None:
         """Stop the callback server."""
         self._stop_flag = True
         if self.server:
@@ -344,7 +344,7 @@ class AuthManager(AuthFileMixin):
     TOKEN_BUFFER_TIME = 5 * 60  # seconds, 5 minutes
     KV_TOKEN_KEY = "oauth_token_cache"
 
-    def __init__(self, env: Dict[str, Any]):
+    def __init__(self, env: Dict[str, Any]) -> None:
         self.env = env
         self._access_token: Optional[str] = None
         self._expiry: Optional[float] = None  # Unix timestamp in seconds
@@ -516,9 +516,9 @@ class GeminiCLIProvider:
 
     # Required for authentication and token management; Expects a compatible AuthManager instance
     auth_manager: AuthManager
-    env: dict
+    env: dict[str, Any]
 
-    def __init__(self, env: dict, auth_manager: AuthManager):
+    def __init__(self, env: dict[str, Any], auth_manager: AuthManager) -> None:
         self.env = env
         self.auth_manager = auth_manager
 
@@ -636,7 +636,7 @@ class GeminiCLIProvider:
 
     @staticmethod
     def _messages_to_gemini_format(
-        messages: list, media: MediaListType
+        messages: list[Any], media: MediaListType
     ) -> Dict[str, Any]:
         format_messages = []
         for msg in messages:
@@ -767,7 +767,7 @@ class GeminiCLIProvider:
         *,
         proxy: Optional[str] = None,
         thinking_budget: Optional[int] = None,
-        tools: Optional[List[dict]] = None,
+        tools: Optional[List[dict[str, Any]]] = None,
         tool_choice: Optional[str] = None,
         max_tokens: Optional[int] = None,
         temperature: Optional[float] = None,
@@ -778,7 +778,7 @@ class GeminiCLIProvider:
         seed: Optional[int] = None,
         response_format: Optional[Dict[str, Any]] = None,
         **kwargs,
-    ) -> AsyncGenerator:
+    ) -> AsyncGenerator[Any, Any]:
         await self.auth_manager.initialize_auth()
 
         project_id = await self.discover_project_id()
@@ -1059,7 +1059,7 @@ class GeminiCLI(AsyncGeneratorProvider, ProviderModelMixin):
         return cls.models if cls.models else cls.fallback_models
 
     @classmethod
-    async def get_quota(cls, api_key: Optional[str] = None) -> dict:
+    async def get_quota(cls, api_key: Optional[str] = None) -> dict[str, Any]:
         if cls.auth_manager is None:
             cls.auth_manager = AuthManager(env=os.environ)
         provider = GeminiCLIProvider(env=os.environ, auth_manager=cls.auth_manager)
@@ -1076,7 +1076,7 @@ class GeminiCLI(AsyncGeneratorProvider, ProviderModelMixin):
         messages: Messages,
         stream: bool = False,
         media: Optional[MediaListType] = None,
-        tools: Optional[list] = None,
+        tools: Optional[list[Any]] = None,
         **kwargs,
     ) -> AsyncResult:
         if cls.auth_manager is None:
@@ -1351,7 +1351,7 @@ class GeminiCLI(AsyncGeneratorProvider, ProviderModelMixin):
         return None
 
 
-async def main(args: Optional[List[str]] = None):
+async def main(args: Optional[List[str]] = None) -> None:
     """CLI entry point for GeminiCLI authentication."""
     import argparse
 
@@ -1457,7 +1457,7 @@ Examples:
         parser.print_help()
 
 
-def cli_main(args: Optional[List[str]] = None):
+def cli_main(args: Optional[List[str]] = None) -> None:
     """Synchronous CLI entry point for setup.py console_scripts."""
     asyncio.run(main(args))
 

@@ -7,6 +7,7 @@ from ..providers.retry_provider import RetryProvider, IterListProvider, RotatedP
 from ..providers.base_provider import AsyncProvider, AsyncGeneratorProvider
 from ..providers.create_images import CreateImagesProvider
 from .. import debug
+from typing import Any
 
 __others__ = [
     "AnyProvider",
@@ -129,7 +130,7 @@ class ProviderLoader:
     _lower_names = None
 
     @classmethod
-    def _name_map(cls) -> dict:
+    def _name_map(cls) -> dict[str, Any]:
         """Return a cached ``normalized name -> canonical name`` mapping."""
         if cls._lower_names is None:
             cls._lower_names = {
@@ -178,7 +179,7 @@ class ProviderLoader:
                 raise ImportError(f"Provider not found: {name}")
 
     @classmethod
-    def all(cls) -> list:
+    def all(cls) -> list[Any]:
         """Return every non-ignored provider, loading the list only once.
 
         ``g4f.Provider.__providers__`` is used by the GUI and the API on every
@@ -347,7 +348,7 @@ class _ConvertDict(dict):
     def _normalize(self, name: str) -> str:
         return name.lower().replace("-", "").replace("_", "")
 
-    def __contains__(self, item):
+    def __contains__(self, item) -> bool:
         if not isinstance(item, str):
             return False
         try:

@@ -62,7 +62,7 @@ from .request_store import RequestRecord
 # web-API providers that rely on a server-side conversation handle can resume
 # across multi-turn tool interactions.
 
-_conversation_cache: dict[str, dict] = {}
+_conversation_cache: dict[str, dict[str, Any]] = {}
 _CACHE_MAX_SIZE = 128
 _CACHE_TTL = 3600 * 12  # 1h * 12 = 12h
 
@@ -162,7 +162,7 @@ class ToolHandler:
     """Handles processing of different tool types"""
 
     @staticmethod
-    def validate_arguments(data: dict) -> dict:
+    def validate_arguments(data: dict[str, Any]) -> dict[str, Any]:
         """Validate and parse tool arguments"""
         if "arguments" in data:
             if isinstance(data["arguments"], str):
@@ -177,7 +177,7 @@ class ToolHandler:
             return {}
 
     @staticmethod
-    async def process_search_tool(messages: Messages, tool: dict) -> Messages:
+    async def process_search_tool(messages: Messages, tool: dict[str, Any]) -> Messages:
         """Process search tool requests"""
         messages = messages.copy()
         args = ToolHandler.validate_arguments(tool["function"])
@@ -188,7 +188,7 @@ class ToolHandler:
 
     @staticmethod
     async def process_tools(
-        messages: Messages, tool_calls: List[dict], provider: Any
+        messages: Messages, tool_calls: List[dict[str, Any]], provider: Any
     ) -> Tuple[Messages, Dict[str, Any]]:
         """Process all tool calls and return updated messages and kwargs"""
         if not tool_calls:
@@ -340,9 +340,9 @@ async def async_iter_run_tools(
     provider: ProviderType,
     model: str,
     messages: Messages,
-    tool_calls: Optional[List[dict]] = None,
+    tool_calls: Optional[List[dict[str, Any]]] = None,
     **kwargs,
-) -> AsyncIterator:
+) -> AsyncIterator[Any]:
     """Asynchronously run tools and yield results"""
 
     # Optimize the system prompt and tool descriptions to reduce token usage.
@@ -579,9 +579,9 @@ def iter_run_tools(
     provider: ProviderType,
     model: str,
     messages: Messages,
-    tool_calls: Optional[List[dict]] = None,
+    tool_calls: Optional[List[dict[str, Any]]] = None,
     **kwargs,
-) -> Iterator:
+) -> Iterator[Any]:
     """Run tools synchronously and yield results"""
 
     # Optimize the system prompt and tool descriptions to reduce token usage.

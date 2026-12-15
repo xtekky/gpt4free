@@ -4,7 +4,7 @@ import asyncio
 import json
 from contextlib import asynccontextmanager
 from http.cookies import Morsel
-from typing import Iterator, AsyncIterator, Optional
+from typing import Any, Iterator, AsyncIterator, Optional
 from urllib.parse import urlparse
 
 try:
@@ -58,13 +58,13 @@ from .aiohttp import get_shared_connector, close_shared_connectors
 if not has_curl_cffi:
 
     class Session:
-        def __init__(self, **kwargs):
+        def __init__(self, **kwargs) -> None:
             raise MissingRequirementsError(
                 'Install "curl_cffi" package | pip install -U curl_cffi'
             )
 
 
-async def get_args_from_webview(url: str) -> dict:
+async def get_args_from_webview(url: str) -> dict[str, Any]:
     if not has_webview:
         raise MissingRequirementsError('Install "webview" package')
     window = webview.create_window("", url, hidden=True)
@@ -135,9 +135,9 @@ async def get_args_from_nodriver(
     cookies: Optional[Cookies] = None,
     browser: Optional[Browser] = None,
     user_data_dir: str = "nodriver",
-    browser_args: Optional[list] = None,
+    browser_args: Optional[list[Any]] = None,
     clear_cookies_except: Optional[list[str]] = None,
-) -> dict:
+) -> dict[str, Any]:
     if clear_cookies_except is None:
         clear_cookies_except = []
     if browser is None:
@@ -149,7 +149,7 @@ async def get_args_from_nodriver(
         )
     else:
 
-        async def stop_browser():
+        async def stop_browser() -> None:
             pass
     try:
         if clear_cookies_except:
@@ -202,7 +202,7 @@ async def get_args_from_cdp(
     timeout: int = 120,
     user_data_dir: str = "cdp",
     headless: Optional[bool] = None,
-) -> dict:
+) -> dict[str, Any]:
     """Use the lightweight CDP client to get auth cookies and user-agent."""
     if not has_cdp:
         raise MissingRequirementsError("Missing CDP requirements")
@@ -259,12 +259,12 @@ def merge_cookies(cookies: Iterator[Morsel], response: Response) -> Cookies:
 
 # CDP browser pool — each CDPBrowser opens tabs on the shared Chrome process.
 # Multiple providers can open tabs in parallel without any lock.
-_shared_cdp_browsers: dict[str, tuple] = {}  # user_data_dir -> (CDPBrowser, refcount)
+_shared_cdp_browsers: dict[str, tuple[Any, ...]] = {}  # user_data_dir -> (CDPBrowser, refcount)
 _shared_cdp_lock = asyncio.Lock()
 
 def _make_cdp_on_stop(user_data_dir: str):
     """Create an on_stop callback that releases the shared CDP browser ref."""
-    async def on_stop():
+    async def on_stop() -> None:
         async with _shared_cdp_lock:
             if user_data_dir in _shared_cdp_browsers:
                 browser, refcount = _shared_cdp_browsers[user_data_dir]
@@ -277,16 +277,16 @@ def _make_cdp_on_stop(user_data_dir: str):
                     debug.log(f"CDP: Released browser ref (#{refcount} remaining for {user_data_dir})")
     return on_stop
 
-def set_browser_executable_path(browser_executable_path: str):
+def set_browser_executable_path(browser_executable_path: str) -> None:
     BrowserConfig.executable_path = browser_executable_path
 
 async def get_nodriver(
     proxy: Optional[str] = None,
     user_data_dir="nodriver",
     browser_executable_path: Optional[str] = None,
-    browser_args: Optional[list] = None,
+    browser_args: Optional[list[Any]] = None,
     **kwargs,
-) -> tuple:
+) -> tuple[Any, ...]:
     """Return a CDPBrowser wrapper that emulates the nodriver Browser API.
 
     Multiple callers share the same CDPBrowser per user_data_dir, but each
@@ -341,7 +341,7 @@ async def get_nodriver_session(**kwargs):
 
 
 
-async def sse_stream(iter_lines: AsyncIterator[bytes]) -> AsyncIterator[dict]:
+async def sse_stream(iter_lines: AsyncIterator[bytes]) -> AsyncIterator[dict[str, Any]]:
     if hasattr(iter_lines, "content"):
         iter_lines = iter_lines.content
     elif hasattr(iter_lines, "iter_lines"):

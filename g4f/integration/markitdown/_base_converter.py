@@ -7,5 +7,5 @@ class AsyncDocumentConverterResult:
     def __init__(
         self,
         text_content: Awaitable[str],
-    ):
+    ) -> None:
         self.text_content = text_content

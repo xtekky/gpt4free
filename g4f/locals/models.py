@@ -5,6 +5,7 @@ import requests
 import json
 
 from ..requests.raise_for_status import raise_for_status
+from typing import Any
 
 
 def load_models():
@@ -29,7 +30,7 @@ def get_model_name(filename: str) -> str:
     return name
 
 
-def format_models(models: list) -> dict:
+def format_models(models: list[Any]) -> dict[str, Any]:
     return {
         get_model_name(model["filename"]): {
             "path": model["filename"],
@@ -46,7 +47,7 @@ def read_models(file_path: str):
         return json.load(f)
 
 
-def save_models(file_path: str, data):
+def save_models(file_path: str, data) -> None:
     with open(file_path, "w") as f:
         json.dump(data, f, indent=4)
 
@@ -60,7 +61,7 @@ def get_model_dir() -> str:
     return model_dir
 
 
-def get_models() -> dict[str, dict]:
+def get_models() -> dict[str, dict[str, Any]]:
     model_dir = get_model_dir()
     file_path = os.path.join(model_dir, "models.json")
     if os.path.isfile(file_path):

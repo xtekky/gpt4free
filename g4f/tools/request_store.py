@@ -72,7 +72,7 @@ def enabled_by_env() -> bool:
 class RequestRecord:
     """Collects one request's answer while it streams, then writes it."""
 
-    def __init__(self, provider: Any, model: str, messages: Any, kwargs: Dict[str, Any]):
+    def __init__(self, provider: Any, model: str, messages: Any, kwargs: Dict[str, Any]) -> None:
         self.started = time.time()
         self.data: Dict[str, Any] = {
             "id": str(uuid.uuid4()),

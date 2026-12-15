@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import base64
-from typing import Optional, Iterator, Union
+from typing import Any, Optional, Iterator, Union
 from urllib.parse import urlparse
 from pathlib import Path
 
@@ -39,7 +39,7 @@ def render_media(
     return url
 
 
-def render_part(part: dict) -> dict:
+def render_part(part: dict[str, Any]) -> dict[str, Any]:
     if "type" in part:
         return part
     text = part.get("text")
@@ -63,7 +63,7 @@ def render_part(part: dict) -> dict:
         return {"type": "image_url", "image_url": {"url": render_media(**part)}}
 
 
-def merge_media(media: list, messages: list) -> Iterator:
+def merge_media(media: list[Any], messages: list[Any]) -> Iterator[Any]:
     buffer = []
     # Read media from the last user message
     for message in messages:
@@ -94,7 +94,7 @@ def merge_media(media: list, messages: list) -> Iterator:
         yield from media
 
 
-def render_messages(messages: Messages, media: Optional[list] = None) -> Iterator:
+def render_messages(messages: Messages, media: Optional[list[Any]] = None) -> Iterator[Any]:
     last_is_assistant = False
     for idx, message in enumerate(messages):
         # Remove duplicate assistant messages

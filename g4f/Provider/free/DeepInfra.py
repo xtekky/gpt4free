@@ -6,7 +6,7 @@ import requests
 from ...requests.cdp import CDPSession
 from ... import debug
 from ..template import OpenaiTemplate
-from typing import Optional
+from typing import Any, Optional
 
 
 async def _get_turnstile_token_async(model: str) -> str:
@@ -205,8 +205,8 @@ class DeepInfra(OpenaiTemplate):
 
     @classmethod
     def get_headers(
-        cls, stream: bool, api_key: Optional[str] = None, headers: Optional[dict] = None
-    ) -> dict:
+        cls, stream: bool, api_key: Optional[str] = None, headers: Optional[dict[str, Any]] = None
+    ) -> dict[str, Any]:
         if not api_key or not cls.is_provider_api_key(api_key):
             if headers is None:
                 headers = {}

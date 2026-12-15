@@ -51,7 +51,7 @@ try:
 except ImportError:
     has_curl_cffi = False
 
-def _solve_pow_challenge(challenge: dict) -> str:
+def _solve_pow_challenge(challenge: dict[str, Any]) -> str:
     """Create the WASM solver and solve entirely outside the event loop."""
     return DeepSeekPOW().solve_challenge(challenge)
 
@@ -121,7 +121,7 @@ CHAT_HEADER_PASSTHROUGH = {
 }
 
 
-def _normalized_headers(headers: Optional[dict]) -> dict:
+def _normalized_headers(headers: Optional[dict[str, Any]]) -> dict[str, Any]:
     return {
         str(key).lower(): value
         for key, value in (headers or {}).items()
@@ -169,7 +169,7 @@ def _unwrap_biz_response(
     return code, biz_data, message
 
 
-def _build_chat_headers(source_headers: Optional[dict], authorization: str) -> dict:
+def _build_chat_headers(source_headers: Optional[dict[str, Any]], authorization: str) -> dict[str, Any]:
     """Build JSON request headers while retaining current browser-bound values."""
     normalized = _normalized_headers(source_headers)
     headers = dict(CHAT_HEADER_DEFAULTS)
@@ -190,7 +190,7 @@ def _build_chat_headers(source_headers: Optional[dict], authorization: str) -> d
     return headers
 
 
-def _build_upload_session_headers(headers: dict) -> dict:
+def _build_upload_session_headers(headers: dict[str, Any]) -> dict[str, Any]:
     """Copy shared headers without values that would corrupt a multipart upload."""
     excluded_headers = {"content-type", "x-ds-pow-response"}
     return {
@@ -224,7 +224,7 @@ def _build_completion_payload(
         ref_file_ids: list[str],
         thinking_enabled: bool,
         search_enabled: bool,
-) -> dict:
+) -> dict[str, Any]:
     """Build the current DeepSeek web completion request contract."""
     chat_session_id = getattr(conversation, "chat_session_id", None)
     if not chat_session_id:
@@ -388,7 +388,7 @@ class DeepSeek(AsyncAuthedProvider, ProviderModelMixin):
             filename: Optional[str] = None,
             thinking_enabled: bool = False,
             model_type: str = "default",
-    ) -> dict:
+    ) -> dict[str, Any]:
         """
         Upload a file to DeepSeek.
 
@@ -451,7 +451,7 @@ class DeepSeek(AsyncAuthedProvider, ProviderModelMixin):
     async def upload_files(
             cls,
             session: StreamSession,
-            media: list,
+            media: list[Any],
             *,
             thinking_enabled: bool = False,
             model_type: str = "default",
@@ -517,7 +517,7 @@ class DeepSeek(AsyncAuthedProvider, ProviderModelMixin):
 
     @classmethod
     async def delete_chat_session(
-            cls, session: StreamSession, chat_session_id: str, headers: dict
+            cls, session: StreamSession, chat_session_id: str, headers: dict[str, Any]
     ) -> bool:
         """Delete one session with the observed POST contract."""
         try:
@@ -549,8 +549,8 @@ class DeepSeek(AsyncAuthedProvider, ProviderModelMixin):
             cls,
             session: StreamSession,
             conversation: JsonConversation,
-            initial_payload: dict,
-            initial_headers: Optional[dict] = None,
+            initial_payload: dict[str, Any],
+            initial_headers: Optional[dict[str, Any]] = None,
             auto_continue: bool = True,
             max_continue_attempts: Optional[int] = 20,
             max_resume_attempts: Optional[int] = 5,
@@ -831,11 +831,11 @@ class DeepSeek(AsyncAuthedProvider, ProviderModelMixin):
             model: str,
             messages: Messages,
             auth_result: AuthResult,
-            headers: Optional[dict] = None,
+            headers: Optional[dict[str, Any]] = None,
             proxy: Optional[str] = None,
             conversation: Optional[JsonConversation] = None,
             web_search: bool = False,
-            media: Optional[list] = None,
+            media: Optional[list[Any]] = None,
             reasoning_effort: Optional[
                 Literal["none", "low", "medium", "high", "xhigh"]
             ] = None,

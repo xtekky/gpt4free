@@ -8,7 +8,7 @@ import time
 import asyncio
 import threading
 from pathlib import Path
-from typing import Optional, Iterator
+from typing import Any, Optional, Iterator
 from flask import send_from_directory, request
 from inspect import signature
 import concurrent.futures
@@ -78,8 +78,8 @@ class Api:
         provider: str, api_key: Optional["str | None"] = None, base_url: Optional["str | None"] = None, ignored: Optional["list | None"] = None
     ):
         def get_model_data(
-            provider: type[ProviderModelMixin], model: str | dict, default: bool = False
-        ) -> dict:
+            provider: type[ProviderModelMixin], model: str | dict[str, Any], default: bool = False
+        ) -> dict[str, Any]:
             model_id = model.get("id") if isinstance(model, dict) else model
             tags = get_model_tags(provider, model_id, model)
             model_data = {
@@ -147,7 +147,7 @@ class Api:
         return []
 
     @staticmethod
-    def _provider_info(provider) -> dict:
+    def _provider_info(provider) -> dict[str, Any]:
         return {
             "name": provider.__name__,
             "label": getattr(provider, "label", provider.__name__),
@@ -168,13 +168,13 @@ class Api:
         }
 
     @staticmethod
-    def _with_any_provider(providers: list[dict]) -> list[dict]:
+    def _with_any_provider(providers: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if any(provider.get("name") == AnyProvider.__name__ for provider in providers):
             return providers
         return [Api._provider_info(AnyProvider), *providers]
 
     @staticmethod
-    def get_providers() -> list[dict]:
+    def get_providers() -> list[dict[str, Any]]:
         cache_key = tuple(ProviderLoader.ignored)
         now = time.monotonic()
         cached = Api._providers_memory_cache
@@ -229,7 +229,7 @@ class Api:
         return Path(__file__).resolve().parents[2] / "providers.json"
 
     @staticmethod
-    def _write_providers_cache(result: list) -> bool:
+    def _write_providers_cache(result: list[Any]) -> bool:
         """Persist the provider list to a JSON file inside the g4f package."""
         global _providers_cache_writable
         if not _providers_cache_writable:
@@ -244,7 +244,7 @@ class Api:
             return False
 
     @staticmethod
-    def _read_providers_cache() -> list | None:
+    def _read_providers_cache() -> list[Any] | None:
         """Read the packaged provider list, returning None when missing or stale."""
         try:
             cache_file = Api._providers_cache_file()
@@ -259,7 +259,7 @@ class Api:
             logger.warning(f"Failed to read providers cache: {e}")
             return None
 
-    def get_all_models(self) -> dict[str, list]:
+    def get_all_models(self) -> dict[str, list[Any]]:
         now = time.monotonic()
         cached = Api._models_memory_cache
         if (
@@ -280,7 +280,7 @@ class Api:
             Api._models_memory_at = now
             return result
 
-    def _load_all_models(self) -> dict[str, list]:
+    def _load_all_models(self) -> dict[str, list[Any]]:
         storage_key = f"{version_utils.current_version}/all_models"
         saved = storage.get(storage_key)
         if saved is not None:
@@ -318,7 +318,7 @@ class Api:
             return results
 
     @staticmethod
-    def get_version() -> dict:
+    def get_version() -> dict[str, Any]:
         current_version = None
         latest_version = None
         try:
@@ -344,7 +344,7 @@ class Api:
             return "Not found", 404
         return send_from_directory(os.path.abspath(get_media_dir()), filename)
 
-    def _prepare_conversation_kwargs(self, json_data: dict):
+    def _prepare_conversation_kwargs(self, json_data: dict[str, Any]):
         kwargs = {**json_data}
         model = kwargs.pop("model", None)
         provider = kwargs.pop("provider", None)
@@ -369,13 +369,13 @@ class Api:
 
     def _create_response_stream(
         self,
-        kwargs: dict,
+        kwargs: dict[str, Any],
         provider: str,
         download_media: bool = True,
         tempfiles: list[str] | None = None,
-    ) -> Iterator:
+    ) -> Iterator[Any]:
         tempfiles = tempfiles or []
-        def decorated_log(*values: str, file=None):
+        def decorated_log(*values: str, file=None) -> None:
             debug.logs.append(" ".join([str(value) for value in values]))
             if debug.logging:
                 debug.log_handler(*values, file=file)

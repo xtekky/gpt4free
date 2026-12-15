@@ -3,7 +3,7 @@ import hashlib
 import secrets
 import uuid
 import time
-from typing import Dict, Optional, Union
+from typing import Any, Dict, Optional, Union
 
 import aiohttp
 
@@ -46,11 +46,11 @@ def object_to_urlencoded(data: Dict[str, str]) -> str:
     return "&".join([f"{k}={v}" for k, v in data.items()])
 
 
-def isDeviceAuthorizationSuccess(response: Union[Dict, ErrorDataDict]) -> bool:
+def isDeviceAuthorizationSuccess(response: Union[Dict[str, Any], ErrorDataDict]) -> bool:
     return "device_code" in response
 
 
-def isDeviceTokenSuccess(response: Union[Dict, ErrorDataDict]) -> bool:
+def isDeviceTokenSuccess(response: Union[Dict[str, Any], ErrorDataDict]) -> bool:
     return (
         "access_token" in response
         and response["access_token"]
@@ -59,24 +59,24 @@ def isDeviceTokenSuccess(response: Union[Dict, ErrorDataDict]) -> bool:
     )
 
 
-def isDeviceTokenPending(response: Union[Dict, ErrorDataDict]) -> bool:
+def isDeviceTokenPending(response: Union[Dict[str, Any], ErrorDataDict]) -> bool:
     return response.get("status") == "pending"
 
 
-def isErrorResponse(response: Union[Dict, ErrorDataDict]) -> bool:
+def isErrorResponse(response: Union[Dict[str, Any], ErrorDataDict]) -> bool:
     return "error" in response
 
 
-def isTokenRefreshResponse(response: Union[Dict, ErrorDataDict]) -> bool:
+def isTokenRefreshResponse(response: Union[Dict[str, Any], ErrorDataDict]) -> bool:
     return "access_token" in response and "token_type" in response
 
 
 class QwenOAuth2Client(IQwenOAuth2Client):
-    def __init__(self):
+    def __init__(self) -> None:
         self.credentials: QwenCredentials = QwenCredentials()
         self.sharedManager = SharedTokenManager.getInstance()
 
-    def setCredentials(self, credentials: QwenCredentials):
+    def setCredentials(self, credentials: QwenCredentials) -> None:
         self.credentials = credentials
 
     def getCredentials(self) -> QwenCredentials:
@@ -95,8 +95,8 @@ class QwenOAuth2Client(IQwenOAuth2Client):
             return {"token": None}
 
     async def requestDeviceAuthorization(
-        self, options: dict
-    ) -> Union[Dict, ErrorDataDict]:
+        self, options: dict[str, Any]
+    ) -> Union[Dict[str, Any], ErrorDataDict]:
         body_data = {
             "client_id": QWEN_OAUTH_CLIENT_ID,
             "scope": options["scope"],
@@ -124,7 +124,7 @@ class QwenOAuth2Client(IQwenOAuth2Client):
                     )
                 return resp_json
 
-    async def pollDeviceToken(self, options: dict) -> Union[Dict, ErrorDataDict]:
+    async def pollDeviceToken(self, options: dict[str, Any]) -> Union[Dict[str, Any], ErrorDataDict]:
         body_data = {
             "grant_type": QWEN_OAUTH_GRANT_TYPE,
             "client_id": QWEN_OAUTH_CLIENT_ID,
@@ -152,7 +152,7 @@ class QwenOAuth2Client(IQwenOAuth2Client):
                     raise Exception(f"Token poll failed {resp.status}: {resp_json}")
                 return resp_json
 
-    async def refreshAccessToken(self) -> Union[Dict, ErrorDataDict]:
+    async def refreshAccessToken(self) -> Union[Dict[str, Any], ErrorDataDict]:
         if not self.credentials.get("refresh_token"):
             raise Exception("No refresh token")
         body_data = {

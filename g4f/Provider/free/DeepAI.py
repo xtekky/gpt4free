@@ -4,7 +4,7 @@ import uuid
 import re
 import hashlib
 from aiohttp import ClientSession, FormData
-from typing import Optional, AsyncGenerator
+from typing import Any, Optional, AsyncGenerator
 
 from ...typing import AsyncResult, Messages
 from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
@@ -41,7 +41,7 @@ class DeepAI(AsyncGeneratorProvider, ProviderModelMixin):
     async def upload_file(
         cls,
         session: ClientSession,
-        headers: dict,
+        headers: dict[str, Any],
         file_data: bytes,
         filename: str,
         proxy: Optional[str] = None,
@@ -99,7 +99,7 @@ class DeepAI(AsyncGeneratorProvider, ProviderModelMixin):
         proxy: Optional[str] = None,
         api_key: Optional[str] = None,
         **kwargs,
-    ) -> AsyncGenerator:
+    ) -> AsyncGenerator[Any, Any]:
         model = cls.get_model(model)
 
         user_agent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36"

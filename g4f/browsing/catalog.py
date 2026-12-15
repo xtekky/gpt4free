@@ -22,10 +22,10 @@ A spec looks like::
 from __future__ import annotations
 
 import os
-from typing import Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
 
 # ``pricing`` is one of: free, free-tier, paid.
-API_CATALOG: List[Dict] = [
+API_CATALOG: List[Dict[str, Any]] = [
     {
         "id": "rss",
         "name": "RSS / Atom feeds",
@@ -312,7 +312,7 @@ def _get_env(env_var: Optional[str]) -> Optional[str]:
     return value.strip() if value else None
 
 
-def api_available(spec: Dict) -> bool:
+def api_available(spec: Dict[str, Any]) -> bool:
     """Return True when a spec can be used with the current environment."""
     if spec.get("id") == "searxng":
         return bool(_get_env(spec.get("env_var")))
@@ -321,7 +321,7 @@ def api_available(spec: Dict) -> bool:
     return bool(_get_env(spec.get("env_var")))
 
 
-def serialize_api(spec: Dict) -> Dict:
+def serialize_api(spec: Dict[str, Any]) -> Dict[str, Any]:
     """Return a copy of *spec* with runtime availability information."""
     data = dict(spec)
     data["available"] = api_available(spec)
@@ -330,7 +330,7 @@ def serialize_api(spec: Dict) -> Dict:
     return data
 
 
-def get_api(api_id: str) -> Optional[Dict]:
+def get_api(api_id: str) -> Optional[Dict[str, Any]]:
     if not api_id:
         return None
     api_id = api_id.strip().lower()
@@ -344,8 +344,8 @@ def list_apis(
     category: Optional[str] = None,
     capability: Optional[str] = None,
     include_unavailable: bool = True,
-) -> List[Dict]:
-    specs: Iterable[Dict] = API_CATALOG
+) -> List[Dict[str, Any]]:
+    specs: Iterable[Dict[str, Any]] = API_CATALOG
     if category:
         category = category.lower()
         specs = [spec for spec in specs if spec["category"] == category]
@@ -370,14 +370,14 @@ DEFAULT_SEARCH_APIS = (
 )
 
 
-def resolve_apis(api_ids: Optional[Iterable[str]] = None) -> List[Dict]:
+def resolve_apis(api_ids: Optional[Iterable[str]] = None) -> List[Dict[str, Any]]:
     """Resolve ids to available specs.
 
     Without explicit ids the keyless OpenCode-style providers are preferred,
     followed by Wikipedia, Hacker News and DuckDuckGo.  Override with
     ``G4F_SEARCH_APIS=exa,wikipedia``.
     """
-    specs: List[Dict] = []
+    specs: List[Dict[str, Any]] = []
     for api_id in api_ids or []:
         spec = get_api(api_id)
         if spec and api_available(spec):

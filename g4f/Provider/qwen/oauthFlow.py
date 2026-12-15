@@ -13,7 +13,7 @@ SCOPES = "openid profile email model.completion"
 REDIRECT_URI = "http://localhost:8080/callback"
 
 
-async def launch_browser_for_oauth():
+async def launch_browser_for_oauth() -> None:
     # Generate PKCE parameters
     pkce_pair = generatePKCEPair()
     code_verifier = pkce_pair["code_verifier"]
@@ -102,7 +102,7 @@ async def launch_browser_for_oauth():
 
 
 # Run the entire process
-async def main():
+async def main() -> None:
     await launch_browser_for_oauth()
 
 

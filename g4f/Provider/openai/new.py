@@ -463,16 +463,16 @@ def get_requirements_token(config):
 
 
 class OrderedMap:
-    def __init__(self):
+    def __init__(self) -> None:
         self.map = OrderedDict()
 
-    def add(self, key: str, value: Any):
+    def add(self, key: str, value: Any) -> None:
         self.map[key] = value
 
     def to_json(self):
         return json.dumps(self.map)
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.to_json()
 
 
@@ -543,7 +543,7 @@ def to_str(input_val: Any) -> str:
 def get_func_map() -> FloatMap:
     process_map: FloatMap = defaultdict(lambda: None)
 
-    def func_1(e: float, t: float):
+    def func_1(e: float, t: float) -> None:
         e_str = to_str(process_map[e])
         t_str = to_str(process_map[t])
         if e_str is not None and t_str is not None:
@@ -553,10 +553,10 @@ def get_func_map() -> FloatMap:
             pass
             # print(f"Warning: Unable to process func_1 for e={e}, t={t}")
 
-    def func_2(e: float, t: Any):
+    def func_2(e: float, t: Any) -> None:
         process_map[e] = t
 
-    def func_5(e: float, t: float):
+    def func_5(e: float, t: float) -> None:
         n = process_map[e]
         tres = process_map[t]
         if n is None:
@@ -573,7 +573,7 @@ def get_func_map() -> FloatMap:
                 res = "NaN"
             process_map[e] = res
 
-    def func_6(e: float, t: float, n: float):
+    def func_6(e: float, t: float, n: float) -> None:
         tv = process_map[t]
         nv = process_map[n]
         if is_string(tv) and is_string(nv):
@@ -586,7 +586,7 @@ def get_func_map() -> FloatMap:
             pass
             # print("func type 6 error")
 
-    def func_24(e: float, t: float, n: float):
+    def func_24(e: float, t: float, n: float) -> None:
         tv = process_map[t]
         nv = process_map[n]
         if is_string(tv) and is_string(nv):
@@ -595,7 +595,7 @@ def get_func_map() -> FloatMap:
             pass
             # print("func type 24 error")
 
-    def func_7(e: float, *args):
+    def func_7(e: float, *args) -> None:
         n = [process_map[arg] for arg in args]
         ev = process_map[e]
         if isinstance(ev, str):
@@ -607,7 +607,7 @@ def get_func_map() -> FloatMap:
         elif callable(ev):
             ev(*n)
 
-    def func_17(e: float, t: float, *args):
+    def func_17(e: float, t: float, *args) -> None:
         i = [process_map[arg] for arg in args]
         tv = process_map[t]
         res = None
@@ -635,10 +635,10 @@ def get_func_map() -> FloatMap:
             res = tv(*i)
         process_map[e] = res
 
-    def func_8(e: float, t: float):
+    def func_8(e: float, t: float) -> None:
         process_map[e] = process_map[t]
 
-    def func_14(e: float, t: float):
+    def func_14(e: float, t: float) -> None:
         tv = process_map[t]
         if is_string(tv):
             try:
@@ -651,23 +651,23 @@ def get_func_map() -> FloatMap:
             # print(f"Warning: Value for key {t} is not a string")
             process_map[e] = None
 
-    def func_15(e: float, t: float):
+    def func_15(e: float, t: float) -> None:
         tv = process_map[t]
         process_map[e] = json.dumps(tv)
 
-    def func_18(e: float):
+    def func_18(e: float) -> None:
         ev = process_map[e]
         e_str = to_str(ev)
         decoded = base64.b64decode(e_str).decode()
         process_map[e] = decoded
 
-    def func_19(e: float):
+    def func_19(e: float) -> None:
         ev = process_map[e]
         e_str = to_str(ev)
         encoded = base64.b64encode(e_str.encode()).decode()
         process_map[e] = encoded
 
-    def func_20(e: float, t: float, n: float, *args):
+    def func_20(e: float, t: float, n: float, *args) -> None:
         o = [process_map[arg] for arg in args]
         ev = process_map[e]
         tv = process_map[t]
@@ -679,10 +679,10 @@ def get_func_map() -> FloatMap:
                 pass
                 # print("func type 20 error")
 
-    def func_21(*args):
+    def func_21(*args) -> None:
         pass
 
-    def func_23(e: float, t: float, *args):
+    def func_23(e: float, t: float, *args) -> None:
         i = list(args)
         ev = process_map[e]
         tv = process_map[t]
@@ -719,7 +719,7 @@ def process_turnstile(dx: str, p: str) -> str:
     token_list = json.loads(tokens)
     process_map = get_func_map()
 
-    def func_3(e: str):
+    def func_3(e: str) -> None:
         nonlocal res
         res = base64.b64encode(e.encode()).decode()
 

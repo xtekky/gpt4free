@@ -8,7 +8,7 @@ import asyncio
 import json
 from urllib.parse import quote, quote_plus
 from datetime import datetime
-from typing import Optional
+from typing import Any, Optional
 from aiohttp import ClientSession, ClientTimeout
 from pathlib import Path
 
@@ -94,7 +94,7 @@ class Pollinations(AsyncGeneratorProvider, ProviderModelMixin):
     current_models_endpoint: Optional[str] = None
 
     @staticmethod
-    def get_headers() -> dict:
+    def get_headers() -> dict[str, Any]:
         """Headers for Pollinations requests: identify as g4f/{version}."""
         return {"accept": "*/*", "user-agent": get_user_agent()}
 
@@ -284,7 +284,7 @@ class Pollinations(AsyncGeneratorProvider, ProviderModelMixin):
         proxy: Optional[str] = None,
         cache: Optional[bool] = None,
         api_key: Optional[str] = None,
-        extra_body: Optional[dict] = None,
+        extra_body: Optional[dict[str, Any]] = None,
         # Image generation parameters
         prompt: Optional[str] = None,
         aspect_ratio: Optional[str] = None,
@@ -303,7 +303,7 @@ class Pollinations(AsyncGeneratorProvider, ProviderModelMixin):
         presence_penalty: Optional[float] = None,
         top_p: Optional[float] = None,
         frequency_penalty: Optional[float] = None,
-        response_format: Optional[dict] = None,
+        response_format: Optional[dict[str, Any]] = None,
         extra_parameters: list[str] = [
             "tools",
             "parallel_tool_calls",
@@ -471,7 +471,7 @@ class Pollinations(AsyncGeneratorProvider, ProviderModelMixin):
             finished = 0
             start = time.time()
 
-            async def get_image(responses: set, i: int, seed: Optional[int] = None):
+            async def get_image(responses: set[Any], i: int, seed: Optional[int] = None) -> None:
                 try:
                     async with session.get(
                         get_url_with_seed(i, seed),
@@ -501,7 +501,7 @@ class Pollinations(AsyncGeneratorProvider, ProviderModelMixin):
                         )
                     )
 
-            tasks: list[asyncio.Task] = []
+            tasks: list[asyncio.Task[Any]] = []
             for i in range(int(n)):
                 tasks.append(asyncio.create_task(get_image(responses, i, seed)))
             while finished < n or len(responses) > 0:
@@ -541,13 +541,13 @@ class Pollinations(AsyncGeneratorProvider, ProviderModelMixin):
         presence_penalty: float,
         top_p: float,
         frequency_penalty: float,
-        response_format: Optional[dict],
+        response_format: Optional[dict[str, Any]],
         seed: Optional[int],
         cache: bool,
         stream: bool,
         extra_parameters: list[str],
         api_key: str,
-        extra_body: dict,
+        extra_body: dict[str, Any],
         **kwargs,
      ) -> AsyncResult:
     #     if not cache and seed is None:

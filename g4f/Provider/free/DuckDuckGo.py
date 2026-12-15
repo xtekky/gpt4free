@@ -11,7 +11,7 @@ import shutil
 import threading
 import time
 import uuid
-from typing import Optional
+from typing import Any, Optional
 
 try:
     from curl_cffi import requests as sync_requests
@@ -70,7 +70,7 @@ _solver_lock = threading.Lock()
 _solver_ready = False
 
 
-async def _solve_with_node(node: str, raw_js: str, profile: dict) -> dict:
+async def _solve_with_node(node: str, raw_js: str, profile: dict[str, Any]) -> dict[str, Any]:
     script = _JS_ENV + """
 const input = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 const output = process.stdout;
@@ -115,7 +115,7 @@ solveChallenge(input.challenge, input.user_agent, input.profile).then(
         raise RuntimeError("DuckDuckGo: invalid response from Node.js challenge") from exc
 
 
-async def _solve(challenge_b64: str, profile: dict) -> tuple:
+async def _solve(challenge_b64: str, profile: dict[str, Any]) -> tuple[Any, ...]:
     started = time.time()
     raw_js = base64.b64decode(challenge_b64).decode("utf-8", "replace")
     try:
@@ -147,7 +147,7 @@ async def _solve(challenge_b64: str, profile: dict) -> tuple:
     return payload, max(15, min(120, duration_ms))
 
 
-def _fresh_public_key() -> dict:
+def _fresh_public_key() -> dict[str, Any]:
     try:
         from cryptography.hazmat.primitives.asymmetric import rsa
 
@@ -171,7 +171,7 @@ def _fresh_public_key() -> dict:
         return PUBLIC_KEY
 
 
-def _order_headers(headers: dict) -> dict:
+def _order_headers(headers: dict[str, Any]) -> dict[str, Any]:
     ordered = {k: headers[k] for k in _HEADER_ORDER if k in headers}
     for k, v in headers.items():
         if k not in ordered:
@@ -179,7 +179,7 @@ def _order_headers(headers: dict) -> dict:
     return ordered
 
 
-def _convert_messages(messages: Messages) -> list:
+def _convert_messages(messages: Messages) -> list[Any]:
     systems = []
     converted = []
     for message in messages:
@@ -239,7 +239,7 @@ def _sniff_mime(data: bytes, name: Optional[str] = None) -> str:
     return ""
 
 
-def _image_block(data: bytes, name: Optional[str] = None) -> dict:
+def _image_block(data: bytes, name: Optional[str] = None) -> dict[str, Any]:
     mime = _sniff_mime(data, name)
     if mime not in _IMAGE_TYPES:
         raise RuntimeError(
@@ -281,7 +281,7 @@ def _image_block(data: bytes, name: Optional[str] = None) -> dict:
     }
 
 
-def _media_blocks(items) -> list:
+def _media_blocks(items) -> list[Any]:
     blocks = []
     images = 0
     files = 0
@@ -329,7 +329,7 @@ class _CitationFilter:
 
     _marker = re.compile(r'<citation src="[\d,]+"></citation>')
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.pending = ""
 
     def feed(self, delta: str) -> str:
@@ -364,7 +364,7 @@ class _CitationFilter:
 
 
 class _Client:
-    def __init__(self, proxy: Optional[str] = None):
+    def __init__(self, proxy: Optional[str] = None) -> None:
         if not has_curl_cffi:
             raise RuntimeError(
                 "DuckDuckGo provider requires 'curl_cffi' — install it with: pip install curl_cffi"
@@ -382,7 +382,7 @@ class _Client:
         self.solve_ms = 30
         self.citations = []
 
-    def _headers(self, extra: Optional[dict] = None) -> dict:
+    def _headers(self, extra: Optional[dict[str, Any]] = None) -> dict[str, Any]:
         headers = {
             "User-Agent": USER_AGENT,
             "Accept-Language": "en-US,en;q=0.9",
@@ -511,7 +511,7 @@ class _Client:
         ).decode()
 
     async def chat(
-        self, model: str, messages: list, reasoning_effort: str = "none", alt: str = ""
+        self, model: str, messages: list[Any], reasoning_effort: str = "none", alt: str = ""
     ):
         self.journey_ms = None
         self.citations = []
@@ -703,10 +703,10 @@ class DuckDuckGo(AsyncGeneratorProvider, ProviderModelMixin):
         "tinfoil/gemma4-31b",
     ]
 
-    _live_models: list = None
+    _live_models: list[Any] = None
 
     @classmethod
-    def get_models(cls, proxy: Optional[str] = None, **kwargs) -> list:
+    def get_models(cls, proxy: Optional[str] = None, **kwargs) -> list[Any]:
         if cls._live_models:
             return cls._live_models
         if not has_curl_cffi:

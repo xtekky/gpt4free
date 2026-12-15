@@ -9,7 +9,7 @@ import secrets
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional, Dict
+from typing import Any, Optional, Dict
 from urllib.parse import urlparse, parse_qs
 
 
@@ -49,7 +49,7 @@ from ..helper import get_last_user_message
 from ... import debug
 
 
-def uuid7():
+def uuid7() -> str:
     """
     Generate a UUIDv7 using Unix epoch (milliseconds since 1970-01-01)
     matching the browser's implementation.
@@ -89,7 +89,7 @@ def check_link_expiry(url):
 
 async def click_trunstile(
     page: CDPTab, element='document.getElementById("cf-turnstile")'
-):
+) -> None:
     for _ in range(3):
         size = None
         for idx in range(15):
@@ -133,7 +133,7 @@ class Arena(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
     _grecaptcha = []
 
     @classmethod
-    async def login(cls, proxy: Optional[str] = None, timeout: int = 300) -> dict:
+    async def login(cls, proxy: Optional[str] = None, timeout: int = 300) -> dict[str, Any]:
         """Log in to the Arena account in the CDP browser.
 
         Wired to the chat UI's Login button: opens arena.ai visible in
@@ -206,7 +206,7 @@ class Arena(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
             await stop_browser()
 
     @classmethod
-    def load_models(cls, models_data: str):
+    def load_models(cls, models_data: str) -> None:
         if not isinstance(models_data, list):
             # e.g. "$undefined" placeholder on pages without model data
             return
@@ -235,7 +235,7 @@ class Arena(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
         cls._models_loaded = True
 
     @classmethod
-    def load_models_from_cache(cls):
+    def load_models_from_cache(cls) -> None:
         models_path = (
             Path(get_cache_dir())
             / ".models"
@@ -316,7 +316,7 @@ class Arena(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
     async def get_args_from_nodriver(cls, proxy, clear_cookies=False):
         cache_file = cls.get_cache_file()
 
-        async def callback(page: CDPTab):
+        async def callback(page: CDPTab) -> None:
             try:
                 button = await page.find("Accept Cookies")
             except TimeoutError:
@@ -434,8 +434,8 @@ class Arena(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
         return args
 
     @classmethod
-    async def __load_actions(cls, html):
-        def pars_children(data):
+    async def __load_actions(cls, html) -> None:
+        def pars_children(data) -> None:
             data = data["children"]
             if len(data) < 4:
                 return
@@ -448,7 +448,7 @@ class Arena(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
                     if isinstance(child, list) and len(data) >= 4:
                         pars_data(child[3])
 
-        def pars_data(data):
+        def pars_data(data) -> None:
             if not isinstance(data, (list, dict)):
                 return
             if isinstance(data, dict):
@@ -504,7 +504,7 @@ class Arena(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
                         ...
 
     @classmethod
-    def __extract_actions(cls, js_text):
+    def __extract_actions(cls, js_text) -> None:
         # updateTouConsent, createPointwiseFeedback, createPairwiseFeedback, generateUploadUrl, getSignedUrl, getProxyImage
         start_id = re.findall(r'\("([a-f0-9]{40,})".*?"(\w+)"\)', js_text)
         for v, k in start_id:
@@ -514,7 +514,7 @@ class Arena(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
                 debug.error(f"wrong {k} value: {v}")
 
     @classmethod
-    async def prepare_images(cls, args, media: list[tuple]) -> list[dict[str, str]]:
+    async def prepare_images(cls, args, media: list[tuple[Any, ...]]) -> list[dict[str, str]]:
         files = []
         if not media:
             return files
@@ -603,7 +603,7 @@ class Arena(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
         return files
 
     @classmethod
-    def read_args(cls, args: dict = {}):
+    def read_args(cls, args: dict[str, Any] = {}):
         cache_file = cls.get_cache_file()
         if not args and cache_file.exists():
             try:

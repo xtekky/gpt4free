@@ -63,7 +63,7 @@ def _parse_json_maybe(s: str):
             return None
 
 
-def _stringify_tool_calls(tool_calls: list) -> str:
+def _stringify_tool_calls(tool_calls: list[Any]) -> str:
     """Render an assistant ``tool_calls`` list as a human-readable text block."""
     normalized = normalize_tool_calls(tool_calls)
     parts = []
@@ -125,9 +125,9 @@ def _extract_balanced_json(s: str, start: int) -> tuple[str, int]:
     return s[start:].strip(), len(s)
 
 
-def _parse_stringified_tool_calls(text: str) -> list[dict]:
+def _parse_stringified_tool_calls(text: str) -> list[dict[str, Any]]:
     """Parse the human-readable ``[Tool call: NAME] (id=ID)\\nArguments: {JSON}`` format."""
-    calls: list[dict] = []
+    calls: list[dict[str, Any]] = []
     if not text:
         return calls
     for m in _TOOL_CALL_HEADER_RE.finditer(text):
@@ -154,7 +154,7 @@ def _parse_stringified_tool_calls(text: str) -> list[dict]:
     return calls
 
 
-def _stringify_tool_response(message: dict) -> str:
+def _stringify_tool_response(message: dict[str, Any]) -> str:
     """Render a ``role: tool`` or ``role: function`` message as a human-readable text block."""
     content = message.get("content")
     if isinstance(content, list):
@@ -344,9 +344,9 @@ class ToolSupportProvider(AsyncGeneratorProvider):
         messages: Messages,
         stream: bool = True,
         media: Optional[MediaListType] = None,
-        tools: Optional[list] = None,
-        tool_choice: Optional[Union[str, dict]] = None,
-        response_format: Optional[dict] = None,
+        tools: Optional[list[Any]] = None,
+        tool_choice: Optional[Union[str, dict[str, Any]]] = None,
+        response_format: Optional[dict[str, Any]] = None,
         provider: Optional[Union[ProviderType, str]] = None,
         **kwargs,
     ) -> AsyncResult:

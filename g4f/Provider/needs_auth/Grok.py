@@ -5,7 +5,7 @@ import json
 import time
 import asyncio
 import uuid
-from typing import Optional, AsyncIterator
+from typing import Any, Optional, AsyncIterator
 
 from ...requests.cdp_browser import cdp
 from ...typing import Messages, AsyncResult
@@ -122,12 +122,12 @@ class Grok(AsyncAuthedProvider, ProviderModelMixin):
         return "sso" in cookies or "sso_rw" in cookies
 
     @classmethod
-    async def on_auth_async(cls, proxy: Optional[str] = None, **kwargs) -> AsyncIterator:
+    async def on_auth_async(cls, proxy: Optional[str] = None, **kwargs) -> AsyncIterator[Any]:
         yield RequestLogin(cls.__name__, os.environ.get("G4F_LOGIN_URL") or "")
         yield await cls._browser_auth(proxy)
 
     @classmethod
-    async def login(cls, proxy: Optional[str] = None, timeout: int = 300) -> dict:
+    async def login(cls, proxy: Optional[str] = None, timeout: int = 300) -> dict[str, Any]:
         """Log in to grok.com in a visible CDP browser window.
 
         Wired to the chat UI's Login button (backend OAuth endpoint): the
@@ -159,7 +159,7 @@ class Grok(AsyncAuthedProvider, ProviderModelMixin):
         return "fast"
 
     @classmethod
-    def _create_session_event(cls, mode_id: str, conversation: Optional[Conversation] = None) -> dict:
+    def _create_session_event(cls, mode_id: str, conversation: Optional[Conversation] = None) -> dict[str, Any]:
         x_grok = {
             "protocol_capabilities": [
                 "conversation_attached",
@@ -239,7 +239,7 @@ class Grok(AsyncAuthedProvider, ProviderModelMixin):
             await ws.send_str(json.dumps(cls._create_session_event(mode_id, conversation)))
 
             # 2. Keep the gateway connection alive (server replies with pong, which is ignored)
-            async def heartbeat():
+            async def heartbeat() -> None:
                 while True:
                     await asyncio.sleep(20)
                     try:

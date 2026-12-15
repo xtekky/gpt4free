@@ -17,7 +17,7 @@ from ...config import SPACE_URL, AppConfig
 from ...version import get_user_agent
 from ...errors import MissingAuthError
 from ... import debug
-from typing import Optional
+from typing import Any, Optional
 
 
 class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin):
@@ -37,14 +37,14 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
     use_image_size = False
     max_tokens: int = None
     supports_native_tools: bool = True
-    _checked_api_keys: dict = {}
+    _checked_api_keys: dict[str, Any] = {}
     add_thought_signature = None
     headers = {
         "Content-Type": "application/json"
     }
 
     @classmethod
-    async def get_quota(cls, api_key: Optional[str] = None, **kwargs) -> dict:
+    async def get_quota(cls, api_key: Optional[str] = None, **kwargs) -> dict[str, Any]:
         """Get the quota information for the API key."""
         if not api_key:
             from ...tools.run_tools import AuthManager
@@ -59,7 +59,7 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
         raise NotImplementedError("Quota URL is not defined for this provider.")
 
     @classmethod
-    async def get_health(cls, api_key: Optional[str] = None, **kwargs) -> dict:
+    async def get_health(cls, api_key: Optional[str] = None, **kwargs) -> dict[str, Any]:
         """Check provider availability without issuing a chat completion request."""
         if not api_key:
             from ...tools.run_tools import AuthManager
@@ -267,7 +267,7 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
         stream: Optional[bool] = None,
         prompt: Optional[str] = None,
         user: Optional[str] = None,
-        headers: Optional[dict] = None,
+        headers: Optional[dict[str, Any]] = None,
         impersonate: Optional[str] = None,
         download_media: bool = True,
         extra_parameters: list[str] = [
@@ -286,7 +286,7 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
             "search_settings",
             "prompt_cache_key",
         ],
-        extra_body: Optional[dict] = None,
+        extra_body: Optional[dict[str, Any]] = None,
         yield_request: bool = True,
         **kwargs,
     ) -> AsyncResult:
@@ -436,8 +436,8 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
 
     @classmethod
     def get_headers(
-        cls, stream: bool, api_key: Optional[str] = None, headers: Optional[dict] = None
-    ) -> dict:
+        cls, stream: bool, api_key: Optional[str] = None, headers: Optional[dict[str, Any]] = None
+    ) -> dict[str, Any]:
         return {
             "Accept": "text/event-stream" if stream else "application/json",
             "User-Agent": get_user_agent(),
@@ -451,7 +451,7 @@ async def read_response(
     response: StreamResponse,
     stream: bool,
     prompt: str,
-    provider_info: dict,
+    provider_info: dict[str, Any],
     download_media: bool,
     yield_request: bool = True,
 ) -> AsyncResult:
@@ -576,8 +576,8 @@ import re as _re
 import json as _json
 
 _MAX_COMPAT_RETRIES = 3
-_UNSUPPORTED_PARAMS: dict = {}
-_FLATTEN_CONTENT: set = set()
+_UNSUPPORTED_PARAMS: dict[str, Any] = {}
+_FLATTEN_CONTENT: set[Any] = set()
 
 # Optional fields that are safe to drop without changing the request meaning.
 _DROPPABLE_PARAMS = {
@@ -625,7 +625,7 @@ def _extract_error_message(text: str) -> str:
     return text
 
 
-def flatten_text_content(messages: list) -> list:
+def flatten_text_content(messages: list[Any]) -> list[Any]:
     """Turn text-only content-part arrays into plain strings."""
     result = []
     for message in messages:
@@ -641,7 +641,7 @@ def flatten_text_content(messages: list) -> list:
     return result
 
 
-def _apply_compat_fix(data: dict, error_text: str, cache_key) -> bool:
+def _apply_compat_fix(data: dict[str, Any], error_text: str, cache_key) -> bool:
     """Mutate `data` to work around a 400 error. Returns True if a retry makes sense."""
     for pattern in _PARAM_PATTERNS:
         for name in pattern.findall(error_text):

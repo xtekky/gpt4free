@@ -53,7 +53,7 @@ class ToolLoopError(Exception):
         function_name: Optional[str] = None,
         arguments: Any = None,
         repeats: int = 0,
-    ):
+    ) -> None:
         super().__init__(message)
         self.function_name = function_name
         self.arguments = arguments

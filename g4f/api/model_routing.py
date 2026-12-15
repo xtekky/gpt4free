@@ -63,7 +63,7 @@ def split_target(target: Any) -> Tuple[Optional[str], Optional[str]]:
     return target, None
 
 
-def _env_aliases() -> dict:
+def _env_aliases() -> dict[str, Any]:
     raw = os.environ.get("G4F_MODEL_ALIASES")
     if not raw:
         return {}
@@ -126,7 +126,7 @@ def resolve_model(model: Optional[str], provider: Optional[str] = None) -> Tuple
     return new_model or model, provider or new_provider
 
 
-def describe_routes() -> dict:
+def describe_routes() -> dict[str, Any]:
     """Return the effective Claude tier routes (for diagnostics)."""
     out = {}
     for tier in CLAUDE_TIERS:

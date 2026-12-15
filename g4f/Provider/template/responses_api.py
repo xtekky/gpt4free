@@ -15,7 +15,7 @@ from ...providers.response import FinishReason, Reasoning, ToolCalls, Usage
 from ...errors import ResponseError
 
 
-def _text_parts(content: Any, role: str) -> list:
+def _text_parts(content: Any, role: str) -> list[Any]:
     """Chat message content (str or parts) as Responses content parts."""
     text_type = "output_text" if role == "assistant" else "input_text"
     if content is None:
@@ -48,7 +48,7 @@ def _system_text(content: Any) -> str:
     )
 
 
-def chat_messages_to_input(messages: list) -> tuple[Optional[str], list]:
+def chat_messages_to_input(messages: list[Any]) -> tuple[Optional[str], list[Any]]:
     """Split chat messages into Responses ``instructions`` and ``input``."""
     instructions = []
     items = []
@@ -86,7 +86,7 @@ def chat_messages_to_input(messages: list) -> tuple[Optional[str], list]:
     return ("\n\n".join(instructions) or None), items
 
 
-def chat_tools_to_responses(tools: Optional[list]) -> Optional[list]:
+def chat_tools_to_responses(tools: Optional[list[Any]]) -> Optional[list[Any]]:
     if not tools:
         return None
     converted = []
@@ -114,16 +114,16 @@ def chat_tool_choice_to_responses(tool_choice: Any) -> Any:
 
 def build_responses_request(
     model: str,
-    messages: list,
+    messages: list[Any],
     max_tokens: Optional[int] = None,
     temperature: Optional[float] = None,
     top_p: Optional[float] = None,
-    tools: Optional[list] = None,
+    tools: Optional[list[Any]] = None,
     tool_choice: Any = None,
     parallel_tool_calls: Optional[bool] = None,
     reasoning_effort: Optional[str] = None,
     **kwargs,
-) -> dict:
+) -> dict[str, Any]:
     instructions, items = chat_messages_to_input(messages)
     return filter_none(
         model=model,
@@ -141,14 +141,14 @@ def build_responses_request(
     )
 
 
-def _error_message(event: dict) -> str:
+def _error_message(event: dict[str, Any]) -> str:
     error = event.get("error") or event.get("response", {}).get("error") or {}
     if isinstance(error, dict):
         return error.get("message") or json.dumps(error)
     return str(error or event)
 
 
-async def read_responses_stream(events: AsyncIterator[dict]) -> AsyncIterator[Any]:
+async def read_responses_stream(events: AsyncIterator[dict[str, Any]]) -> AsyncIterator[Any]:
     """g4f chunks from Responses API stream events."""
     tool_calls = []
     reasoning = False

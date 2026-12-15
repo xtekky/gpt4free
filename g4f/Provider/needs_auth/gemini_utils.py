@@ -4,6 +4,7 @@ import json
 import re
 
 from ...errors import RateLimitError, ResponseError
+from typing import Any
 
 
 BARD_ERROR_PATTERN = re.compile(r"BardErrorInfo\s*\[(\d+)\]")
@@ -90,7 +91,7 @@ def get_field(container, index, default=None):
     return default if value is None else value
 
 
-def extract_candidate_content(candidate: list) -> tuple[str, str]:
+def extract_candidate_content(candidate: list[Any]) -> tuple[str, str]:
     """Return (text, thoughts) from a Gemini candidate."""
     text = get_nested_value(candidate, [1, 0], "")
     thoughts = get_nested_value(candidate, [37, 0, 0], "")
@@ -106,7 +107,7 @@ def extract_candidate_content(candidate: list) -> tuple[str, str]:
     return text, thoughts
 
 
-def extract_candidate_state(candidate: list) -> tuple[int, bool]:
+def extract_candidate_state(candidate: list[Any]) -> tuple[int, bool]:
     state = get_nested_value(candidate, [8, 0], 0)
     if not isinstance(state, int):
         state = 0
@@ -151,7 +152,7 @@ def _pick_pair(link_list, whole=None):
     return {"thumb": "", "url": urls[0]}
 
 
-def extract_rich_media(candidate: list) -> dict:
+def extract_rich_media(candidate: list[Any]) -> dict[str, Any]:
     """Extract web images, generated images, video/gif and music from rich block [12]."""
     rich = get_nested_value(candidate, [12])
     result = {"generated_images": [], "web_images": [], "videos": [], "audio": []}
@@ -223,7 +224,7 @@ def _utf16_char_count(value: str, start: int, units: int) -> tuple[int, int]:
     return count, found
 
 
-def parse_google_frames(content: str) -> tuple[list, str]:
+def parse_google_frames(content: str) -> tuple[list[Any], str]:
     """Parse Google's length-prefixed frames, including UTF-16 lengths."""
     frames = []
     position = 0
@@ -289,7 +290,7 @@ def _iter_google_json(content: str):
 
 
 def _compute_model_capacity(
-    tier_flags: list, capability_flags: list
+    tier_flags: list[Any], capability_flags: list[Any]
 ) -> tuple[int, int]:
     if 21 in tier_flags:
         return 1, 13
@@ -331,7 +332,7 @@ def build_model_headers(
     }
 
 
-def parse_account_models(content: str) -> tuple[int | None, dict[str, dict]]:
+def parse_account_models(content: str) -> tuple[int | None, dict[str, dict[str, Any]]]:
     status_code = None
     registry = {}
     for frame in _iter_google_json(content):
@@ -389,7 +390,7 @@ def parse_account_models(content: str) -> tuple[int | None, dict[str, dict]]:
     return status_code, registry
 
 
-def extract_reasoning(response_part: list) -> str | None:
+def extract_reasoning(response_part: list[Any]) -> str | None:
     candidates = get_nested_value(response_part, [4], [])
     if not isinstance(candidates, list):
         return None

@@ -4,7 +4,7 @@ import json
 import os
 import requests
 import base64
-from typing import Optional, AsyncIterator
+from typing import Any, Optional, AsyncIterator
 
 try:
     from curl_cffi.requests import Session
@@ -36,8 +36,8 @@ from .... import debug
 
 
 class Conversation(JsonConversation):
-    def __init__(self, models: dict):
-        self.models: dict = models
+    def __init__(self, models: dict[str, Any]) -> None:
+        self.models: dict[str, Any] = models
 
 
 class HuggingChat(AsyncAuthedProvider, ProviderModelMixin):
@@ -76,7 +76,7 @@ class HuggingChat(AsyncAuthedProvider, ProviderModelMixin):
     @classmethod
     async def on_auth_async(
         cls, cookies: Optional[Cookies] = None, proxy: Optional[str] = None, **kwargs
-    ) -> AsyncIterator:
+    ) -> AsyncIterator[Any]:
         if cookies is None:
             cookies = get_cookies(
                 cls.domain, raise_requirements_error=False, single_browser=True

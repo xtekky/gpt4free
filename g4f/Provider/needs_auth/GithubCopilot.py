@@ -15,7 +15,7 @@ from typing import Optional
 class Conversation(BaseConversation):
     conversation_id: str
 
-    def __init__(self, conversation_id: str):
+    def __init__(self, conversation_id: str) -> None:
         self.conversation_id = conversation_id
 
 

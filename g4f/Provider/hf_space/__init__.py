@@ -10,7 +10,7 @@ from .BlackForestLabs_Flux1Dev import BlackForestLabs_Flux1Dev
 from .BlackForestLabs_Flux1KontextDev import BlackForestLabs_Flux1KontextDev
 from .CohereForAI_C4AI_Command import CohereForAI_C4AI_Command
 from .StabilityAI_SD35Large import StabilityAI_SD35Large
-from typing import Optional
+from typing import Any, Optional
 
 
 class HuggingSpace(AsyncGeneratorProvider, ProviderModelMixin):
@@ -29,7 +29,7 @@ class HuggingSpace(AsyncGeneratorProvider, ProviderModelMixin):
     ]
 
     @classmethod
-    def get_parameters(cls, **kwargs) -> dict:
+    def get_parameters(cls, **kwargs) -> dict[str, Any]:
         parameters = {}
         for provider in cls.providers:
             parameters = {**parameters, **provider.get_parameters(**kwargs)}

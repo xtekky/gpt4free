@@ -16,7 +16,7 @@ import time
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
-from typing import Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
 from urllib.parse import urlparse
 from ..providers.asyncio import run_async
 
@@ -119,7 +119,7 @@ def _entry_link(entry: ET.Element) -> str:
     return ""
 
 
-def parse_feed(xml_text: str, source_url: str = "", limit: int = 50) -> Dict:
+def parse_feed(xml_text: str, source_url: str = "", limit: int = 50) -> Dict[str, Any]:
     """Parse RSS/Atom *xml_text* and return a feed envelope.
 
     The returned dict contains ``title``, ``description``, ``link``,
@@ -155,7 +155,7 @@ def parse_feed(xml_text: str, source_url: str = "", limit: int = 50) -> Dict:
     ):
         raise ValueError("Document is not an RSS/Atom feed")
 
-    items: List[Dict] = []
+    items: List[Dict[str, Any]] = []
     seen = set()
     for entry in entry_elems:
         link = _entry_link(entry)
@@ -210,7 +210,7 @@ async def fetch_feed(
     limit: int = 50,
     timeout: float = 20.0,
     allow_local: Optional[bool] = None,
-) -> Dict:
+) -> Dict[str, Any]:
     """Download and parse a remote RSS/Atom feed."""
     allow_local = (
         os.environ.get("G4F_BROWSING_ALLOW_LOCAL", "").lower() in ("1", "true", "yes")
@@ -240,16 +240,16 @@ async def fetch_feed(
     return parse_feed(text, source_url=url, limit=limit)
 
 
-def read_feed(url: str, limit: int = 50, timeout: float = 20.0) -> Dict:
+def read_feed(url: str, limit: int = 50, timeout: float = 20.0) -> Dict[str, Any]:
     """Synchronous convenience wrapper around :func:`fetch_feed`."""
     return run_async(fetch_feed(url, limit=limit, timeout=timeout))
 
 
 def feed_to_conversation(
-    feed: Dict,
+    feed: Dict[str, Any],
     conversation_id: Optional[str] = None,
     max_items: int = 50,
-) -> Dict:
+) -> Dict[str, Any]:
     """Convert a parsed feed into a g4f chat conversation.
 
     The newest item is the last message, so chats scroll to the latest update
@@ -309,12 +309,12 @@ async def fetch_feed_conversation(
     conversation_id: Optional[str] = None,
     limit: int = 50,
     timeout: float = 20.0,
-) -> Dict:
+) -> Dict[str, Any]:
     feed = await fetch_feed(url, limit=limit, timeout=timeout)
     return feed_to_conversation(feed, conversation_id=conversation_id, max_items=limit)
 
 
-def new_feed_item_ids(conversation: Dict, items: Iterable[Dict]) -> List[str]:
+def new_feed_item_ids(conversation: Dict[str, Any], items: Iterable[Dict[str, Any]]) -> List[str]:
     """Return ids present in *items* that the conversation has not seen."""
     seen = set(conversation.get("feedSeen") or [])
     return [item["id"] for item in items if item.get("id") and item["id"] not in seen]

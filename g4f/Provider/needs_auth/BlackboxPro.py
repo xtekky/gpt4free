@@ -6,7 +6,7 @@ import json
 import random
 import string
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 from datetime import datetime
 
 from ...typing import AsyncResult, Messages, MediaListType
@@ -28,7 +28,7 @@ class Conversation(JsonConversation):
     chat_id: str = None
     message_history: Messages = []
 
-    def __init__(self, model: str):
+    def __init__(self, model: str) -> None:
         self.model = model
 
 
@@ -2362,7 +2362,7 @@ class BlackboxPro(AsyncGeneratorProvider, ProviderModelMixin):
     session_data = None  # Class variable to store session data
 
     @classmethod
-    async def get_models_async(cls) -> list:
+    async def get_models_async(cls) -> list[Any]:
         """
         Asynchronous version of get_models that checks subscription status.
         Returns a list of available models based on subscription status.
@@ -2395,7 +2395,7 @@ class BlackboxPro(AsyncGeneratorProvider, ProviderModelMixin):
         return cls.fallback_models
 
     @classmethod
-    def get_models(cls, **kwargs) -> list:
+    def get_models(cls, **kwargs) -> list[Any]:
         """
         Returns a list of available models based on authorization status.
         Authorized users get the full list of models.
@@ -2432,7 +2432,7 @@ class BlackboxPro(AsyncGeneratorProvider, ProviderModelMixin):
         return cls.fallback_models
 
     @classmethod
-    async def check_subscription(cls, email: str) -> dict:
+    async def check_subscription(cls, email: str) -> dict[str, Any]:
         """
         Check subscription status for a given email using the Blackbox API.
 
@@ -2519,7 +2519,7 @@ class BlackboxPro(AsyncGeneratorProvider, ProviderModelMixin):
             return False
 
     @classmethod
-    def _find_session_in_har_files(cls) -> Optional[dict]:
+    def _find_session_in_har_files(cls) -> Optional[dict[str, Any]]:
         """
         Search for valid session data in HAR files.
 

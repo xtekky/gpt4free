@@ -198,6 +198,11 @@ files = ["g4f"]
 strict = true
 ignore_missing_imports = true
 warn_unused_configs = true
+# The check installs only mypy, so third-party classes and decorators
+# (FastAPI, markitdown, langchain, ...) are Any: subclassing or decorating
+# with them says nothing about g4f's own code.
+disallow_subclassing_any = false
+disallow_untyped_decorators = false
 
 # Not yet strict: modules with type errors left. Only remove entries.
 [[tool.mypy.overrides]]

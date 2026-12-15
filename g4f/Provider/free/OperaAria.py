@@ -13,7 +13,7 @@ from ..helper import format_prompt
 from ...providers.response import JsonConversation, FinishReason, ImageResponse
 from ...image import is_data_an_media
 from ...tools.media import merge_media
-from typing import Optional
+from typing import Any, Optional
 
 
 class Conversation(JsonConversation):
@@ -26,7 +26,7 @@ class Conversation(JsonConversation):
     conversation_id: str = None
     is_first_request: bool = True
 
-    def __init__(self, refresh_token: Optional[str] = None):
+    def __init__(self, refresh_token: Optional[str] = None) -> None:
         self.refresh_token = refresh_token
         self.encryption_key = base64.b64encode(os.urandom(32)).decode("utf-8")
         self.is_first_request = True
@@ -34,7 +34,7 @@ class Conversation(JsonConversation):
     def is_token_expired(self) -> bool:
         return time.time() >= self.expires_at
 
-    def update_token(self, access_token: str, expires_in: int):
+    def update_token(self, access_token: str, expires_in: int) -> None:
         self.access_token = access_token
         self.expires_at = time.time() + expires_in - 60
 
@@ -263,7 +263,7 @@ class OperaAria(AsyncGeneratorProvider, ProviderModelMixin):
         access_token: str,
         media: MediaListType,
         messages: Messages,
-    ) -> list:
+    ) -> list[Any]:
         """Process and upload all media (V2 only)."""
         attachments = []
         for media_data, media_name in merge_media(media, messages):
@@ -300,7 +300,7 @@ class OperaAria(AsyncGeneratorProvider, ProviderModelMixin):
     # ==================== Request Building ====================
 
     @classmethod
-    def _build_headers(cls, access_token: str, version: str) -> dict:
+    def _build_headers(cls, access_token: str, version: str) -> dict[str, Any]:
         """Build request headers."""
         if version == "v1":
             return {
@@ -329,10 +329,10 @@ class OperaAria(AsyncGeneratorProvider, ProviderModelMixin):
         cls,
         messages: Messages,
         conversation: Conversation,
-        attachments: list,
+        attachments: list[Any],
         version: str,
         **kwargs,
-    ) -> dict:
+    ) -> dict[str, Any]:
         """Build request payload."""
         query = format_prompt(messages)
 
@@ -364,7 +364,7 @@ class OperaAria(AsyncGeneratorProvider, ProviderModelMixin):
     # ==================== SSE Parsing ====================
 
     @classmethod
-    def _parse_sse(cls, line: str) -> tuple[str | None, dict | None]:
+    def _parse_sse(cls, line: str) -> tuple[str | None, dict[str, Any] | None]:
         """Parse SSE line into (event_type, data)."""
         line = line.strip()
         if line.startswith("event:"):
@@ -381,7 +381,7 @@ class OperaAria(AsyncGeneratorProvider, ProviderModelMixin):
 
     @classmethod
     def _extract_content(
-        cls, data: dict, version: str
+        cls, data: dict[str, Any], version: str
     ) -> tuple[str | None, str | None]:
         """
         Extract (text, image_url) from response.
@@ -415,7 +415,7 @@ class OperaAria(AsyncGeneratorProvider, ProviderModelMixin):
         return text, None
 
     @classmethod
-    def _extract_conversation_id(cls, data: dict, version: str) -> str | None:
+    def _extract_conversation_id(cls, data: dict[str, Any], version: str) -> str | None:
         """Extract conversation ID."""
         if version == "v1":
             return data.get("conversation_id")

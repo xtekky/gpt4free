@@ -158,7 +158,7 @@ UPLOAD_HEADERS = {
     "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
 }
 
-ImagesCache: Dict[str, dict] = {}
+ImagesCache: Dict[str, dict[str, Any]] = {}
 
 
 class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
@@ -186,7 +186,7 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
     quota_url = "https://chatgpt.com/backend-api/me"
 
     _api_key: str = None
-    _headers: dict = None
+    _headers: dict[str, Any] = None
     _cookies: Cookies = None
     _expires: int = None
 
@@ -202,7 +202,7 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
                 return {"id": user.get("id"), "name": user.get("name")}
 
     @classmethod
-    async def login(cls, **kwargs):
+    async def login(cls, **kwargs) -> None:
         cache_file = cls.get_cache_file()
         async for chunk in cls.on_auth_async(**kwargs):
             if isinstance(chunk, AuthResult):
@@ -210,7 +210,7 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
                 return
 
     @classmethod
-    def reset_auth(cls):
+    def reset_auth(cls) -> None:
         # A rejected access token may still look valid by its local expiry
         # claim, so login_generator would otherwise reuse the stale token,
         # cookies and headers. Clear all cached auth state to force a fresh
@@ -223,7 +223,7 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
         cls.delete_cache_file()
 
     @classmethod
-    async def on_auth_async(cls, proxy: Optional[str] = None, **kwargs) -> AsyncIterator:
+    async def on_auth_async(cls, proxy: Optional[str] = None, **kwargs) -> AsyncIterator[Any]:
         auth = cls._explicit_auth(kwargs)
         if auth is not None:
             yield auth
@@ -344,7 +344,7 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
         cls,
         messages: Messages,
         image_requests: Optional[ImageRequest] = None,
-        system_hints: Optional[list] = None,
+        system_hints: Optional[list[Any]] = None,
     ):
         """
         Create a list of messages for the user input
@@ -434,7 +434,7 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
         cls,
         session: StreamSession,
         auth_result: AuthResult,
-        element: Union[dict, str],
+        element: Union[dict[str, Any], str],
         prompt: Optional[str] = None,
         conversation_id: Optional[str] = None,
         status: Optional[str] = None,
@@ -558,7 +558,7 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
         return_conversation: bool = True,
         web_search: bool = False,
         prompt: Optional[str] = None,
-        conversation_mode: Optional[dict] = None,
+        conversation_mode: Optional[dict[str, Any]] = None,
         temporary: Optional[bool] = None,
         conversation_id: Optional[str] = None,
         reasoning_effort: Optional[str] = None,
@@ -1234,7 +1234,7 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
         fields: Conversation,
         sources: OpenAISources,
         references: ContentReferences,
-    ) -> AsyncIterator:
+    ) -> AsyncIterator[Any]:
         if not line.startswith(b"data: "):
             return
         elif line.startswith(b"data: [DONE]"):
@@ -1436,7 +1436,7 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
             raise RuntimeError(line.get("error"))
 
     @classmethod
-    async def synthesize(cls, params: dict) -> AsyncIterator[bytes]:
+    async def synthesize(cls, params: dict[str, Any]) -> AsyncIterator[bytes]:
         async with StreamSession(impersonate="chrome", timeout=0) as session:
             async with session.get(
                 f"{cls.url}/backend-api/synthesize", params=params, headers=cls._headers
@@ -1452,9 +1452,9 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
         api_key: Optional[str] = None,
         proof_token: Optional[str] = None,
         cookies: Optional[Cookies] = None,
-        headers: Optional[dict] = None,
+        headers: Optional[dict[str, Any]] = None,
         **kwargs,
-    ) -> AsyncIterator:
+    ) -> AsyncIterator[Any]:
         if cls._expires is not None and (cls._expires - 60 * 10) < time.time():
             cls._headers = cls._api_key = None
         if cls._headers is None or headers is not None:
@@ -1492,7 +1492,7 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
                 await cls.nodriver_auth(proxy)
 
     @classmethod
-    async def nodriver_auth(cls, proxy: Optional[str] = None):
+    async def nodriver_auth(cls, proxy: Optional[str] = None) -> None:
         async with get_nodriver_session(proxy=proxy) as browser:
             page = await browser.get(cls.url)
             try:
@@ -1555,7 +1555,7 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
 
     @classmethod
     async def _nodriver_auth_page(cls, page):
-            def on_request(event, page=None):
+            def on_request(event, page=None) -> None:
                 if not hasattr(event, "request"):
                     return
                 if event.request.url == start_url or event.request.url.startswith(
@@ -1692,8 +1692,8 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
 
     @classmethod
     def _create_request_args(
-        cls, cookies: Optional[Cookies] = None, headers: Optional[dict] = None, user_agent: Optional[str] = None
-    ):
+        cls, cookies: Optional[Cookies] = None, headers: Optional[dict[str, Any]] = None, user_agent: Optional[str] = None
+    ) -> None:
         cls._headers = {**cls.get_default_headers(), **{k.lower(): v for k, v in (headers or {}).items()}}
         if user_agent is not None:
             cls._headers["user-agent"] = user_agent
@@ -1701,7 +1701,7 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
         cls._update_cookie_header()
 
     @classmethod
-    def _update_request_args(cls, auth_result: AuthResult, session: StreamSession):
+    def _update_request_args(cls, auth_result: AuthResult, session: StreamSession) -> None:
         if hasattr(auth_result, "cookies"):
             for c in (
                 session.cookie_jar
@@ -1713,7 +1713,7 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
                 auth_result.headers['cookie'] = format_cookies(auth_result.cookies)
 
     @classmethod
-    def _set_api_key(cls, api_key: str):
+    def _set_api_key(cls, api_key: str) -> bool:
         cls._api_key = None
         cls._expires = None
         if cls._headers is None:
@@ -1731,7 +1731,7 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
         return True
 
     @classmethod
-    def _update_cookie_header(cls):
+    def _update_cookie_header(cls) -> None:
         if cls._cookies:
             cls._headers["cookie"] = format_cookies(cls._cookies)
 
@@ -1749,7 +1749,7 @@ class Conversation(JsonConversation):
         finish_reason: Optional[str] = None,
         parent_message_id: Optional[str] = None,
         is_thinking: bool = False,
-    ):
+    ) -> None:
         self.conversation_id = conversation_id
         self.message_id = message_id
         self.finish_reason = finish_reason
@@ -1763,12 +1763,12 @@ class Conversation(JsonConversation):
         self.thoughts_summary = ""
         self.prompt = None
         self.generated_images: ImagePreview = None
-        self.task: dict = None
+        self.task: dict[str, Any] = None
 
 
 def get_cookies(
     urls: Optional[Iterator[str]] = None,
-) -> Generator[Dict, Dict, Dict[str, str]]:
+) -> Generator[Dict[str, Any], Dict[str, Any], Dict[str, str]]:
     params = {}
     if urls is not None:
         params["urls"] = [i for i in urls]
@@ -1876,10 +1876,10 @@ class ContentReferences:
     def __init__(self) -> None:
         self.list: List[Dict[str, Any]] = []
 
-    def add_reference(self, reference_part: dict) -> None:
+    def add_reference(self, reference_part: dict[str, Any]) -> None:
         self.list.append(reference_part)
 
-    def merge_reference(self, idx: int, reference_part: dict):
+    def merge_reference(self, idx: int, reference_part: dict[str, Any]) -> None:
         while len(self.list) <= idx:
             self.list.append({})
 

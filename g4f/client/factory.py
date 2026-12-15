@@ -5,7 +5,7 @@ import re
 import requests
 from pathlib import Path
 from datetime import datetime
-from typing import Union, List, Dict, Type, Optional
+from typing import Any, Union, List, Dict, Type, Optional
 
 from ..providers.types import ProviderType, BaseProvider
 from ..errors import ProviderNotFoundError
@@ -69,12 +69,12 @@ def create_custom_provider(
 class AbstractClientFactory:
     # Registry of live/custom providers
     _live_providers_url = "https://g4f.dev/dist/js/providers.json"
-    _live_providers: Dict[str, Dict] = {}
+    _live_providers: Dict[str, Dict[str, Any]] = {}
     # Minimal registry used when the live provider list cannot be downloaded
     # (offline device, blocked CDN, ...). Loading it must never fail: the
     # built-in G4FSpace provider is resolved from it while ``g4f.gui`` is
     # being imported, so an exception here broke the whole GUI at startup.
-    _fallback_live_providers: Dict[str, Dict] = {
+    _fallback_live_providers: Dict[str, Dict[str, Any]] = {
         "providers": {
             "default": {"label": "default", "backupUrl": "https://g4f.space/v1"},
         },
@@ -82,14 +82,14 @@ class AbstractClientFactory:
     }
 
     @classmethod
-    def _fallback_registry(cls) -> Dict[str, Dict]:
+    def _fallback_registry(cls) -> Dict[str, Dict[str, Any]]:
         return {
             "providers": dict(cls._fallback_live_providers["providers"]),
             "defaultModels": dict(cls._fallback_live_providers["defaultModels"]),
         }
 
     @classmethod
-    def _load_live_providers(cls, path: Path) -> Dict[str, Dict]:
+    def _load_live_providers(cls, path: Path) -> Dict[str, Dict[str, Any]]:
         """Load the live provider registry, preferring the daily cache.
 
         Never blocks indefinitely and never raises: without a network the
@@ -260,7 +260,7 @@ class ClientFactory(AbstractClientFactory):
         media_provider: Union[str, Type[BaseProvider], None] = None,
         base_url: Optional[str] = None,
         api_key: Optional[str] = None,
-        proxies: Optional[Union[dict, str]] = None,
+        proxies: Optional[Union[dict[str, Any], str]] = None,
         **kwargs,
     ) -> "Client":
         """
@@ -305,7 +305,7 @@ class ClientFactory(AbstractClientFactory):
         media_provider: Union[str, Type[BaseProvider], None] = None,
         base_url: Optional[str] = None,
         api_key: Optional[str] = None,
-        proxies: Optional[Union[dict, str]] = None,
+        proxies: Optional[Union[dict[str, Any], str]] = None,
         **kwargs,
     ) -> "AsyncClient":
         """

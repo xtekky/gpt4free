@@ -116,7 +116,7 @@ DOWNLOADS_FILE = "downloads.json"
 FILE_LIST = "files.txt"
 
 
-def supports_filename(filename: str):
+def supports_filename(filename: str) -> bool:
     if filename.endswith(".pdf"):
         if has_pypdf2:
             return True
@@ -343,7 +343,7 @@ def stream_read_parts_and_refine(
 
 def split_file_by_size_and_newline(
     input_filename, output_dir, chunk_size_bytes=1024 * 1024
-):  # 1MB
+) -> None:  # 1MB
     """Splits a file into chunks of approximately chunk_size_bytes, splitting only at newline characters.
 
     Args:

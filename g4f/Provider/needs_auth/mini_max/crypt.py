@@ -6,12 +6,13 @@ import json
 from urllib.parse import quote
 
 from ....providers.response import JsonMixin
+from typing import Any
 
 API_PATH = "/v4/api/chat/msg"
 
 
 class CallbackResults(JsonMixin):
-    def __init__(self):
+    def __init__(self) -> None:
         self.token: str = None
         self.path_and_query: str = None
         self.timestamp: int = None
@@ -24,7 +25,7 @@ def hash_function(base_string: str) -> str:
     return hashlib.md5(base_string.encode()).hexdigest()
 
 
-def generate_yy_header(has_search_params_path: str, body_to_yy: dict, time: int) -> str:
+def generate_yy_header(has_search_params_path: str, body_to_yy: dict[str, Any], time: int) -> str:
     """
     Python equivalent of the generateYYHeader function.
     """
@@ -55,7 +56,7 @@ def get_body_json(s):
 
 
 async def get_browser_callback(auth_result: CallbackResults):
-    async def callback(page: Tab):
+    async def callback(page: Tab) -> None:
         while not auth_result.token:
             auth_result.token = await page.evaluate("localStorage.getItem('_token')")
             if not auth_result.token:

@@ -18,7 +18,7 @@ from ..errors import (
     MissingAuthError,
     NoValidHarFileError,
 )
-from typing import Optional
+from typing import Any, Optional
 
 
 def _resolve_model(provider: Type[BaseProvider], model: str) -> str:
@@ -40,8 +40,8 @@ def _prepare_provider_kwargs(
     provider: Type[BaseProvider],
     api_key,
     conversation: JsonConversation,
-    kwargs: dict,
-) -> dict:
+    kwargs: dict[str, Any],
+) -> dict[str, Any]:
     extra_body = kwargs.copy()
     current_api_key = (
         api_key.get(provider.get_parent()) if isinstance(api_key, dict) else api_key
@@ -193,7 +193,7 @@ class ProviderCircuitBreaker:
         return True
 
     @classmethod
-    def record_failure(cls, provider_name: str, cooldown: Optional[float] = None):
+    def record_failure(cls, provider_name: str, cooldown: Optional[float] = None) -> None:
         """Count a failure. *cooldown* is the upstream's Retry-After: when
         given, the provider is skipped for that long right away instead of
         after MAX_CONSECUTIVE_FAILURES."""
@@ -210,12 +210,12 @@ class ProviderCircuitBreaker:
             debug.log(f"Provider {provider_name} entered cooldown for {cooldown_time}s")
 
     @classmethod
-    def record_success(cls, provider_name: str):
+    def record_success(cls, provider_name: str) -> None:
         cls._failures.pop(provider_name, None)
         cls._cooldowns.pop(provider_name, None)
 
     @classmethod
-    def reset(cls):
+    def reset(cls) -> None:
         cls._failures.clear()
         cls._cooldowns.clear()
 
@@ -367,7 +367,7 @@ class RetryProvider(IterListProvider):
                 yield chunk
 
 
-def raise_exceptions(exceptions: dict) -> None:
+def raise_exceptions(exceptions: dict[str, Any]) -> None:
     """
     Raise a combined exception if any occurred during retries.
 

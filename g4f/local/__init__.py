@@ -6,7 +6,7 @@ from ..locals.models import get_models
 from ..client.response import iter_response
 from ..client.helper import filter_none
 from ..client.types import IterResponse
-from typing import Optional
+from typing import Any, Optional
 
 
 class LocalClient:
@@ -19,7 +19,7 @@ class LocalClient:
 
 
 class Completions:
-    def __init__(self, client: LocalClient):
+    def __init__(self, client: LocalClient) -> None:
         self.client: LocalClient = client
 
     def create(
@@ -27,7 +27,7 @@ class Completions:
         messages: Messages,
         model: str,
         stream: bool = False,
-        response_format: Optional[dict] = None,
+        response_format: Optional[dict[str, Any]] = None,
         max_tokens: Optional[int] = None,
         stop: Optional[Union[list[str], str]] = None,
         **kwargs,
@@ -50,5 +50,5 @@ class Completions:
 class Chat:
     completions: Completions
 
-    def __init__(self, client: LocalClient):
+    def __init__(self, client: LocalClient) -> None:
         self.completions = Completions(client)

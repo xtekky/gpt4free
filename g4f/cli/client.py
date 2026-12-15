@@ -9,7 +9,7 @@ import traceback
 
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Optional, List, Dict
+from typing import Any, TYPE_CHECKING, Optional, List, Dict
 
 try:
     import aiohttp
@@ -42,7 +42,7 @@ class ConversationManager:
         self.max_messages = max_messages
         self.conversation: Optional["JsonConversation"] = None
         self.history: List[Dict[str, str]] = []
-        self.data: Dict = {}
+        self.data: Dict[str, Any] = {}
         self._load()
 
     def _load(self) -> None:
@@ -270,7 +270,7 @@ def get_parser(exit_on_error=True):
     return parser
 
 
-async def run_args(input_val, args):
+async def run_args(input_val, args) -> None:
     if args.output is not None:
         args.output = Path(args.output)
     if args.conversation_file is not None:
@@ -418,7 +418,7 @@ async def async_run_client_args(args, exit_on_error=True):
     await run_args(val, args)
 
 
-def run_client_args(args, exit_on_error=True):
+def run_client_args(args, exit_on_error=True) -> None:
     asyncio.run(async_run_client_args(args, exit_on_error))
 
 

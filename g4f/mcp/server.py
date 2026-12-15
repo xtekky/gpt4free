@@ -182,7 +182,7 @@ class MCPServer:
     allowing AI assistants to utilize web search, scraping, and image generation.
     """
 
-    def __init__(self, safe_mode: Optional[bool] = None, github_token: Optional[str] = None):
+    def __init__(self, safe_mode: Optional[bool] = None, github_token: Optional[str] = None) -> None:
         """Initialize MCP server with available tools
 
         Args:
@@ -381,7 +381,7 @@ class MCPServer:
                 error={"code": -32603, "message": f"Internal error: {str(e)}"},
             )
 
-    async def run(self):
+    async def run(self) -> None:
         """Run the MCP server with stdio transport"""
         real_stdout = sys.stdout
         sys.stdout = sys.stderr
@@ -440,7 +440,7 @@ class MCPServer:
 
     async def run_http(
         self, host: str = "0.0.0.0", port: int = 8765, origin: Optional[str] = None
-    ):
+    ) -> None:
         """Run the MCP server with HTTP transport
 
         Args:
@@ -1020,7 +1020,7 @@ def main(
     port: int = 8765,
     origin: Optional[str] = None,
     safe: Optional[bool] = None,
-):
+) -> None:
     """Main entry point for MCP server
 
     Args:

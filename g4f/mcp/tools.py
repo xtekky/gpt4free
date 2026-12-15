@@ -42,7 +42,7 @@ from aiohttp import ClientSession
 class MCPTool(ABC):
     """Base class for MCP tools"""
 
-    def __init__(self, safe_mode: bool = False, github_token: Optional[str] = None):
+    def __init__(self, safe_mode: bool = False, github_token: Optional[str] = None) -> None:
         """Initialize tool with optional safe mode.
 
         Args:
@@ -2134,7 +2134,7 @@ class _SharedCDPSession:
 
     _DEFAULT_IDLE_TIMEOUT = 300.0
 
-    def __init__(self, idle_timeout: Optional[float] = None):
+    def __init__(self, idle_timeout: Optional[float] = None) -> None:
         if idle_timeout is None:
             try:
                 idle_timeout = float(
@@ -2145,7 +2145,7 @@ class _SharedCDPSession:
         self.idle_timeout = idle_timeout
         self._session = None
         self._lock: Optional[asyncio.Lock] = None
-        self._idle_task: Optional[asyncio.Task] = None
+        self._idle_task: Optional[asyncio.Task[Any]] = None
         self._last_use: float = time.monotonic()
 
     async def get(self):

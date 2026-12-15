@@ -3,7 +3,7 @@ from __future__ import annotations
 import requests
 import json
 import base64
-from typing import Optional
+from typing import Any, Optional
 
 from ..helper import filter_none
 from ...typing import AsyncResult, Messages, MediaListType
@@ -78,11 +78,11 @@ class Anthropic(OpenaiTemplate):
         top_p: Optional[float] = None,
         stop: Optional[list[str]] = None,
         stream: bool = False,
-        headers: Optional[dict] = None,
+        headers: Optional[dict[str, Any]] = None,
         impersonate: Optional[str] = None,
-        tools: Optional[list] = None,
-        beta_headers: Optional[list] = None,
-        extra_body: dict = {},
+        tools: Optional[list[Any]] = None,
+        beta_headers: Optional[list[Any]] = None,
+        extra_body: dict[str, Any] = {},
         **kwargs,
     ) -> AsyncResult:
         if api_key is None:
@@ -241,9 +241,9 @@ class Anthropic(OpenaiTemplate):
         cls,
         stream: bool,
         api_key: Optional[str] = None,
-        headers: Optional[dict] = None,
-        beta_headers: Optional[list] = None,
-    ) -> dict:
+        headers: Optional[dict[str, Any]] = None,
+        beta_headers: Optional[list[Any]] = None,
+    ) -> dict[str, Any]:
         result = {
             "Accept": "text/event-stream" if stream else "application/json",
             "Content-Type": "application/json",

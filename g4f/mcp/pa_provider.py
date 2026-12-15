@@ -254,13 +254,13 @@ def _decrypt_data(blob: bytes, workspace_secret: str) -> Optional[bytes]:
         return None
 
 
-def _encrypt_json(obj: dict, workspace_secret: str) -> bytes:
+def _encrypt_json(obj: dict[str, Any], workspace_secret: str) -> bytes:
     """Serialise *obj* to JSON and encrypt with AES-256-GCM."""
     raw = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     return _encrypt_data(raw, workspace_secret)
 
 
-def _decrypt_json(blob: bytes, workspace_secret: str) -> Optional[dict]:
+def _decrypt_json(blob: bytes, workspace_secret: str) -> Optional[dict[str, Any]]:
     """Decrypt a blob and parse the plaintext as JSON."""
     raw = _decrypt_data(blob, workspace_secret)
     if raw is None:
@@ -280,7 +280,7 @@ def _is_encrypted_blob(data: bytes) -> bool:
     return data[:6] == b"G4FENC"
 
 
-def _encrypt_json_file(obj: dict, workspace_secret: str) -> bytes:
+def _encrypt_json_file(obj: dict[str, Any], workspace_secret: str) -> bytes:
     """Encrypt *obj* as JSON with a magic header for easy identification.
 
     Format: ``G4FENC (6) || version (1) || nonce (12) || ciphertext || tag``
@@ -296,7 +296,7 @@ def _encrypt_json_file(obj: dict, workspace_secret: str) -> bytes:
     return b"G4FENC" + b"\x01" + nonce + ciphertext
 
 
-def _decrypt_json_file(data: bytes, workspace_secret: str) -> Optional[dict]:
+def _decrypt_json_file(data: bytes, workspace_secret: str) -> Optional[dict[str, Any]]:
     """Decrypt and parse a file produced by :func:`_encrypt_json_file`.
 
     Falls back to plaintext JSON parsing if the data is not encrypted
@@ -337,7 +337,7 @@ def get_secret_conversation_dir(user_id: str) -> Path:
     return conv_dir
 
 
-def save_secret_conversation(user_id: str, conversation: dict, workspace_secret: Optional[str] = None) -> dict:
+def save_secret_conversation(user_id: str, conversation: dict[str, Any], workspace_secret: Optional[str] = None) -> dict[str, Any]:
     """Save a single conversation to the user's secret workspace.
 
     *conversation* must contain an ``id`` field.  The conversation is
@@ -381,11 +381,11 @@ def _decode_client_blob(blob) -> Optional[bytes]:
     return data or None
 
 
-def _update_secret_conversation_index(user_id: str, conversation: dict) -> None:
+def _update_secret_conversation_index(user_id: str, conversation: dict[str, Any]) -> None:
     """Update the index file with a summary of *conversation*."""
     conv_dir = get_secret_conversation_dir(user_id)
     index_file = conv_dir / "index.json"
-    index: list = []
+    index: list[Any] = []
     if index_file.exists():
         try:
             index = json.loads(index_file.read_text(encoding="utf-8"))
@@ -412,7 +412,7 @@ def _update_secret_conversation_index(user_id: str, conversation: dict) -> None:
     index_file.write_text(json.dumps(index, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def list_secret_conversations(user_id: str) -> list:
+def list_secret_conversations(user_id: str) -> list[Any]:
     """Return the index of all secret conversations for *user_id*."""
     conv_dir = get_secret_conversation_dir(user_id)
     index_file = conv_dir / "index.json"
@@ -424,7 +424,7 @@ def list_secret_conversations(user_id: str) -> list:
     return []
 
 
-def get_secret_conversation(user_id: str, conv_id: str, workspace_secret: Optional[str] = None) -> Optional[dict]:
+def get_secret_conversation(user_id: str, conv_id: str, workspace_secret: Optional[str] = None) -> Optional[dict[str, Any]]:
     """Retrieve a single secret conversation by ID.
 
     If *workspace_secret* is provided, encrypted files are decrypted.
@@ -494,7 +494,7 @@ def _get_secret_requests_dir(user_id: str) -> Path:
     return req_dir
 
 
-def create_secret_request(user_id: str, device_name: str = "") -> dict:
+def create_secret_request(user_id: str, device_name: str = "") -> dict[str, Any]:
     """Create a pending secret-sharing request from a new device.
 
     Returns a dict with ``request_id`` and ``status``.  The online device
@@ -519,7 +519,7 @@ def create_secret_request(user_id: str, device_name: str = "") -> dict:
     return {"request_id": request_id, "status": "pending"}
 
 
-def list_secret_requests(user_id: str) -> list:
+def list_secret_requests(user_id: str) -> list[Any]:
     """List all pending secret-sharing requests for *user_id*.
 
     Expired requests (older than 5 minutes) are automatically removed.
@@ -542,7 +542,7 @@ def list_secret_requests(user_id: str) -> list:
     return requests
 
 
-def confirm_secret_request(user_id: str, request_id: str, workspace_secret: str) -> dict:
+def confirm_secret_request(user_id: str, request_id: str, workspace_secret: str) -> dict[str, Any]:
     """Confirm a pending secret request by providing the workspace secret.
 
     Called by the online device that already has the secret.
@@ -565,7 +565,7 @@ def confirm_secret_request(user_id: str, request_id: str, workspace_secret: str)
     return {"confirmed": True, "request_id": request_id}
 
 
-def poll_secret_request(user_id: str, request_id: str) -> dict:
+def poll_secret_request(user_id: str, request_id: str) -> dict[str, Any]:
     """Poll a secret request to check if it has been confirmed.
 
     Returns the request data including the secret if confirmed.
@@ -812,7 +812,7 @@ def _exec_in_thread(
     safe_globals: Dict[str, Any],
     local_vars: Dict[str, Any],
     max_depth: int,
-    exc_box: List,
+    exc_box: List[Any],
 ) -> None:
     """Run *compiled* code with a bounded recursion depth.
 
@@ -853,7 +853,7 @@ def _load_workspace_module(
     name: str,
     workspace: Path,
     globals_dict: Optional[Dict[str, Any]],
-    fromlist: tuple = (),
+    fromlist: tuple[Any, ...] = (),
     level: int = 0,
 ) -> Optional[types.ModuleType]:
     """Try to load *name* as a ``.py`` file from the workspace.
@@ -1155,7 +1155,7 @@ def _make_safe_globals(
     if stdout_buf is not None:
         _real_print = _builtins.print
 
-        def _safe_print(*args, **kwargs):
+        def _safe_print(*args, **kwargs) -> None:
             kwargs.setdefault("file", stdout_buf)
             _real_print(*args, **kwargs)
 
@@ -1270,7 +1270,7 @@ def execute_safe_code(
     # We use a raw daemon Thread (not ThreadPoolExecutor) so that if the
     # sandboxed code runs forever the thread is discarded when the process
     # exits rather than blocking interpreter shutdown.
-    exc_box: List = []
+    exc_box: List[Any] = []
     thread = threading.Thread(
         target=_exec_in_thread,
         args=(compiled, safe_globals, safe_globals, max_depth, exc_box),
@@ -1325,7 +1325,7 @@ def execute_safe_code(
 # ---------------------------------------------------------------------------
 
 
-def load_pa_provider(file_path: "str | Path") -> Optional[Type]:
+def load_pa_provider(file_path: "str | Path") -> Optional[Type[Any]]:
     """Load a ``.pa.py`` file and return the provider class it defines.
 
     The file is executed inside the safe sandbox.  The module is expected to
@@ -1416,10 +1416,10 @@ class PaProviderRegistry:
 
     def __init__(self) -> None:
         # Each entry: (id, label, models, working, url, cls, relative_path)
-        self._entries: List[tuple] = []
-        self._entries_by_id: Dict[str, tuple] = {}
+        self._entries: List[tuple[Any, ...]] = []
+        self._entries_by_id: Dict[str, tuple[Any, ...]] = {}
         # id -> (absolute path, (mtime_ns, size)) for incremental refreshes.
-        self._file_stats: Dict[str, tuple] = {}
+        self._file_stats: Dict[str, tuple[Any, ...]] = {}
         self._paths: Dict[str, Path] = {}
         self._lock = threading.RLock()
         # Force a refresh on the first access.
@@ -1454,7 +1454,7 @@ class PaProviderRegistry:
         listing cheap when a caller only needs the provider IDs.
         """
         with self._lock:
-            entries: List[tuple] = []
+            entries: List[tuple[Any, ...]] = []
             paths: Dict[str, Path] = {}
             directory, pa_paths = list_pa_providers()
             for pa_path in pa_paths:
@@ -1480,7 +1480,7 @@ class PaProviderRegistry:
             self._paths = paths
 
     @staticmethod
-    def _build_entry(pa_path: Path, directory: Path, provider_id: str) -> Optional[tuple]:
+    def _build_entry(pa_path: Path, directory: Path, provider_id: str) -> Optional[tuple[Any, ...]]:
         """Load one ``.pa.py`` file and return its registry entry."""
         cls = load_pa_provider(pa_path)
         if cls is None:
@@ -1518,9 +1518,9 @@ class PaProviderRegistry:
         executed again.
         """
         with self._lock:
-            entries: List[tuple] = []
-            entries_by_id: Dict[str, tuple] = {}
-            file_stats: Dict[str, tuple] = {}
+            entries: List[tuple[Any, ...]] = []
+            entries_by_id: Dict[str, tuple[Any, ...]] = {}
+            file_stats: Dict[str, tuple[Any, ...]] = {}
             paths: Dict[str, Path] = {}
             directory, pa_paths = list_pa_providers()
             for pa_path in pa_paths:
@@ -1553,7 +1553,7 @@ class PaProviderRegistry:
             self._loaded_at = _time_module.monotonic()
 
     @staticmethod
-    def _entry_info(entry: tuple) -> Dict[str, Any]:
+    def _entry_info(entry: tuple[Any, ...]) -> Dict[str, Any]:
         return {
             "id": entry[0],
             "object": "pa_provider",
@@ -1570,7 +1570,7 @@ class PaProviderRegistry:
         with self._lock:
             return [self._entry_info(entry) for entry in self._entries]
 
-    def get_provider_class(self, provider_id: str) -> Optional[Type]:
+    def get_provider_class(self, provider_id: str) -> Optional[Type[Any]]:
         """Return the provider class for *provider_id*, or ``None``."""
         self._ensure_index()
         with self._lock:

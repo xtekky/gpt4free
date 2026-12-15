@@ -5,7 +5,7 @@ import re
 import json
 import requests
 import os
-from typing import Optional
+from typing import Any, Optional
 from pathlib import Path
 
 from ..template import OpenaiTemplate
@@ -79,7 +79,7 @@ class Ollama(OpenaiTemplate):
     default_reasoning_effort = False
 
     @classmethod
-    async def login(cls, proxy: Optional[str] = None, timeout: int = 300) -> dict:
+    async def login(cls, proxy: Optional[str] = None, timeout: int = 300) -> dict[str, Any]:
         """Log in to the ollama.com account in the CDP browser.
 
         Wired to the chat UI's Login button: opens ollama.com visible,
@@ -220,7 +220,7 @@ class Ollama(OpenaiTemplate):
             return False
 
     @classmethod
-    async def get_quota(cls, api_key: Optional[str] = None) -> Optional[dict]:
+    async def get_quota(cls, api_key: Optional[str] = None) -> Optional[dict[str, Any]]:
         session_cookies = get_cookies("ollama.com", cache_result=False)
         # Only a signed-in session counts ("__Secure-session" before,
         # "wos-session" since WorkOS), not e.g. the anonymous "aid" cookie.

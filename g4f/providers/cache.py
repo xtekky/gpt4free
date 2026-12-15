@@ -8,7 +8,7 @@ from ..files import secure_filename
 from ..config import get_cache_dir
 
 class FileStorage:
-    def __init__(self, storage_dir: Optional["str | None"] = None):
+    def __init__(self, storage_dir: Optional["str | None"] = None) -> None:
         if storage_dir is None:
             storage_dir = os.path.join(get_cache_dir(), ".models")
         self.storage_dir = storage_dir

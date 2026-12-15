@@ -1,5 +1,5 @@
 import time
-from typing import Dict, Optional, Union
+from typing import Any, Dict, Optional, Union
 
 import aiohttp
 
@@ -24,11 +24,11 @@ def object_to_urlencoded(data: Dict[str, str]) -> str:
     return "&".join([f"{k}={v}" for k, v in data.items()])
 
 
-def isDeviceAuthorizationSuccess(response: Union[Dict, ErrorDataDict]) -> bool:
+def isDeviceAuthorizationSuccess(response: Union[Dict[str, Any], ErrorDataDict]) -> bool:
     return "device_code" in response
 
 
-def isDeviceTokenSuccess(response: Union[Dict, ErrorDataDict]) -> bool:
+def isDeviceTokenSuccess(response: Union[Dict[str, Any], ErrorDataDict]) -> bool:
     return (
         "access_token" in response
         and response["access_token"]
@@ -37,15 +37,15 @@ def isDeviceTokenSuccess(response: Union[Dict, ErrorDataDict]) -> bool:
     )
 
 
-def isDeviceTokenPending(response: Union[Dict, ErrorDataDict]) -> bool:
+def isDeviceTokenPending(response: Union[Dict[str, Any], ErrorDataDict]) -> bool:
     return response.get("error") == "authorization_pending"
 
 
-def isSlowDown(response: Union[Dict, ErrorDataDict]) -> bool:
+def isSlowDown(response: Union[Dict[str, Any], ErrorDataDict]) -> bool:
     return response.get("error") == "slow_down"
 
 
-def isErrorResponse(response: Union[Dict, ErrorDataDict]) -> bool:
+def isErrorResponse(response: Union[Dict[str, Any], ErrorDataDict]) -> bool:
     return "error" in response and response.get("error") not in [
         "authorization_pending",
         "slow_down",
@@ -53,12 +53,12 @@ def isErrorResponse(response: Union[Dict, ErrorDataDict]) -> bool:
 
 
 class GithubOAuth2Client(IGithubOAuth2Client):
-    def __init__(self, client_id: str = GITHUB_COPILOT_CLIENT_ID):
+    def __init__(self, client_id: str = GITHUB_COPILOT_CLIENT_ID) -> None:
         self.client_id = client_id
         self.credentials: GithubCredentials = GithubCredentials()
         self.sharedManager = SharedTokenManager.getInstance()
 
-    def setCredentials(self, credentials: GithubCredentials):
+    def setCredentials(self, credentials: GithubCredentials) -> None:
         self.credentials = credentials
 
     def getCredentials(self) -> GithubCredentials:
@@ -77,8 +77,8 @@ class GithubOAuth2Client(IGithubOAuth2Client):
             return {"token": None}
 
     async def requestDeviceAuthorization(
-        self, options: dict
-    ) -> Union[Dict, ErrorDataDict]:
+        self, options: dict[str, Any]
+    ) -> Union[Dict[str, Any], ErrorDataDict]:
         """
         Request device authorization from GitHub.
 
@@ -113,7 +113,7 @@ class GithubOAuth2Client(IGithubOAuth2Client):
 
                 return resp_json
 
-    async def pollDeviceToken(self, options: dict) -> Union[Dict, ErrorDataDict]:
+    async def pollDeviceToken(self, options: dict[str, Any]) -> Union[Dict[str, Any], ErrorDataDict]:
         """
         Poll for device token from GitHub.
 

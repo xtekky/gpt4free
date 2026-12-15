@@ -6,7 +6,7 @@ import asyncio
 import hashlib
 import base64
 from datetime import datetime
-from typing import Optional, AsyncIterator
+from typing import Any, Optional, AsyncIterator
 from urllib.parse import quote
 from aiohttp import ClientSession, ClientError, ClientTimeout
 from urllib.parse import urlparse
@@ -44,7 +44,7 @@ def get_media_extension(media: str) -> str:
     return extension
 
 
-def ensure_media_dir():
+def ensure_media_dir() -> None:
     """Create images/media directory if it doesn't exist."""
     if not os.access(images_dir, os.R_OK):
         os.makedirs(media_dir, exist_ok=True)
@@ -71,7 +71,7 @@ async def save_response_media(
     tags: Optional[list[str]] = None,
     transcript: Optional[str] = None,
     content_type: Optional[str] = None,
-) -> AsyncIterator:
+) -> AsyncIterator[Any]:
     """Save media from response to local file and return a response object."""
     if isinstance(response, dict):
         content_type = response.get("mimeType", content_type or "audio/mpeg")
@@ -146,7 +146,7 @@ def get_filename(tags: list[str], alt: str, extension: str, image: str) -> str:
 async def copy_media(
     images: list[str],
     cookies: Optional[Cookies] = None,
-    headers: Optional[dict] = None,
+    headers: Optional[dict[str, Any]] = None,
     proxy: Optional[str] = None,
     alt: Optional[str] = None,
     tags: Optional[list[str]] = None,

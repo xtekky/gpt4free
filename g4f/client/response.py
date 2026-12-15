@@ -3,7 +3,7 @@ from __future__ import annotations
 import random
 import string
 import time
-from typing import AsyncIterator, Iterator, Optional, Union
+from typing import Any, AsyncIterator, Iterator, Optional, Union
 
 from ..providers.asyncio import to_sync_generator
 from ..providers.response import (
@@ -100,7 +100,7 @@ def _is_empty_reasoning(chunk) -> bool:
     )
 
 
-def resolve_media(kwargs: dict, image=None, image_name: Optional[str] = None) -> None:
+def resolve_media(kwargs: dict[str, Any], image=None, image_name: Optional[str] = None) -> None:
     if image is not None:
         kwargs["media"] = [(image, getattr(image, "name", image_name))]
     elif "images" in kwargs:
@@ -126,7 +126,7 @@ def get_name(provider: Union[ProviderType, str]) -> str:
 def iter_response(
     response: Union[Iterator[Union[str, ResponseType]]],
     stream: bool,
-    response_format: Optional[dict] = None,
+    response_format: Optional[dict[str, Any]] = None,
     max_tokens: Optional[int] = None,
     stop: Optional[list[str]] = None,
     provider_info: Optional[ProviderInfo] = None,
@@ -243,7 +243,7 @@ def iter_response(
 async def async_iter_response(
     response: AsyncIterator[Union[str, ResponseType]],
     stream: bool,
-    response_format: Optional[dict] = None,
+    response_format: Optional[dict[str, Any]] = None,
     max_tokens: Optional[int] = None,
     stop: Optional[list[str]] = None,
     provider_info: Optional[ProviderInfo] = None,

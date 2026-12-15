@@ -25,6 +25,7 @@ import requests
 
 from ...config import ORGANIZATION, STATIC_DOMAIN, get_cache_dir
 from ...tools.files import secure_filename
+from typing import Any
 
 GITHUB_API = "https://api.github.com"
 SITE_REPOSITORY = f"{ORGANIZATION}/{STATIC_DOMAIN}"
@@ -143,7 +144,7 @@ def _git(repository: str, *args: str) -> str | None:
         return None
 
 
-def _github_get(path: str) -> tuple[object | None, dict]:
+def _github_get(path: str) -> tuple[object | None, dict[str, Any]]:
     """Return the JSON payload and pagination links for a GitHub API path."""
     url = (
         path

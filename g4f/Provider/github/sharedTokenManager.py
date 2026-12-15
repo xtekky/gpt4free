@@ -3,7 +3,7 @@ import json
 import time
 import asyncio
 import threading
-from typing import Optional, Dict
+from typing import Any, Optional, Dict
 from pathlib import Path
 
 from ..base_provider import AuthFileMixin
@@ -27,7 +27,7 @@ class TokenError:
 class TokenManagerError(Exception):
     def __init__(
         self, type_: str, message: str, original_error: Optional[Exception] = None
-    ):
+    ) -> None:
         super().__init__(message)
         self.type = type_
         self.original_error = original_error
@@ -38,7 +38,7 @@ class SharedTokenManager(AuthFileMixin):
     _instance: Optional["SharedTokenManager"] = None
     _lock = threading.Lock()
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.memory_cache = {
             "credentials": None,
             "file_mod_time": 0,
@@ -160,7 +160,7 @@ class SharedTokenManager(AuthFileMixin):
                 raise
             raise TokenManagerError(TokenError.FILE_ACCESS_ERROR, str(e), e) from e
 
-    async def saveCredentialsToFile(self, credentials: dict):
+    async def saveCredentialsToFile(self, credentials: dict[str, Any]) -> None:
         """Save credentials to the credential file."""
         file_path = self.getCredentialFilePath()
         file_path.parent.mkdir(parents=True, exist_ok=True)

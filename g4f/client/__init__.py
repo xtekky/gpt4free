@@ -11,7 +11,7 @@ import asyncio
 import base64
 import os
 import time
-from typing import AsyncIterator, Awaitable, Optional, Union
+from typing import Any, AsyncIterator, Awaitable, Optional, Union
 
 import aiohttp
 
@@ -84,7 +84,7 @@ class Client(_BaseClient):
 
 
 class Completions:
-    def __init__(self, client: Client, provider: Optional[_ProviderType] = None):
+    def __init__(self, client: Client, provider: Optional[_ProviderType] = None) -> None:
         self.client: Client = client
         self.provider: _ProviderType = provider
 
@@ -97,7 +97,7 @@ class Completions:
         proxy: Optional[str] = None,
         image: Optional[_ImageType] = None,
         image_name: Optional[str] = None,
-        response_format: Optional[dict] = None,
+        response_format: Optional[dict[str, Any]] = None,
         max_tokens: Optional[int] = None,
         stop: Optional[Union[list[str], str]] = None,
         ignore_stream: Optional[bool] = False,
@@ -178,12 +178,12 @@ class Completions:
 class Chat:
     completions: Completions
 
-    def __init__(self, client: Client, provider: Optional[_ProviderType] = None):
+    def __init__(self, client: Client, provider: Optional[_ProviderType] = None) -> None:
         self.completions = Completions(client, provider)
 
 
 class Images:
-    def __init__(self, client: Client, provider: Optional[_ProviderType] = None):
+    def __init__(self, client: Client, provider: Optional[_ProviderType] = None) -> None:
         self.client: Client = client
         self.provider: Optional[_ProviderType] = provider
 
@@ -515,12 +515,12 @@ class AsyncClient(_BaseClient):
 class AsyncChat:
     completions: AsyncCompletions
 
-    def __init__(self, client: AsyncClient, provider: Optional[_ProviderType] = None):
+    def __init__(self, client: AsyncClient, provider: Optional[_ProviderType] = None) -> None:
         self.completions = AsyncCompletions(client, provider)
 
 
 class AsyncCompletions:
-    def __init__(self, client: AsyncClient, provider: Optional[_ProviderType] = None):
+    def __init__(self, client: AsyncClient, provider: Optional[_ProviderType] = None) -> None:
         self.client: AsyncClient = client
         self.provider: _ProviderType = provider
 
@@ -533,7 +533,7 @@ class AsyncCompletions:
         proxy: Optional[str] = None,
         image: Optional[_ImageType] = None,
         image_name: Optional[str] = None,
-        response_format: Optional[dict] = None,
+        response_format: Optional[dict[str, Any]] = None,
         max_tokens: Optional[int] = None,
         stop: Optional[Union[list[str], str]] = None,
         ignore_stream: Optional[bool] = False,
@@ -614,7 +614,7 @@ class AsyncCompletions:
 
 
 class AsyncImages(Images):
-    def __init__(self, client: AsyncClient, provider: Optional[_ProviderType] = None):
+    def __init__(self, client: AsyncClient, provider: Optional[_ProviderType] = None) -> None:
         self.client: AsyncClient = client
         self.provider: Optional[_ProviderType] = provider
 

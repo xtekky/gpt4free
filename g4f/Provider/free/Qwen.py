@@ -52,11 +52,11 @@ except ImportError:
 from ...requests import CDPTab
 
 # Global variables to manage Qwen Image Cache
-ImagesCache: Dict[str, dict] = {}
+ImagesCache: Dict[str, dict[str, Any]] = {}
 
 
 def get_oss_headers(
-    method: str, date_str: str, sts_data: dict, content_type: str
+    method: str, date_str: str, sts_data: dict[str, Any], content_type: str
 ) -> dict[str, str]:
     bucket_name = sts_data.get("bucketname", "qwen-webui-prod")
     file_path = sts_data.get("file_path", "")
@@ -263,9 +263,9 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
     _midtoken: str = None
     _midtoken_uses: int = 0
 
-    _har_cookies: Optional[dict] = None
-    _har_headers: Optional[dict] = None
-    _har_cookie_records: Optional[list] = None
+    _har_cookies: Optional[dict[str, Any]] = None
+    _har_headers: Optional[dict[str, Any]] = None
+    _har_cookie_records: Optional[list[Any]] = None
     _har_from_browser: bool = True
     _har_loaded_at: float = 0.0
     _HAR_TTL: float = 600.0
@@ -336,7 +336,7 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
         return cls.models
 
     @classmethod
-    async def prepare_files(cls, media, session: StreamSession, headers=None, auth=None, proxy=None) -> list:
+    async def prepare_files(cls, media, session: StreamSession, headers=None, auth=None, proxy=None) -> list[Any]:
         if headers is None:
             headers = {}
         files = []
@@ -465,7 +465,7 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
                 raise CloudflareError(message or html)
 
     @classmethod
-    def _read_har(cls) -> tuple[Optional[dict], Optional[dict]]:
+    def _read_har(cls) -> tuple[Optional[dict[str, Any]], Optional[dict[str, Any]]]:
         """
         Read cookies and fingerprint headers from a chat.qwen.ai HAR file
         (e.g. `chat.qwen.ai.har` placed in the cookies dir). Returns
@@ -552,7 +552,7 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
         return None, None
 
     @classmethod
-    async def _read_browser_fingerprint(cls, session, timeout: float = 30) -> dict:
+    async def _read_browser_fingerprint(cls, session, timeout: float = 30) -> dict[str, Any]:
         """Read initialized Baxia/Fireye SDK values without submitting a chat."""
         request_url = json.dumps(f"{cls.url}/api/v2/chat/completions")
         expression = """(async () => {
@@ -579,7 +579,7 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
         raise MissingAuthError("Qwen browser fingerprint SDK was not ready in time.")
 
     @classmethod
-    async def _read_cdp(cls, proxy: Optional[str] = None) -> tuple[dict, dict]:
+    async def _read_cdp(cls, proxy: Optional[str] = None) -> tuple[dict[str, Any], dict[str, Any]]:
         """Read the current account or guest browser session without creating a chat."""
         from ...requests.cdp import CDPSession
 
@@ -643,7 +643,7 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
             cls._save_auth_har(cookies, headers)
 
     @classmethod
-    def _save_auth_har(cls, cookies: dict, headers: dict, cookie_records=None) -> None:
+    def _save_auth_har(cls, cookies: dict[str, Any], headers: dict[str, Any], cookie_records=None) -> None:
         """Persist captured auth data as a HAR file in the cookies dir so it
         survives restarts (newest HAR file wins in `_read_har`)."""
         try:
@@ -755,7 +755,7 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
             headers.update({k: v for k, v in supplied_headers.items() if k.lower() in cls._HAR_HEADERS_WHITELIST and k.lower() != "authorization"})
             auth = cached_auth(token, refresh, cookies, headers, proxy)
         if persist:
-            def save_updated(updated):
+            def save_updated(updated) -> None:
                 records = updated.get_cookies()
                 saved_headers = dict(updated.fingerprint)
                 if updated.access_token:
@@ -836,7 +836,7 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
         return req_headers
 
     @classmethod
-    async def get_quota(cls, api_key: Optional[str] = None, **kwargs) -> dict:
+    async def get_quota(cls, api_key: Optional[str] = None, **kwargs) -> dict[str, Any]:
         proxy = kwargs.pop("proxy", None)
         auth, headers = await cls._auth_context(proxy, api_key=api_key, **kwargs)
         async with StreamSession(headers=headers) as session:
@@ -934,7 +934,7 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
                 yield chunk
 
     @staticmethod
-    def _format_citations(text: str, citations: dict) -> str:
+    def _format_citations(text: str, citations: dict[str, Any]) -> str:
         def replace(match):
             url = citations.get(int(match.group(1)))
             return format_link(url, match.group(1)) if url else match.group(0)

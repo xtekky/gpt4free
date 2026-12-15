@@ -8,7 +8,7 @@ import socket
 import ipaddress
 from io import BytesIO
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 from urllib.parse import urlparse
 
 import requests
@@ -537,7 +537,7 @@ def to_input_audio(audio: ImageType, filename: Optional[str] = None) -> str:
     raise ValueError("Invalid input audio")
 
 
-def use_aspect_ratio(extra_body: dict, aspect_ratio: str) -> Image:
+def use_aspect_ratio(extra_body: dict[str, Any], aspect_ratio: str) -> Image:
     extra_body = {key: value for key, value in extra_body.items() if value is not None}
     if extra_body.get("width") is None or extra_body.get("height") is None:
         width, height = get_width_height(
@@ -575,7 +575,7 @@ def get_width_height(
 
 
 class ImageRequest:
-    def __init__(self, options: Optional[dict] = None):
+    def __init__(self, options: Optional[dict[str, Any]] = None) -> None:
         self.options = options or {}
 
     def get(self, key: str):

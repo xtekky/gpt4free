@@ -22,10 +22,11 @@ from .versioned import (
     request_candidates,
     rewrite_versioned_html,
 )
+from typing import Any
 
 _gui_session = requests.Session()
 _CONTENT_PATTERN = re.compile(r"<!-- CONTENT_START -->.*?<!-- CONTENT_END -->", re.DOTALL)
-_providers_cache: list[dict] | None = None
+_providers_cache: list[dict[str, Any]] | None = None
 _providers_cache_time: float = 0.0
 _providers_cards_cache: str | None = None
 _PROVIDERS_TTL: float = 300.0

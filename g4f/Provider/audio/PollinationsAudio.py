@@ -17,7 +17,7 @@ from ..helper import filter_none, format_media_prompt
 from ..free.Pollinations import Pollinations
 from ...tools.auth import AuthManager
 from ... import debug
-from typing import Optional
+from typing import Any, Optional
 
 
 class PollinationsAudio(AsyncGeneratorProvider, ProviderModelMixin):
@@ -131,7 +131,7 @@ class PollinationsAudio(AsyncGeneratorProvider, ProviderModelMixin):
         proxy: Optional[str] = None,
         api_key: Optional[str] = None,
         prompt: Optional[str] = None,
-        audio: Optional[dict] = None,
+        audio: Optional[dict[str, Any]] = None,
         stream: bool = False,
         **kwargs,
     ) -> AsyncResult:
@@ -183,7 +183,7 @@ class PollinationsAudio(AsyncGeneratorProvider, ProviderModelMixin):
         prompt: str,
         api_key: str,
         proxy: str,
-        audio: dict,
+        audio: dict[str, Any],
         **kwargs,
     ) -> AsyncResult:
         text = format_media_prompt(messages, prompt)

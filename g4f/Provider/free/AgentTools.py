@@ -33,7 +33,7 @@ import os
 import threading
 import time
 
-from typing import Optional, Union
+from typing import Any, Optional, Union
 
 from ...typing import AsyncResult, Messages, MediaListType
 from ...providers.base_provider import AsyncGeneratorProvider, get_async_provider_method, wait_for
@@ -95,7 +95,7 @@ _AGENT_ACTIVITY_WINDOW = float(os.environ.get("G4F_AGENT_ACTIVITY_WINDOW", "300"
 # and including the last user message). When a request times out, the agent
 # loop keeps running in a background task; a later request whose messages
 # produce the same key resumes the session and streams the result.
-_agent_sessions: dict = {}
+_agent_sessions: dict[str, Any] = {}
 _SESSION_TTL = 3600.0
 _SESSION_MAX = 32
 
@@ -137,7 +137,7 @@ def _session_key(messages: Messages, model: str) -> Optional[str]:
             return None
     return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
 
-def _get_session(key: Optional[str], running_only: bool = False) -> Optional[dict]:
+def _get_session(key: Optional[str], running_only: bool = False) -> Optional[dict[str, Any]]:
     """Return a live background session for *key* or ``None``.
 
     With ``running_only`` the session must still be in progress (not done),
@@ -155,7 +155,7 @@ def _get_session(key: Optional[str], running_only: bool = False) -> Optional[dic
         return None
     return session
 
-def _put_session(key: Optional[str], session: dict) -> None:
+def _put_session(key: Optional[str], session: dict[str, Any]) -> None:
     """Store a background session, evicting expired / oldest entries."""
     if not key:
         return
@@ -212,7 +212,7 @@ def _content_hash(content) -> Optional[str]:
     except Exception:
         return None
 
-def _user_message_hashes(messages: Messages) -> set:
+def _user_message_hashes(messages: Messages) -> set[Any]:
     """Hashes of all user messages in a request (any-of fallback match)."""
     hashes = set()
     for msg in messages:
@@ -222,7 +222,7 @@ def _user_message_hashes(messages: Messages) -> set:
                 hashes.add(h)
     return hashes
 
-def _session_user_hashes(session: dict) -> set:
+def _session_user_hashes(session: dict[str, Any]) -> set[Any]:
     """Hashes of all user messages known to a background session."""
     hashes = session.get("user_hashes")
     if hashes is None:
@@ -230,7 +230,7 @@ def _session_user_hashes(session: dict) -> set:
         session["user_hashes"] = hashes
     return hashes
 
-def _find_resumable_session(incoming_hashes: set) -> Optional[dict]:
+def _find_resumable_session(incoming_hashes: set[Any]) -> Optional[dict[str, Any]]:
     """Find a background session sharing a user message with the request.
 
     Fallback for clients that re-send a request with a changed message
@@ -256,7 +256,7 @@ def _find_resumable_session(incoming_hashes: set) -> Optional[dict]:
             best = session
     return best
 
-def _merge_tool_call_fragments(accumulated: list, fragments: list) -> list:
+def _merge_tool_call_fragments(accumulated: list[Any], fragments: list[Any]) -> list[Any]:
     """Merge streamed tool-call delta fragments into complete tool calls.
 
     OpenAI-compatible APIs stream tool calls as fragments sharing an ``index``
@@ -327,7 +327,7 @@ def _select_native_provider(inner_provider):
     return None
 
 
-def _build_tool_prompt(tool_defs: list, tool_choice: Optional[Union[str, dict]]) -> str:
+def _build_tool_prompt(tool_defs: list[Any], tool_choice: Optional[Union[str, dict[str, Any]]]) -> str:
     """Build the tool-support system prompt for the underlying model."""
     tool_names = [t["function"]["name"] for t in tool_defs]
     lines = [
@@ -358,7 +358,7 @@ def _build_tool_prompt(tool_defs: list, tool_choice: Optional[Union[str, dict]])
     return "\n".join(lines)
 
 
-async def _execute_tool_call(server, call: dict, kwargs: dict) -> tuple:
+async def _execute_tool_call(server, call: dict[str, Any], kwargs: dict[str, Any]) -> tuple[Any, ...]:
     """Execute a single MCP tool call."""
     from ...mcp.server import MCPRequest
 
@@ -391,7 +391,7 @@ async def _execute_tool_call(server, call: dict, kwargs: dict) -> tuple:
 
 def _make_session(key, server, inner_provider, inner_model, loop_messages, kwargs, media, api_key,
                   tool_defs, tool_choice, use_native, tool_names, completion_tokens, usage,
-                  pending=None, partial="") -> dict:
+                  pending=None, partial="") -> dict[str, Any]:
     """Create a background session that continues the agent loop."""
     return {
         "key": key,
@@ -432,11 +432,11 @@ def _make_session(key, server, inner_provider, inner_model, loop_messages, kwarg
         "last_activity": time.time(),
     }
 
-def _format_tool_calls_fence(calls: list) -> ToolCalls:
+def _format_tool_calls_fence(calls: list[Any]) -> ToolCalls:
     """Render tool calls as a structured ToolCalls object for the client."""
     return ToolCalls(calls)
 
-def _append_step_messages(session: dict, calls: list, tool_results: list, content: str) -> None:
+def _append_step_messages(session: dict[str, Any], calls: list[Any], tool_results: list[Any], content: str) -> None:
     """Append the assistant tool-call message and the tool results."""
     session["messages"].append({
         "role": "assistant",
@@ -584,7 +584,7 @@ def _store_done_session(session_key: Optional[str], server, inner_provider, inne
         session["provider_info"] = provider_info.get_dict()
     _put_session(session_key, session)
 
-async def _run_background_session(session: dict) -> None:
+async def _run_background_session(session: dict[str, Any]) -> None:
     """Continue the agent loop in the background until a final answer is found.
 
     Runs as a detached asyncio task after the request's time budget expired.
@@ -637,7 +637,7 @@ async def _run_background_session(session: dict) -> None:
             # wait for the model response without a timeout.
             response = wait_for(response, timeout=remaining)
             content_chunks: list[str] = []
-            native_calls: list = []
+            native_calls: list[Any] = []
             finish = None
             try:
                 async for chunk in response:
@@ -720,7 +720,7 @@ class AgentTools(AsyncGeneratorProvider):
 
     @classmethod
     async def _start_background(
-        cls, session: dict, messages: Messages, completion_tokens: int,
+        cls, session: dict[str, Any], messages: Messages, completion_tokens: int,
         timeout: float = AGENT_TIMEOUT, note: Optional[str] = None,
     ) -> AsyncResult:
         """Spawn the background task and keep consuming it live."""
@@ -749,7 +749,7 @@ class AgentTools(AsyncGeneratorProvider):
             yield chunk
 
     @classmethod
-    async def _consume_session(cls, session: dict, timeout: float, initial_note: Optional[str] = None) -> AsyncResult:
+    async def _consume_session(cls, session: dict[str, Any], timeout: float, initial_note: Optional[str] = None) -> AsyncResult:
         """Consume a background session and stream its progress live.
 
         Replays tool calls executed in the background, then keeps consuming
@@ -758,7 +758,7 @@ class AgentTools(AsyncGeneratorProvider):
         progress. When the agent goes quiet, the final answer is yielded —
         or an explicit "still running" note plus a fresh session token.
         """
-        def pending_events() -> list:
+        def pending_events() -> list[Any]:
             events = session["events"][session["replayed"]:]
             session["replayed"] = len(session["events"])
             chunks = []
@@ -849,8 +849,8 @@ class AgentTools(AsyncGeneratorProvider):
         messages: Messages,
         stream: bool = True,
         media: Optional[MediaListType] = None,
-        tools: Optional[list] = None,
-        tool_choice: Optional[Union[str, dict]] = None,
+        tools: Optional[list[Any]] = None,
+        tool_choice: Optional[Union[str, dict[str, Any]]] = None,
         api_key: Optional[str] = None,
         provider: Optional[Union[ProviderType, str]] = None,
         **kwargs,
@@ -1079,7 +1079,7 @@ class AgentTools(AsyncGeneratorProvider):
             # response = wait_for(response, timeout=max(remaining, 0.1))
 
             content_chunks: list[str] = []
-            native_calls: list = []
+            native_calls: list[Any] = []
             finish = None
             timed_out = False
 

@@ -177,7 +177,7 @@ class MarkItDown(BaseMarkItDown):
     def __init__(
         self,
         **kwargs,
-    ):
+    ) -> None:
         super().__init__(**kwargs)
         self.register_converter(AudioConverter())
         self.register_converter(ImageConverter())

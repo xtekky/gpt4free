@@ -10,7 +10,7 @@ from ...requests import (
     raise_for_status,
     merge_cookies,
 )
-from typing import Optional
+from typing import Any, Optional
 
 
 class Pi(AsyncGeneratorProvider):
@@ -21,7 +21,7 @@ class Pi(AsyncGeneratorProvider):
     use_nodriver = True
     default_model = "pi"
     models = [default_model]
-    _headers: dict = None
+    _headers: dict[str, Any] = None
     _cookies: Cookies = {}
 
     @classmethod

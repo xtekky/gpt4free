@@ -1,17 +1,17 @@
 from __future__ import annotations
 
 from ..template import OpenaiTemplate
-from typing import Optional
+from typing import Any, Optional
 
 
-def _is_chat_completions(model: dict) -> bool:
+def _is_chat_completions(model: dict[str, Any]) -> bool:
     api = model.get("api")
     if isinstance(api, dict) and api:
         return "chat-completions" in api
     return model.get("recommended_api", "chat-completions") == "chat-completions"
 
 
-def _is_free(model: dict) -> bool:
+def _is_free(model: dict[str, Any]) -> bool:
     text = (model.get("cost") or {}).get("text") or {}
     return (
         (text.get("input") or {}).get("price") == 0

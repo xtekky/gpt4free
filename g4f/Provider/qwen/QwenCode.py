@@ -5,7 +5,7 @@ import json
 import time
 import asyncio
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from ...typing import Messages, AsyncResult
 from ..template import OpenaiTemplate
@@ -27,7 +27,7 @@ class QwenCode(OpenaiTemplate):
     client = QwenContentGenerator(QwenOAuth2Client())
 
     @classmethod
-    async def get_quota(cls, api_key: Optional[str] = None, **kwargs) -> dict:
+    async def get_quota(cls, api_key: Optional[str] = None, **kwargs) -> dict[str, Any]:
         creads = await cls.client.get_valid_token()
         del creads["token"]  # Remove token from quota response
         return creads
@@ -123,7 +123,7 @@ class QwenCode(OpenaiTemplate):
         return None
 
 
-async def main(args: Optional[list[str]] = None):
+async def main(args: Optional[list[str]] = None) -> None:
     """CLI entry point for QwenCode authentication."""
     import argparse
 
@@ -225,7 +225,7 @@ Examples:
         parser.print_help()
 
 
-def cli_main(args: Optional[list[str]] = None):
+def cli_main(args: Optional[list[str]] = None) -> None:
     """Synchronous CLI entry point for setup.py console_scripts."""
     asyncio.run(main(args))
 

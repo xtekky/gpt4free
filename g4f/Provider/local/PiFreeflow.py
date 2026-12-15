@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 from urllib.parse import urlsplit
 
 from ..template import OpenaiTemplate
@@ -132,7 +132,7 @@ class PiFreeflow(OpenaiTemplate):
             yield chunk
 
     @classmethod
-    async def get_health(cls, api_key: Optional[str] = None, **kwargs) -> dict:
+    async def get_health(cls, api_key: Optional[str] = None, **kwargs) -> dict[str, Any]:
         if api_key is None:
             api_key = get_api_key()
         return await cls.probe_health(f"{get_base_url()}/models", api_key)

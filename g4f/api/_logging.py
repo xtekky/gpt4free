@@ -3,7 +3,7 @@ import sys, logging
 # from loguru import logger
 
 
-def __exception_handle(e_type, e_value, e_traceback):
+def __exception_handle(e_type, e_value, e_traceback) -> None:
     if issubclass(e_type, KeyboardInterrupt):
         print("\nBye...")
         sys.exit(0)
@@ -28,7 +28,7 @@ def __exception_handle(e_type, e_value, e_traceback):
 #        )
 
 
-def hook_except_handle():
+def hook_except_handle() -> None:
     sys.excepthook = __exception_handle
 
 

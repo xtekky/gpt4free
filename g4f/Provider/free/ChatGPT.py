@@ -19,7 +19,7 @@ class Conversation(JsonConversation):
     (via its /c/<conversation_id> url) instead of starting a new one.
     """
 
-    def __init__(self, model: str):
+    def __init__(self, model: str) -> None:
         self.model = model
         self.conversation_id: str = None
         self.message_id: str = None

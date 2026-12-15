@@ -105,7 +105,7 @@ PARAMETER_EXAMPLES = {
 }
 
 
-async def wait_for(response: AsyncIterator, timeout: Optional[int] = None) -> AsyncIterator:
+async def wait_for(response: AsyncIterator[Any], timeout: Optional[int] = None) -> AsyncIterator[Any]:
     try:
         if timeout is not None:
             while True:
@@ -194,7 +194,7 @@ class AbstractProvider(BaseProvider):
         }
         if as_json:
 
-            def get_type_as_var(annotation: type, key: str, default):
+            def get_type_as_var(annotation: type[Any], key: str, default):
                 if key in PARAMETER_EXAMPLES:
                     if key == "messages" and not cls.supports_system_message:
                         return [PARAMETER_EXAMPLES[key][-1]]
@@ -260,7 +260,7 @@ class AbstractProvider(BaseProvider):
             str: A string listing the supported parameters.
         """
 
-        def get_type_name(annotation: type) -> str:
+        def get_type_name(annotation: type[Any]) -> str:
             return (
                 getattr(annotation, "__name__", str(annotation))
                 if annotation is not Parameter.empty
@@ -325,7 +325,7 @@ class AsyncGeneratorProvider(AbstractProvider):
     default_reasoning_effort = "none"
 
     @classmethod
-    async def get_quota(cls, api_key: Optional[str] = None, **kwargs) -> dict:
+    async def get_quota(cls, api_key: Optional[str] = None, **kwargs) -> dict[str, Any]:
         """Get the quota information for the API key."""
         if not api_key and cls.needs_auth:
             raise MissingAuthError("API key is required.")
@@ -339,7 +339,7 @@ class AsyncGeneratorProvider(AbstractProvider):
                 return await response.json()
 
     @classmethod
-    async def probe_health(cls, url: str, api_key: Optional[str] = None) -> dict:
+    async def probe_health(cls, url: str, api_key: Optional[str] = None) -> dict[str, Any]:
         """GET a single health URL and report the outcome without raising."""
         if cls.quota_url:
             return {"url": cls.quota_url, "status": 0, "ok": True, "quota": await cls.get_quota(api_key)}
@@ -364,7 +364,7 @@ class AsyncGeneratorProvider(AbstractProvider):
             return {"url": url, "status": 0, "ok": False, "quota": None, "error": str(e)}
 
     @classmethod
-    async def get_health(cls, api_key: Optional[str] = None, **kwargs) -> dict:
+    async def get_health(cls, api_key: Optional[str] = None, **kwargs) -> dict[str, Any]:
         """Check provider availability.
 
         Only ever issues a GET against ``health_url`` (falling back to
@@ -407,11 +407,11 @@ class ProviderModelMixin:
     default_model: str = None
     models: list[str] = []
     model_aliases: Optional[dict[str, str]] = None
-    models_count: dict = {}
-    image_models: list = []
-    vision_models: list = []
-    video_models: list = []
-    audio_models: dict = {}
+    models_count: dict[str, Any] = {}
+    image_models: list[Any] = []
+    vision_models: list[Any] = []
+    video_models: list[Any] = []
+    audio_models: dict[str, Any] = {}
     last_model: str = None
     models_loaded: bool = False
     models_tags: dict[str, list[str]] = None
@@ -458,7 +458,7 @@ MODEL_CAPABILITY_TAGS = ("image", "vision", "audio", "video")
 def get_model_tags(
     provider,
     model_id: str,
-    model: str | dict | None = None,
+    model: str | dict[str, Any] | None = None,
     extra_tags: Optional[list[str]] = None,
 ) -> list[str]:
     """
@@ -470,7 +470,7 @@ def get_model_tags(
     """
     tags: list[str] = []
 
-    def add(tag):
+    def add(tag) -> None:
         if tag and tag not in tags:
             tags.append(tag)
 
@@ -502,7 +502,7 @@ def get_model_tags(
 
 class RaiseErrorMixin:
     @staticmethod
-    def raise_error(data: dict, status: Optional[int] = None, headers=None):
+    def raise_error(data: dict[str, Any], status: Optional[int] = None, headers=None):
         """Raise the error in an API error body. *headers* (the response's)
         supply Retry-After, stored on the error as ``retry_after``."""
         message = None
@@ -562,7 +562,7 @@ class AuthFileMixin:
         return Path(get_cookies_dir()) / f"auth_{safe_name}.json"
 
     @classmethod
-    def delete_cache_file(cls):
+    def delete_cache_file(cls) -> None:
         cache_file = cls.get_cache_file()
         if cache_file.exists():
             try:
@@ -579,7 +579,7 @@ class AsyncAuthedProvider(AsyncGeneratorProvider, AuthFileMixin):
         return AuthResult()
 
     @classmethod
-    def reset_auth(cls):
+    def reset_auth(cls) -> None:
         """
         Invalidate cached authentication after an auth failure.
 

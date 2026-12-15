@@ -20,7 +20,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
 from urllib.parse import urlparse
 
 from ..config import get_cache_dir
@@ -56,7 +56,7 @@ def _store_path() -> Path:
 _LOAD_FROM_STORE = False
 
 
-def _load() -> List[Dict]:
+def _load() -> List[Dict[str, Any]]:
     if not _LOAD_FROM_STORE:
         return []
     path = _store_path()
@@ -71,7 +71,7 @@ def _load() -> List[Dict]:
     return data if isinstance(data, list) else []
 
 
-def _save(triggers: List[Dict]) -> None:
+def _save(triggers: List[Dict[str, Any]]) -> None:
     path = _store_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
@@ -79,7 +79,7 @@ def _save(triggers: List[Dict]) -> None:
     tmp.replace(path)
 
 
-def _normalise_source(source: Optional[Dict], prompt: str) -> Dict:
+def _normalise_source(source: Optional[Dict[str, Any]], prompt: str) -> Dict[str, Any]:
     source = dict(source or {})
     if not source.get("url"):
         match = _URL_RE.search(prompt or "")
@@ -134,7 +134,7 @@ def _extract_interval(prompt: str) -> int:
     return 900
 
 
-def parse_trigger_prompt(prompt: str, source: Optional[Dict] = None) -> Dict:
+def parse_trigger_prompt(prompt: str, source: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Turn a natural-language request into a trigger definition.
 
     This is intentionally heuristic and side-effect free: the caller can show
@@ -192,7 +192,7 @@ def parse_trigger_prompt(prompt: str, source: Optional[Dict] = None) -> Dict:
     }
 
 
-def _sanitise_trigger(data: Dict) -> Dict:
+def _sanitise_trigger(data: Dict[str, Any]) -> Dict[str, Any]:
     if not isinstance(data, dict):
         raise ValueError("Trigger must be an object")
     prompt = str(data.get("prompt") or data.get("name") or "").strip()
@@ -210,19 +210,19 @@ def _sanitise_trigger(data: Dict) -> Dict:
     return base
 
 
-def list_triggers() -> List[Dict]:
+def list_triggers() -> List[Dict[str, Any]]:
     with _STORE_LOCK:
         return _load()
 
 
-def get_trigger(trigger_id: str) -> Optional[Dict]:
+def get_trigger(trigger_id: str) -> Optional[Dict[str, Any]]:
     for trigger in list_triggers():
         if trigger.get("id") == trigger_id:
             return trigger
     return None
 
 
-def create_trigger(data: Dict) -> Dict:
+def create_trigger(data: Dict[str, Any]) -> Dict[str, Any]:
     trigger = _sanitise_trigger(data)
     # Guard against duplicate ids when a client re-submits one.
     with _STORE_LOCK:
@@ -235,7 +235,7 @@ def create_trigger(data: Dict) -> Dict:
     return trigger
 
 
-def update_trigger(trigger_id: str, patch: Dict) -> Optional[Dict]:
+def update_trigger(trigger_id: str, patch: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     with _STORE_LOCK:
         triggers = _load()
         for index, trigger in enumerate(triggers):
@@ -260,7 +260,7 @@ def delete_trigger(trigger_id: str) -> bool:
         return True
 
 
-def _matches(trigger: Dict, item: Dict) -> bool:
+def _matches(trigger: Dict[str, Any], item: Dict[str, Any]) -> bool:
     keywords = [
         str(keyword).strip().lower()
         for keyword in (trigger.get("condition") or {}).get("keywords") or []
@@ -275,7 +275,7 @@ def _matches(trigger: Dict, item: Dict) -> bool:
     return any(keyword in haystack for keyword in keywords)
 
 
-async def _source_items(trigger: Dict, timeout: float = 20.0) -> List[Dict]:
+async def _source_items(trigger: Dict[str, Any], timeout: float = 20.0) -> List[Dict[str, Any]]:
     source = trigger.get("source") or {}
     source_type = (source.get("type") or "").lower()
     if source_type == "rss" and source.get("url"):
@@ -314,11 +314,11 @@ async def _source_items(trigger: Dict, timeout: float = 20.0) -> List[Dict]:
     ]
 
 
-def _item_key(item: Dict) -> str:
+def _item_key(item: Dict[str, Any]) -> str:
     return str(item.get("id") or item.get("link") or item.get("title") or "")
 
 
-async def run_trigger(trigger_id: str, timeout: float = 20.0) -> Dict:
+async def run_trigger(trigger_id: str, timeout: float = 20.0) -> Dict[str, Any]:
     """Fetch a trigger's source and emit notifications for new matches."""
     trigger = get_trigger(trigger_id)
     if trigger is None:
@@ -383,11 +383,11 @@ def _update_run_state(trigger_id: str, seen: Optional[List[str]] = None, error: 
         _save(triggers)
 
 
-def run_trigger_sync(trigger_id: str, timeout: float = 20.0) -> Dict:
+def run_trigger_sync(trigger_id: str, timeout: float = 20.0) -> Dict[str, Any]:
     return run_async(run_trigger(trigger_id, timeout=timeout))
 
 
-def due_triggers(now: Optional[float] = None) -> List[Dict]:
+def due_triggers(now: Optional[float] = None) -> List[Dict[str, Any]]:
     """Return enabled triggers whose interval has elapsed."""
     now_ms = (now if now is not None else time.time()) * 1000
     due = []
@@ -400,5 +400,5 @@ def due_triggers(now: Optional[float] = None) -> List[Dict]:
     return due
 
 
-async def run_due_triggers(timeout: float = 20.0) -> List[Dict]:
+async def run_due_triggers(timeout: float = 20.0) -> List[Dict[str, Any]]:
     return [await run_trigger(trigger["id"], timeout=timeout) for trigger in due_triggers()]

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pydantic import BaseModel, Field, model_validator
-from typing import Literal, Union, Optional
+from typing import Any, Literal, Union, Optional
 
 from ..typing import Messages
 
@@ -19,10 +19,10 @@ class RequestConfig(BaseModel):
     stop: Union[list[str], str, None] = None
     api_key: Optional[Union[str, dict[str, str]]] = None
     web_search: Optional[Union[str, bool]] = None
-    conversation: Optional[dict] = None
+    conversation: Optional[dict[str, Any]] = None
     timeout: Optional[int] = None
     stream_timeout: Optional[int] = None
-    tool_calls: list = Field(
+    tool_calls: list[Any] = Field(
         default=[],
         examples=[
             [
@@ -46,12 +46,12 @@ class RequestConfig(BaseModel):
     reasoning_effort: Optional[
         Literal["none", "low", "medium", "high", "xhigh"]
     ] = None
-    logit_bias: Optional[dict] = None
-    audio: Optional[dict] = None
-    response_format: Optional[dict] = None
+    logit_bias: Optional[dict[str, Any]] = None
+    audio: Optional[dict[str, Any]] = None
+    response_format: Optional[dict[str, Any]] = None
     download_media: bool = False
     raw: bool = False
-    extra_body: Optional[dict] = None
+    extra_body: Optional[dict[str, Any]] = None
     prompt_cache_key: Optional[str] = None
     # When set (or when env G4F_TOOL_EMULATION=1), the server will attempt to
     # emulate OpenAI tool_calls for providers that don't support tools natively.
@@ -69,9 +69,9 @@ class ChatCompletionsConfig(RequestConfig):
     image: Optional[str] = None
     image_name: Optional[str] = None
     images: Optional[list[tuple[str, str]]] = None
-    tools: Optional[list] = None
+    tools: Optional[list[Any]] = None
     parallel_tool_calls: Optional[bool] = None
-    tool_choice: Optional[Union[str, dict]] = None
+    tool_choice: Optional[Union[str, dict[str, Any]]] = None
     conversation_id: Optional[str] = None
 
 
@@ -87,19 +87,19 @@ class MessagesConfig(BaseModel):
 
     model: str = Field(default="")
     messages: Messages = Field(examples=[[{"role": "user", "content": "Hello"}]])
-    system: Optional[Union[str, list]] = None
+    system: Optional[Union[str, list[Any]]] = None
     max_tokens: int = 4096
     stream: bool = False
     temperature: Optional[float] = None
     top_p: Optional[float] = None
     top_k: Optional[int] = None
     stop_sequences: Optional[list[str]] = None
-    metadata: Optional[dict] = None
-    tools: Optional[list] = None
-    tool_choice: Optional[Union[str, dict]] = None
+    metadata: Optional[dict[str, Any]] = None
+    tools: Optional[list[Any]] = None
+    tool_choice: Optional[Union[str, dict[str, Any]]] = None
     provider: Optional[str] = None
     api_key: Optional[Union[str, dict[str, str]]] = None
-    conversation: Optional[dict] = None
+    conversation: Optional[dict[str, Any]] = None
     conversation_id: Optional[str] = None
     timeout: Optional[int] = None
     stream_timeout: Optional[int] = None
@@ -108,12 +108,12 @@ class MessagesConfig(BaseModel):
     images: Optional[list[tuple[str, str]]] = None
     media: Optional[list[tuple[str, str]]] = None
     web_search: Optional[Union[str, bool]] = None
-    response_format: Optional[dict] = None
+    response_format: Optional[dict[str, Any]] = None
     reasoning_effort: Optional[
         Literal["none", "low", "medium", "high", "xhigh"]
     ] = None
     raw: bool = False
-    extra_body: Optional[dict] = None
+    extra_body: Optional[dict[str, Any]] = None
     tool_emulation: Optional[bool] = None
 
 
@@ -132,7 +132,7 @@ class ImageGenerationConfig(BaseModel):
     n: Optional[int] = None
     negative_prompt: Optional[str] = None
     resolution: Optional[str] = None
-    audio: Optional[dict] = None
+    audio: Optional[dict[str, Any]] = None
     download_media: bool = True
 
     @model_validator(mode="before")

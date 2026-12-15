@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import json
-from typing import Optional, AsyncIterator
+from typing import Any, Optional, AsyncIterator
 from aiohttp import ClientSession, FormData
 
 from ....typing import AsyncResult, Messages
@@ -25,7 +25,7 @@ from .... import debug
 
 
 class Conversation(JsonConversation):
-    def __init__(self, token: str, chatID: str, characterID: str = 1):
+    def __init__(self, token: str, chatID: str, characterID: str = 1) -> None:
         self.token = token
         self.chatID = chatID
         self.characterID = characterID
@@ -41,7 +41,7 @@ class HailuoAI(AsyncAuthedProvider, ProviderModelMixin):
     default_model = "minimax"
 
     @classmethod
-    async def on_auth_async(cls, proxy: Optional[str] = None, **kwargs) -> AsyncIterator:
+    async def on_auth_async(cls, proxy: Optional[str] = None, **kwargs) -> AsyncIterator[Any]:
         login_url = os.environ.get("G4F_LOGIN_URL")
         if login_url:
             yield RequestLogin(cls.label, login_url)

@@ -1,5 +1,5 @@
 from __future__ import annotations
-from typing import Optional
+from typing import Any, Optional
 
 try:
     from curl_cffi.requests import AsyncSession, Response
@@ -8,7 +8,7 @@ try:
 except ImportError:
     # Fallback for systems where curl_cffi is not available or causes illegal instruction errors
     class AsyncSession:
-        def __init__(self, *args, **kwargs):
+        def __init__(self, *args, **kwargs) -> None:
             raise ImportError("curl_cffi is not available on this platform")
 
     class Response:
@@ -95,7 +95,7 @@ if has_curl_cffi:
             """Asynchronously iterate over the response content."""
             return self.inner.aiter_content()
 
-        async def sse(self) -> AsyncGenerator[dict, None]:
+        async def sse(self) -> AsyncGenerator[dict[str, Any], None]:
             """Asynchronously iterate over the Server-Sent Events of the response."""
             async for line in self.iter_lines():
                 if line.startswith(b"data: "):
@@ -132,7 +132,7 @@ if has_curl_cffi:
                 )
             return self
 
-        async def __aexit__(self, *args):
+        async def __aexit__(self, *args) -> None:
             """Asynchronously exit the runtime context for the response object."""
             await self.inner.aclose()
 
@@ -204,11 +204,11 @@ if has_curl_cffi:
 else:
     # Fallback classes when curl_cffi is not available
     class StreamResponse:
-        def __init__(self, *args, **kwargs):
+        def __init__(self, *args, **kwargs) -> None:
             raise ImportError("curl_cffi is not available on this platform")
 
     class StreamSession:
-        def __init__(self, *args, **kwargs):
+        def __init__(self, *args, **kwargs) -> None:
             raise ImportError("curl_cffi is not available on this platform")
 
 
@@ -242,7 +242,7 @@ if has_curl_cffi and has_curl_ws:
             self.url: str = url
             if "autoping" in kwargs:
                 del kwargs["autoping"]
-            self.options: dict = kwargs
+            self.options: dict[str, Any] = kwargs
             self.inner = None
             self._closed: bool = False
 
@@ -257,7 +257,7 @@ if has_curl_cffi and has_curl_ws:
         async def __aenter__(self):
             return await self._connect()
 
-        async def __aexit__(self, *args):
+        async def __aexit__(self, *args) -> None:
             await self.close()
 
         @property
@@ -271,7 +271,7 @@ if has_curl_cffi and has_curl_ws:
                 return closed()
             return bool(closed)
 
-        async def close(self):
+        async def close(self) -> None:
             self._closed = True
             if self.inner is not None:
                 inner_close = getattr(self.inner, "close", None)
@@ -308,7 +308,7 @@ if has_curl_cffi and has_curl_ws:
             data = await self.receive_str(**kwargs)
             return data, 0
 
-        async def send_str(self, data: str):
+        async def send_str(self, data: str) -> None:
             await self._connect()
             if hasattr(self.inner, "send_str"):
                 # curl_cffi >= 0.16
@@ -319,7 +319,7 @@ if has_curl_cffi and has_curl_ws:
                 )
                 await method(data.encode(), CurlWsFlag.TEXT)
 
-        async def send(self, data):
+        async def send(self, data) -> None:
             await self._connect()
             if hasattr(self.inner, "send_str"):
                 # curl_cffi >= 0.16

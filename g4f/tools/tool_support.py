@@ -7,7 +7,7 @@ import typing
 from typing import Any, Callable, Dict, List, Optional, Union
 
 
-def _py_type_to_json_type(py_type: Any) -> tuple[str, Optional[dict]]:
+def _py_type_to_json_type(py_type: Any) -> tuple[str, Optional[dict[str, Any]]]:
     """Map Python type annotation to JSON schema type string and optional schema detail."""
     if py_type is inspect.Parameter.empty or py_type is None:
         return "string", None
@@ -46,7 +46,7 @@ def _py_type_to_json_type(py_type: Any) -> tuple[str, Optional[dict]]:
     return "string", None
 
 
-def function_to_tool_def(func: Callable) -> dict:
+def function_to_tool_def(func: Callable[..., Any]) -> dict[str, Any]:
     """Convert a Python function into an OpenAI-compatible tool definition dictionary."""
     name = getattr(func, "__name__", str(func))
     doc = getattr(func, "__doc__", "") or ""
@@ -59,7 +59,7 @@ def function_to_tool_def(func: Callable) -> dict:
         sig = None
         hints = {}
 
-    properties: dict[str, dict] = {}
+    properties: dict[str, dict[str, Any]] = {}
     required: list[str] = []
 
     if sig:
@@ -95,7 +95,7 @@ def function_to_tool_def(func: Callable) -> dict:
     }
 
 
-def normalize_tool_defs(tools: Any) -> list[dict]:
+def normalize_tool_defs(tools: Any) -> list[dict[str, Any]]:
     """Normalize various tool definition formats into standard OpenAI tool dictionaries.
 
     Supported inputs:
@@ -109,7 +109,7 @@ def normalize_tool_defs(tools: Any) -> list[dict]:
         return []
 
     tool_list = tools if isinstance(tools, (list, tuple)) else [tools]
-    normalized: list[dict] = []
+    normalized: list[dict[str, Any]] = []
 
     for t in tool_list:
         if callable(t) and not isinstance(t, dict):
@@ -183,7 +183,7 @@ def normalize_tool_defs(tools: Any) -> list[dict]:
     return normalized
 
 
-def normalize_tool_calls(tool_calls: Any) -> list[dict]:
+def normalize_tool_calls(tool_calls: Any) -> list[dict[str, Any]]:
     """Normalize tool call representations into standard OpenAI tool call dictionaries.
 
     Returns a list of dicts:
@@ -196,7 +196,7 @@ def normalize_tool_calls(tool_calls: Any) -> list[dict]:
         tool_calls = tool_calls.get_list()
 
     calls_list = tool_calls if isinstance(tool_calls, (list, tuple)) else [tool_calls]
-    normalized: list[dict] = []
+    normalized: list[dict[str, Any]] = []
 
     for idx, tc in enumerate(calls_list):
         if not isinstance(tc, dict):
@@ -259,7 +259,7 @@ def normalize_tool_calls(tool_calls: Any) -> list[dict]:
 
     return normalized
 
-def normalize_stream_tool_calls(tool_calls: Any, start_index: int = 0) -> list[dict]:
+def normalize_stream_tool_calls(tool_calls: Any, start_index: int = 0) -> list[dict[str, Any]]:
     """Normalize tool call fragments for OpenAI-compatible streaming deltas.
 
     Ensures every ``delta.tool_calls`` entry conforms to the OpenAI streaming
@@ -278,7 +278,7 @@ def normalize_stream_tool_calls(tool_calls: Any, start_index: int = 0) -> list[d
     if not isinstance(tool_calls, (list, tuple)):
         return []
 
-    normalized: list[dict] = []
+    normalized: list[dict[str, Any]] = []
     for offset, tc in enumerate(tool_calls):
         if not isinstance(tc, dict):
             continue
@@ -377,7 +377,7 @@ def _parse_dsml_attributes(raw: str) -> dict[str, str]:
     return attrs
 
 
-def _parse_dsml_tool_calls(text: str) -> list[dict]:
+def _parse_dsml_tool_calls(text: str) -> list[dict[str, Any]]:
     """Parse DeepSeek DSML tool calls emitted as text.
 
     Example::
@@ -408,7 +408,7 @@ def _parse_dsml_tool_calls(text: str) -> list[dict]:
         re.DOTALL | re.IGNORECASE,
     )
 
-    calls: list[dict] = []
+    calls: list[dict[str, Any]] = []
     for invoke_m in invoke_re.finditer(text):
         invoke_attrs = _parse_dsml_attributes(invoke_m.group(1) or "")
         name = invoke_attrs.get("name", "").strip()
@@ -439,7 +439,7 @@ def _parse_dsml_tool_calls(text: str) -> list[dict]:
     return calls
 
 
-def parse_tool_calls_from_text(content: str, tool_names: Optional[list[str]] = None) -> list[dict]:
+def parse_tool_calls_from_text(content: str, tool_names: Optional[list[str]] = None) -> list[dict[str, Any]]:
     """Parse tool calls from arbitrary LLM response text.
 
     Supports:
@@ -452,7 +452,7 @@ def parse_tool_calls_from_text(content: str, tool_names: Optional[list[str]] = N
     if not content:
         return []
 
-    calls: list[dict] = []
+    calls: list[dict[str, Any]] = []
     text = content.strip()
 
     # 1. Check stringified tool call header format [Tool call: NAME]
@@ -557,9 +557,9 @@ def parse_tool_calls_from_text(content: str, tool_names: Optional[list[str]] = N
     return []
 
 
-def _extract_calls_from_json_obj(obj: Any) -> list[dict]:
+def _extract_calls_from_json_obj(obj: Any) -> list[dict[str, Any]]:
     """Helper to extract tool call dicts from a parsed JSON object or array."""
-    calls: list[dict] = []
+    calls: list[dict[str, Any]] = []
     if isinstance(obj, dict):
         if isinstance(obj.get("tool_calls"), list):
             for item in obj["tool_calls"]:
@@ -595,7 +595,7 @@ def _extract_calls_from_json_obj(obj: Any) -> list[dict]:
     return calls
 
 
-def filter_tool_calls_by_names(calls: list[dict], tool_names: Optional[list[str]] = None) -> list[dict]:
+def filter_tool_calls_by_names(calls: list[dict[str, Any]], tool_names: Optional[list[str]] = None) -> list[dict[str, Any]]:
     """Filter candidate tool calls against allowed tool_names if provided."""
     if not tool_names:
         return calls

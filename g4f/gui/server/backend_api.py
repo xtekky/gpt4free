@@ -16,7 +16,7 @@ from hashlib import sha256
 from functools import lru_cache
 from flask import Flask, Response, redirect, request, jsonify, send_from_directory
 from werkzeug.exceptions import NotFound
-from typing import Optional, Generator
+from typing import Any, Optional, Generator
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qsl, urlencode, urlunsplit
 
@@ -139,7 +139,7 @@ def _get_webmcp_server():
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
-def safe_iter_generator(generator: Generator) -> Generator:
+def safe_iter_generator(generator: Generator[Any, Any, Any]) -> Generator[Any, Any, Any]:
     start = next(generator)
 
     def iter_generator():
@@ -573,10 +573,10 @@ class Backend_Api(Api):
             today = datetime.date.today()
             date_list = [today - datetime.timedelta(days=i) for i in range(days)]
 
-            per_day: list = []
-            models: dict = {}
-            providers: dict = {}
-            users: dict = {}
+            per_day: list[Any] = []
+            models: dict[str, Any] = {}
+            providers: dict[str, Any] = {}
+            users: dict[str, Any] = {}
             totals = {
                 "requests": 0,
                 "prompt_tokens": 0,
@@ -1205,7 +1205,7 @@ class Backend_Api(Api):
                 return jsonify(chat_data), 200
 
         @self.app.route("/backend-api/v2/chat/<share_id>", methods=["POST"])
-        def upload_chat(share_id: str) -> dict:
+        def upload_chat(share_id: str) -> dict[str, Any]:
             chat_data = {**request.json}
             updated = chat_data.get("updated", 0)
             share_id = secure_filename(share_id)

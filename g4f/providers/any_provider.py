@@ -128,7 +128,7 @@ class AnyModelProviderMixin(ProviderModelMixin):
         return filtered
 
     @classmethod
-    async def update_model_map(cls):
+    async def update_model_map(cls) -> None:
         await cls.create_model_map()
         file = os.path.join(os.path.dirname(__file__), "any_model_map.py")
         with open(file, "w", encoding="utf-8") as f:
@@ -140,7 +140,7 @@ class AnyModelProviderMixin(ProviderModelMixin):
                 )
 
     @classmethod
-    async def create_model_map(cls):
+    async def create_model_map(cls) -> None:
         cls.audio_models = []
         cls.image_models = []
         cls.vision_models = []

@@ -391,7 +391,7 @@ REFRESH_INTERVAL_SECONDS = 15 * 60
 
 # Async state
 _lock = asyncio.Lock()
-_task: Optional[asyncio.Task] = None
+_task: Optional[asyncio.Task[Any]] = None
 _stop_event = asyncio.Event()
 
 

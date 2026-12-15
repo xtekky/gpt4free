@@ -12,7 +12,7 @@ from g4f.client import AsyncClient, Client
 from g4f.client.stubs import ChatCompletionMessage
 
 
-def new_convert_message_to_dict(message: BaseMessage) -> dict:
+def new_convert_message_to_dict(message: BaseMessage) -> dict[str, Any]:
     message_dict: Dict[str, Any]
     if isinstance(message, ChatCompletionMessage):
         message_dict = {"role": message.role, "content": message.content}
@@ -39,7 +39,7 @@ class ChatAI(ChatOpenAI):
     model_name: str = Field(default="gpt-4o", alias="model")
 
     @classmethod
-    def validate_environment(cls, values: dict) -> dict:
+    def validate_environment(cls, values: dict[str, Any]) -> dict[str, Any]:
         client_params = {
             "api_key": values["api_key"] if "api_key" in values else None,
             "provider": values["model_kwargs"]["provider"]

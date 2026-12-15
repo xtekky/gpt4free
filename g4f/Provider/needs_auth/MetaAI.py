@@ -36,7 +36,7 @@ class MetaAI(AsyncGeneratorProvider, ProviderModelMixin):
     working = True
     default_model = "meta-ai"
 
-    def __init__(self, proxy: Optional[str] = None, connector: Optional[BaseConnector] = None):
+    def __init__(self, proxy: Optional[str] = None, connector: Optional[BaseConnector] = None) -> None:
         self.session = ClientSession(
             connector=get_connector(connector, proxy), headers=DEFAULT_HEADERS
         )
@@ -50,7 +50,7 @@ class MetaAI(AsyncGeneratorProvider, ProviderModelMixin):
         async for chunk in cls(proxy).prompt(format_prompt(messages)):
             yield chunk
 
-    async def update_access_token(self, birthday: str = "1999-01-01"):
+    async def update_access_token(self, birthday: str = "1999-01-01") -> None:
         url = "https://www.meta.ai/api/graphql/"
         payload = {
             "lsd": self.lsd,

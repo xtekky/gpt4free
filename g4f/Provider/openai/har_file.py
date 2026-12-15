@@ -9,7 +9,7 @@ import uuid
 import random
 from urllib.parse import unquote
 from copy import deepcopy
-from typing import Optional
+from typing import Any, Optional
 
 try:
     from .crypt import decrypt, encrypt
@@ -30,10 +30,10 @@ conversation_url = "https://chatgpt.com/c/"
 
 
 class RequestConfig:
-    cookies: dict = None
-    headers: dict = None
+    cookies: dict[str, Any] = None
+    headers: dict[str, Any] = None
     access_token: str = None
-    proof_token: list = None
+    proof_token: list[Any] = None
     turnstile_token: str = None
     arkose_request: arkReq = None
     arkose_token: str = None
@@ -41,7 +41,7 @@ class RequestConfig:
 
 
 class arkReq:
-    def __init__(self, arkURL, arkBx, arkHeader, arkBody, arkCookies, userAgent):
+    def __init__(self, arkURL, arkBx, arkHeader, arkBody, arkCookies, userAgent) -> None:
         self.arkURL = arkURL
         self.arkBx = arkBx
         self.arkHeader = arkHeader
@@ -65,7 +65,7 @@ def get_har_files():
     return harPath
 
 
-def readHAR(request_config: RequestConfig):
+def readHAR(request_config: RequestConfig) -> None:
     for path in get_har_files():
         with open(path, "rb") as file:
             try:
@@ -112,7 +112,7 @@ def readHAR(request_config: RequestConfig):
                         debug.log(f"Error on read headers: {e}")
 
 
-def get_headers(entry) -> dict:
+def get_headers(entry) -> dict[str, Any]:
     return {
         h["name"].lower(): h["value"]
         for h in entry["request"]["headers"]

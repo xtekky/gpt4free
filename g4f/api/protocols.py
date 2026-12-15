@@ -131,7 +131,7 @@ def _text_from_blocks(content: Any) -> str:
     return "\n".join(parts)
 
 
-def _simplify_content(parts: list) -> Any:
+def _simplify_content(parts: list[Any]) -> Any:
     """Collapse a list of OpenAI content parts to a string when text-only."""
     if not parts:
         return ""
@@ -140,7 +140,7 @@ def _simplify_content(parts: list) -> Any:
     return parts
 
 
-def _usage_numbers(usage: Any) -> tuple:
+def _usage_numbers(usage: Any) -> tuple[Any, ...]:
     prompt = _get(usage, "prompt_tokens", 0) or _get(usage, "input_tokens", 0) or 0
     completion = _get(usage, "completion_tokens", 0) or _get(usage, "output_tokens", 0) or 0
     details = _get(usage, "completion_tokens_details")
@@ -155,7 +155,7 @@ def _usage_numbers(usage: Any) -> tuple:
 # Normalisation of g4f outputs                                                #
 # --------------------------------------------------------------------------- #
 
-def _normalize_tool_call(tool_call: Any, position: int) -> dict:
+def _normalize_tool_call(tool_call: Any, position: int) -> dict[str, Any]:
     function = _get(tool_call, "function") or {}
     index = _get(tool_call, "index")
     arguments = _get(function, "arguments", "")
@@ -171,7 +171,7 @@ def is_normalized(chunk: Any) -> bool:
     return isinstance(chunk, dict) and "tool_calls" in chunk and "text" in chunk and "choices" not in chunk
 
 
-def normalize_chunk(chunk: Any) -> dict:
+def normalize_chunk(chunk: Any) -> dict[str, Any]:
     """Turn a g4f ChatCompletionChunk (object or dict) into a flat dict.
 
     Returns {"text", "reasoning", "tool_calls", "finish_reason", "usage",
@@ -211,7 +211,7 @@ def normalize_chunk(chunk: Any) -> dict:
     return out
 
 
-def normalize_completion(result: Any) -> dict:
+def normalize_completion(result: Any) -> dict[str, Any]:
     """Normalise a non-streaming g4f ChatCompletion."""
     choices = _get(result, "choices") or []
     message = _get(choices[0], "message") if choices else {}
@@ -251,11 +251,11 @@ class _ToolCallAccumulator:
     "delta" (call["delta"] holds the new argument text).
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.calls = OrderedDict()
-        self._by_index: dict = {}
+        self._by_index: dict[str, Any] = {}
 
-    def feed(self, tool_calls: Iterable[dict]) -> Iterator[tuple]:
+    def feed(self, tool_calls: Iterable[dict[str, Any]]) -> Iterator[tuple[Any, ...]]:
         for tc in tool_calls:
             key = None
             if tc.get("id") and tc["id"] in self.calls:
@@ -308,7 +308,7 @@ def _budget_to_effort(budget: Optional[int]) -> str:
     return "xhigh"
 
 
-def _anthropic_image_part(block: dict) -> Optional[dict]:
+def _anthropic_image_part(block: dict[str, Any]) -> Optional[dict[str, Any]]:
     source = block.get("source") or {}
     if source.get("type") == "base64":
         media_type = source.get("media_type", "image/png")
@@ -318,7 +318,7 @@ def _anthropic_image_part(block: dict) -> Optional[dict]:
     return None
 
 
-def anthropic_tools_to_chat(tools: Optional[list]) -> Optional[list]:
+def anthropic_tools_to_chat(tools: Optional[list[Any]]) -> Optional[list[Any]]:
     if not tools:
         return None
     converted = []
@@ -352,8 +352,8 @@ def anthropic_tool_choice_to_chat(tool_choice: Any) -> Any:
     return None
 
 
-def anthropic_messages_to_chat(system: Any, messages: list) -> list:
-    chat: list = []
+def anthropic_messages_to_chat(system: Any, messages: list[Any]) -> list[Any]:
+    chat: list[Any] = []
     system_text = _text_from_blocks(system) if system else ""
     if system_text:
         chat.append({"role": "system", "content": system_text})
@@ -382,14 +382,14 @@ def anthropic_messages_to_chat(system: Any, messages: list) -> list:
                     })
                 elif kind == "thinking" and block.get("thinking"):
                     thinking.append(block["thinking"])
-            entry: dict = {"role": "assistant", "content": "".join(texts)}
+            entry: dict[str, Any] = {"role": "assistant", "content": "".join(texts)}
             if tool_calls:
                 entry["tool_calls"] = tool_calls
             if thinking:
                 entry["reasoning_content"] = "\n".join(thinking)
             chat.append(entry)
             continue
-        parts: list = []
+        parts: list[Any] = []
         for block in content or []:
             if isinstance(block, str):
                 parts.append({"type": "text", "text": block})
@@ -421,9 +421,9 @@ def anthropic_messages_to_chat(system: Any, messages: list) -> list:
     return chat
 
 
-def anthropic_request_to_chat(body: dict) -> dict:
+def anthropic_request_to_chat(body: dict[str, Any]) -> dict[str, Any]:
     """Translate an Anthropic Messages request body into chat kwargs."""
-    kwargs: dict = {
+    kwargs: dict[str, Any] = {
         "messages": anthropic_messages_to_chat(body.get("system"), body.get("messages") or []),
         "max_tokens": body.get("max_tokens"),
         "temperature": body.get("temperature"),
@@ -443,18 +443,18 @@ def anthropic_request_to_chat(body: dict) -> dict:
     return {k: v for k, v in kwargs.items() if v is not None}
 
 
-def _sse(event: str, data: dict) -> str:
+def _sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {_dumps(data)}\n\n"
 
 
-def anthropic_error(message: str, error_type: str = "api_error") -> dict:
+def anthropic_error(message: str, error_type: str = "api_error") -> dict[str, Any]:
     return {"type": "error", "error": {"type": error_type, "message": message}}
 
 
 class AnthropicStreamEncoder:
     """Turns normalised chat chunks into Anthropic Messages SSE events."""
 
-    def __init__(self, model: str, input_tokens: int = 0, message_id: Optional[str] = None):
+    def __init__(self, model: str, input_tokens: int = 0, message_id: Optional[str] = None) -> None:
         self.model = model
         self.message_id = message_id or _new_id("msg_")
         self.input_tokens = input_tokens
@@ -500,7 +500,7 @@ class AnthropicStreamEncoder:
         self.block = None
         self.tool_key = None
 
-    def _open_block(self, kind: str, content_block: dict) -> Iterator[str]:
+    def _open_block(self, kind: str, content_block: dict[str, Any]) -> Iterator[str]:
         yield from self._close_block()
         self.index += 1
         self.block = kind
@@ -576,9 +576,9 @@ class AnthropicStreamEncoder:
         yield _sse("error", anthropic_error(message, error_type))
 
 
-def chat_completion_to_anthropic(result: Any, model: str, input_tokens: int = 0) -> dict:
+def chat_completion_to_anthropic(result: Any, model: str, input_tokens: int = 0) -> dict[str, Any]:
     data = normalize_completion(result)
-    content: list = []
+    content: list[Any] = []
     if data["reasoning"]:
         content.append({"type": "thinking", "thinking": data["reasoning"], "signature": _new_id("g4f_sig_", 32)})
     if data["text"]:
@@ -613,7 +613,7 @@ def _responses_content_to_parts(content: Any) -> Any:
         return ""
     if isinstance(content, str):
         return content
-    parts: list = []
+    parts: list[Any] = []
     for block in content if isinstance(content, list) else [content]:
         if isinstance(block, str):
             parts.append({"type": "text", "text": block})
@@ -634,7 +634,7 @@ def _responses_content_to_parts(content: Any) -> Any:
     return _simplify_content(parts)
 
 
-def responses_tools_to_chat(tools: Optional[list]) -> Optional[list]:
+def responses_tools_to_chat(tools: Optional[list[Any]]) -> Optional[list[Any]]:
     if not tools:
         return None
     converted = []
@@ -673,8 +673,8 @@ def responses_tool_choice_to_chat(tool_choice: Any) -> Any:
     return None
 
 
-def responses_input_to_chat(input_value: Any, instructions: Optional[str] = None) -> list:
-    chat: list = []
+def responses_input_to_chat(input_value: Any, instructions: Optional[str] = None) -> list[Any]:
+    chat: list[Any] = []
     if instructions:
         chat.append({"role": "system", "content": instructions})
     if input_value is None:
@@ -682,7 +682,7 @@ def responses_input_to_chat(input_value: Any, instructions: Optional[str] = None
     if isinstance(input_value, str):
         chat.append({"role": "user", "content": input_value})
         return chat
-    pending_reasoning: list = []
+    pending_reasoning: list[Any] = []
     for item in input_value:
         if isinstance(item, str):
             chat.append({"role": "user", "content": item})
@@ -732,7 +732,7 @@ def responses_input_to_chat(input_value: Any, instructions: Optional[str] = None
     return chat
 
 
-def responses_request_to_chat(body: dict, history: Optional[list] = None) -> dict:
+def responses_request_to_chat(body: dict[str, Any], history: Optional[list[Any]] = None) -> dict[str, Any]:
     messages = responses_input_to_chat(body.get("input"), body.get("instructions"))
     if history:
         history = list(history)
@@ -742,7 +742,7 @@ def responses_request_to_chat(body: dict, history: Optional[list] = None) -> dic
             messages = messages[:1] + history + messages[1:]
         else:
             messages = history + messages
-    kwargs: dict = {
+    kwargs: dict[str, Any] = {
         "messages": messages,
         "max_tokens": body.get("max_output_tokens") or body.get("max_tokens"),
         "temperature": body.get("temperature"),
@@ -770,35 +770,35 @@ def responses_request_to_chat(body: dict, history: Optional[list] = None) -> dic
 class ResponseStore:
     """Small in-memory LRU used to resolve previous_response_id."""
 
-    def __init__(self, maxsize: int = 256):
+    def __init__(self, maxsize: int = 256) -> None:
         self.maxsize = maxsize
         self._items = OrderedDict()
 
-    def get(self, response_id: Optional[str]) -> Optional[list]:
+    def get(self, response_id: Optional[str]) -> Optional[list[Any]]:
         if not response_id or response_id not in self._items:
             return None
         self._items.move_to_end(response_id)
         return self._items[response_id]
 
-    def put(self, response_id: str, messages: list) -> None:
+    def put(self, response_id: str, messages: list[Any]) -> None:
         self._items[response_id] = messages
         self._items.move_to_end(response_id)
         while len(self._items) > self.maxsize:
             self._items.popitem(last=False)
 
-    def pop(self, response_id: str) -> Optional[list]:
+    def pop(self, response_id: str) -> Optional[list[Any]]:
         return self._items.pop(response_id, None)
 
     def __len__(self) -> int:
         return len(self._items)
 
 
-def responses_output_to_messages(output: list) -> list:
+def responses_output_to_messages(output: list[Any]) -> list[Any]:
     """Convert Responses output items back into chat history messages."""
     return responses_input_to_chat(output)
 
 
-def _output_text(output: list) -> str:
+def _output_text(output: list[Any]) -> str:
     return "".join(
         c.get("text", "")
         for item in output if item.get("type") == "message"
@@ -806,8 +806,8 @@ def _output_text(output: list) -> str:
     )
 
 
-def _response_object(response_id: str, model: str, status: str, output: list, usage: Optional[dict],
-                     body: Optional[dict] = None, created_at: Optional[int] = None) -> dict:
+def _response_object(response_id: str, model: str, status: str, output: list[Any], usage: Optional[dict[str, Any]],
+                     body: Optional[dict[str, Any]] = None, created_at: Optional[int] = None) -> dict[str, Any]:
     body = body or {}
     return {
         "id": response_id,
@@ -836,7 +836,7 @@ def _response_object(response_id: str, model: str, status: str, output: list, us
     }
 
 
-def _responses_usage(input_tokens: int, output_tokens: int, reasoning_tokens: int = 0) -> dict:
+def _responses_usage(input_tokens: int, output_tokens: int, reasoning_tokens: int = 0) -> dict[str, Any]:
     return {
         "input_tokens": input_tokens,
         "input_tokens_details": {"cached_tokens": 0},
@@ -849,8 +849,8 @@ def _responses_usage(input_tokens: int, output_tokens: int, reasoning_tokens: in
 class ResponsesStreamEncoder:
     """Turns normalised chat chunks into OpenAI Responses SSE events."""
 
-    def __init__(self, model: str, body: Optional[dict] = None, input_tokens: int = 0,
-                 response_id: Optional[str] = None):
+    def __init__(self, model: str, body: Optional[dict[str, Any]] = None, input_tokens: int = 0,
+                 response_id: Optional[str] = None) -> None:
         self.model = model
         self.body = body or {}
         self.response_id = response_id or _new_id("resp_", 32)
@@ -859,10 +859,10 @@ class ResponsesStreamEncoder:
         self.output_tokens = 0
         self.reasoning_tokens = 0
         self.sequence = 0
-        self.output: list = []
-        self.current: Optional[dict] = None  # open output item
+        self.output: list[Any] = []
+        self.current: Optional[dict[str, Any]] = None  # open output item
         self.current_kind: Optional[str] = None
-        self.tool_items: dict = {}
+        self.tool_items: dict[str, Any] = {}
         self.tools = _ToolCallAccumulator()
         self.started = False
         self.finished = False
@@ -874,7 +874,7 @@ class ResponsesStreamEncoder:
         self.sequence += 1
         return _sse(event_type, payload)
 
-    def snapshot(self, status: str) -> dict:
+    def snapshot(self, status: str) -> dict[str, Any]:
         usage = None
         if status != "in_progress":
             usage = _responses_usage(self.input_tokens, self.output_tokens, self.reasoning_tokens)
@@ -913,7 +913,7 @@ class ResponsesStreamEncoder:
         self.current = None
         self.current_kind = None
 
-    def _open(self, kind: str, item: dict) -> Iterator[str]:
+    def _open(self, kind: str, item: dict[str, Any]) -> Iterator[str]:
         yield from self._close()
         self.output.append(item)
         self.current, self.current_kind = item, kind
@@ -1010,10 +1010,10 @@ class ResponsesStreamEncoder:
         yield self._event("response.failed", response=snapshot)
 
 
-def chat_completion_to_responses(result: Any, model: str, body: Optional[dict] = None,
-                                 input_tokens: int = 0, response_id: Optional[str] = None) -> dict:
+def chat_completion_to_responses(result: Any, model: str, body: Optional[dict[str, Any]] = None,
+                                 input_tokens: int = 0, response_id: Optional[str] = None) -> dict[str, Any]:
     data = normalize_completion(result)
-    output: list = []
+    output: list[Any] = []
     if data["reasoning"]:
         output.append({"id": _new_id("rs_", 32), "type": "reasoning",
                        "summary": [{"type": "summary_text", "text": data["reasoning"]}]})
@@ -1069,7 +1069,7 @@ def gemini_schema_to_json_schema(schema: Any) -> Any:
     return out
 
 
-def gemini_tools_to_chat(tools: Optional[list]) -> Optional[list]:
+def gemini_tools_to_chat(tools: Optional[list[Any]]) -> Optional[list[Any]]:
     if not tools:
         return None
     converted = []
@@ -1090,7 +1090,7 @@ def gemini_tools_to_chat(tools: Optional[list]) -> Optional[list]:
     return converted or None
 
 
-def gemini_tool_config_to_chat(tool_config: Optional[dict]) -> Any:
+def gemini_tool_config_to_chat(tool_config: Optional[dict[str, Any]]) -> Any:
     if not tool_config:
         return None
     cfg = tool_config.get("functionCallingConfig") or tool_config.get("function_calling_config") or {}
@@ -1105,23 +1105,23 @@ def gemini_tool_config_to_chat(tool_config: Optional[dict]) -> Any:
     return "auto"
 
 
-def gemini_contents_to_chat(contents: list, system_instruction: Any = None) -> list:
-    chat: list = []
+def gemini_contents_to_chat(contents: list[Any], system_instruction: Any = None) -> list[Any]:
+    chat: list[Any] = []
     if system_instruction:
         if isinstance(system_instruction, dict):
             system_instruction = system_instruction.get("parts") or []
         text = _text_from_blocks(system_instruction)
         if text:
             chat.append({"role": "system", "content": text})
-    pending: dict = {}
+    pending: dict[str, Any] = {}
     for content in contents or []:
         if isinstance(content, str):
             chat.append({"role": "user", "content": content})
             continue
         role = "assistant" if content.get("role") == "model" else "user"
-        parts_out: list = []
-        tool_calls: list = []
-        thinking: list = []
+        parts_out: list[Any] = []
+        tool_calls: list[Any] = []
+        thinking: list[Any] = []
         for part in content.get("parts") or []:
             if not isinstance(part, dict):
                 continue
@@ -1161,7 +1161,7 @@ def gemini_contents_to_chat(contents: list, system_instruction: Any = None) -> l
                 if uri:
                     parts_out.append({"type": "image_url", "image_url": {"url": uri}})
         if role == "assistant":
-            entry: dict = {"role": "assistant", "content": _text_from_blocks(parts_out)}
+            entry: dict[str, Any] = {"role": "assistant", "content": _text_from_blocks(parts_out)}
             if tool_calls:
                 entry["tool_calls"] = tool_calls
             if thinking:
@@ -1173,9 +1173,9 @@ def gemini_contents_to_chat(contents: list, system_instruction: Any = None) -> l
     return chat
 
 
-def gemini_request_to_chat(body: dict) -> dict:
+def gemini_request_to_chat(body: dict[str, Any]) -> dict[str, Any]:
     gen = body.get("generationConfig") or body.get("generation_config") or {}
-    kwargs: dict = {
+    kwargs: dict[str, Any] = {
         "messages": gemini_contents_to_chat(
             body.get("contents") or [],
             body.get("systemInstruction") or body.get("system_instruction"),
@@ -1207,11 +1207,11 @@ def gemini_request_to_chat(body: dict) -> dict:
     return {k: v for k, v in kwargs.items() if v is not None}
 
 
-def gemini_error(message: str, code: int = 500, status: str = "INTERNAL") -> dict:
+def gemini_error(message: str, code: int = 500, status: str = "INTERNAL") -> dict[str, Any]:
     return {"error": {"code": code, "message": message, "status": status}}
 
 
-def _gemini_usage(prompt: int, completion: int, reasoning: int = 0) -> dict:
+def _gemini_usage(prompt: int, completion: int, reasoning: int = 0) -> dict[str, Any]:
     usage = {
         "promptTokenCount": prompt,
         "candidatesTokenCount": max(0, completion - reasoning),
@@ -1231,28 +1231,28 @@ class GeminiStreamEncoder:
     format when ?alt=sse is not requested).
     """
 
-    def __init__(self, model: str, input_tokens: int = 0, sse: bool = True):
+    def __init__(self, model: str, input_tokens: int = 0, sse: bool = True) -> None:
         self.model = model
         self.response_id = _new_id("", 24)
         self.input_tokens = input_tokens
         self.output_tokens = 0
         self.reasoning_tokens = 0
         self.tools = _ToolCallAccumulator()
-        self.emitted_calls: set = set()
+        self.emitted_calls: set[Any] = set()
         self.finish_reason: Optional[str] = None
         self.sse = sse
         self.count = 0
         self.finished = False
 
-    def _wrap(self, payload: dict) -> str:
+    def _wrap(self, payload: dict[str, Any]) -> str:
         self.count += 1
         if self.sse:
             return f"data: {_dumps(payload)}\n\n"
         prefix = "[" if self.count == 1 else ",\r\n"
         return prefix + _dumps(payload)
 
-    def _chunk(self, parts: list, finish: Optional[str] = None, usage: bool = False) -> dict:
-        candidate: dict = {"content": {"role": "model", "parts": parts}, "index": 0}
+    def _chunk(self, parts: list[Any], finish: Optional[str] = None, usage: bool = False) -> dict[str, Any]:
+        candidate: dict[str, Any] = {"content": {"role": "model", "parts": parts}, "index": 0}
         if finish:
             candidate["finishReason"] = finish
         payload = {"candidates": [candidate], "modelVersion": self.model, "responseId": self.response_id}
@@ -1260,7 +1260,7 @@ class GeminiStreamEncoder:
             payload["usageMetadata"] = _gemini_usage(self.input_tokens, self.output_tokens, self.reasoning_tokens)
         return payload
 
-    def _ready_calls(self, force: bool = False) -> list:
+    def _ready_calls(self, force: bool = False) -> list[Any]:
         parts = []
         for call in self.tools.calls.values():
             if call["id"] in self.emitted_calls:
@@ -1283,7 +1283,7 @@ class GeminiStreamEncoder:
 
     def feed(self, chunk: Any) -> Iterator[str]:
         part = normalize_chunk(chunk)
-        parts: list = []
+        parts: list[Any] = []
         if part["reasoning"]:
             tokens = estimate_tokens(part["reasoning"])
             self.output_tokens += tokens
@@ -1328,9 +1328,9 @@ class GeminiStreamEncoder:
             yield ("[" if self.count == 0 else ",\r\n") + _dumps(payload) + "]"
 
 
-def chat_completion_to_gemini(result: Any, model: str, input_tokens: int = 0) -> dict:
+def chat_completion_to_gemini(result: Any, model: str, input_tokens: int = 0) -> dict[str, Any]:
     data = normalize_completion(result)
-    parts: list = []
+    parts: list[Any] = []
     if data["reasoning"]:
         parts.append({"text": data["reasoning"], "thought": True})
     if data["text"]:

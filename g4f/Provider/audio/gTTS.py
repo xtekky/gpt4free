@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from typing import Optional
+from typing import Any, Optional
 
 try:
     from gtts import gTTS as gTTS_Service
@@ -59,7 +59,7 @@ class gTTS(AsyncGeneratorProvider, ProviderModelMixin):
         model: str,
         messages: Messages,
         prompt: Optional[str] = None,
-        audio: dict = {},
+        audio: dict[str, Any] = {},
         **kwargs,
     ) -> AsyncResult:
         prompt = get_last_message(messages, prompt)

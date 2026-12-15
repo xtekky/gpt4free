@@ -4,7 +4,7 @@ import asyncio
 import inspect
 import os
 import time
-from typing import Iterable, Optional, Sequence, Tuple, Type, Union
+from typing import Any, Iterable, Optional, Sequence, Tuple, Type, Union
 
 from .. import debug
 from ..tools.auth import AuthManager, ProviderAuthStatus
@@ -66,7 +66,7 @@ def _as_model_list(value) -> list[str]:
     return [model for model in value if isinstance(model, str) and model]
 
 
-def _static_models(provider: Type) -> list[str]:
+def _static_models(provider: Type[Any]) -> list[str]:
     """Models a provider advertises without doing network I/O."""
     result: list[str] = []
     for value in (
@@ -80,7 +80,7 @@ def _static_models(provider: Type) -> list[str]:
     return result
 
 
-def _is_media_only(provider: Type) -> bool:
+def _is_media_only(provider: Type[Any]) -> bool:
     """True for providers that should not be auto-selected for text."""
     name = getattr(provider, "__name__", "").lower()
     module = getattr(provider, "__module__", "").lower()
@@ -97,8 +97,8 @@ class ProviderRouter:
     discovery, with a timeout and a cache, so the common path stays fast.
     """
 
-    _models_cache: dict[str, Union[dict, list]] = {}
-    _lately_used: list[dict] = []
+    _models_cache: dict[str, Union[dict[str, Any], list[Any]]] = {}
+    _lately_used: list[dict[str, Any]] = []
 
     @classmethod
     def _ensure_dir(cls, path: str) -> None:
@@ -146,23 +146,23 @@ class ProviderRouter:
         cls.save_caches()
 
     @classmethod
-    def lately_used(cls) -> list[dict]:
+    def lately_used(cls) -> list[dict[str, Any]]:
         return list(cls._lately_used)
 
 
     @classmethod
-    def is_ignored(cls, provider: Type, ignored: Iterable[str] = ()) -> bool:
+    def is_ignored(cls, provider: Type[Any], ignored: Iterable[str] = ()) -> bool:
         ignored = set(ignored or ())
         name = getattr(provider, "__name__", "")
         parent = provider.get_parent() if hasattr(provider, "get_parent") else name
         return name in ignored or parent in ignored
 
     @classmethod
-    def all_providers(cls) -> list[Type]:
+    def all_providers(cls) -> list[Type[Any]]:
         """Load every provider known to ProviderLoader (names + extra APIs)."""
         from ..Provider import ProviderLoader
 
-        providers: list[Type] = []
+        providers: list[Type[Any]] = []
         seen: set[str] = set()
         for name in list(ProviderLoader.names) + list(ProviderLoader.extra):
             if name in ProviderLoader.ignored:
@@ -182,7 +182,7 @@ class ProviderRouter:
     @classmethod
     def match_model(
         cls,
-        provider: Type,
+        provider: Type[Any],
         model: str,
         provider_models: Optional[Sequence[str]] = None,
     ) -> Optional[str]:
@@ -247,7 +247,7 @@ class ProviderRouter:
         return None
 
     @classmethod
-    def _get_models_kwargs(cls, provider: Type, api_key: Optional[str]) -> dict:
+    def _get_models_kwargs(cls, provider: Type[Any], api_key: Optional[str]) -> dict[str, Any]:
         method = provider.get_models
         try:
             parameters = inspect.signature(method).parameters
@@ -268,11 +268,11 @@ class ProviderRouter:
     @classmethod
     async def get_provider_models(
         cls,
-        provider: Type,
-        api_key: Optional[str | dict] = None,
+        provider: Type[Any],
+        api_key: Optional[str | dict[str, Any]] = None,
         timeout: float = DEFAULT_PROBE_TIMEOUT,
         refresh: bool = False,
-    ) -> Union[tuple[str, ...], dict[str, dict]]:
+    ) -> Union[tuple[str, ...], dict[str, dict[str, Any]]]:
         name = getattr(provider, "__name__", str(provider))
         static = tuple(_static_models(provider))
         status: ProviderAuthStatus = AuthManager.get_auth_status(provider, api_key)
@@ -336,11 +336,11 @@ class ProviderRouter:
     @classmethod
     async def _probe(
         cls,
-        provider: Type,
+        provider: Type[Any],
         model: str,
-        api_key: Optional[str | dict],
+        api_key: Optional[str | dict[str, Any]],
         timeout: float,
-    ) -> Optional[Tuple[Type, str]]:
+    ) -> Optional[Tuple[Type[Any], str]]:
         try:
             models = await cls.get_provider_models(provider, api_key, timeout)
             alias = cls.match_model(provider, model,  list(models))
@@ -364,13 +364,13 @@ class ProviderRouter:
     async def discover(
         cls,
         model: str,
-        api_key: Optional[str | dict] = None,
-        providers: Optional[Sequence[Type]] = None,
+        api_key: Optional[str | dict[str, Any]] = None,
+        providers: Optional[Sequence[Type[Any]]] = None,
         exclude: Iterable[str] = (),
         ignored: Iterable[str] = (),
         broad: bool = False,
         timeout: float = DEFAULT_PROBE_TIMEOUT,
-    ) -> list[Type]:
+    ) -> list[Type[Any]]:
         """Find providers that expose *model* but are not in the static map.
 
         ``broad=False`` only checks providers that are either configured
@@ -410,7 +410,7 @@ class ProviderRouter:
             return []
 
         results = await asyncio.gather(*tasks, return_exceptions=True)
-        found: list[Type] = []
+        found: list[Type[Any]] = []
         for result in results:
             if isinstance(result, tuple):
                 found.append(result[0])
@@ -421,9 +421,9 @@ class ProviderRouter:
     @classmethod
     def authed_providers(
         cls,
-        api_key: Optional[str | dict] = None,
-        providers: Optional[Sequence[Type]] = None,
-    ) -> list[Type]:
+        api_key: Optional[str | dict[str, Any]] = None,
+        providers: Optional[Sequence[Type[Any]]] = None,
+    ) -> list[Type[Any]]:
         """Configured providers that can serve their default model (for auto)."""
         candidates = providers if providers is not None else cls.all_providers()
         from ..Provider import ProviderLoader
@@ -447,17 +447,17 @@ class ProviderRouter:
     @classmethod
     def rank(
         cls,
-        providers: Sequence[Type],
+        providers: Sequence[Type[Any]],
         model: str = "",
         has_tools: bool = False,
-        api_key: Optional[str | dict] = None,
+        api_key: Optional[str | dict[str, Any]] = None,
         ignored: Iterable[str] = (),
-    ) -> list[Type]:
+    ) -> list[Type[Any]]:
         """Order providers by availability, tool support and auth readiness."""
         from ..Provider import ProviderLoader
 
         ignored_names = set(ignored or ()) | set(ProviderLoader.ignored)
-        unique: list[Type] = []
+        unique: list[Type[Any]] = []
         seen: set[str] = set()
         for provider in providers:
             if not getattr(provider, "working", False):
@@ -494,7 +494,7 @@ class ProviderRouter:
             for provider in unique
         }
 
-        def score(provider: Type):
+        def score(provider: Type[Any]):
             name = getattr(provider, "__name__", str(provider))
             status = statuses[name]
             available = ProviderCircuitBreaker.is_available(name)

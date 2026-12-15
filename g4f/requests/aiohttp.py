@@ -148,7 +148,7 @@ class HttpProxyConnector(TCPConnector):
     turned into the ``Proxy-Authorization`` header by aiohttp itself.
     """
 
-    def __init__(self, proxy: str, **kwargs):
+    def __init__(self, proxy: str, **kwargs) -> None:
         from yarl import URL
 
         self._proxy_url = URL(proxy)
@@ -172,7 +172,7 @@ class StreamResponse(ClientResponse):
     async def json(self, content_type: Optional[str] = None) -> Any:
         return await super().json(content_type=content_type)
 
-    async def sse(self) -> AsyncIterator[dict]:
+    async def sse(self) -> AsyncIterator[dict[str, Any]]:
         """Asynchronously iterate over the Server-Sent Events of the response."""
         async for line in self.content:
             if line.startswith(b"data: "):
@@ -197,7 +197,7 @@ class StreamSession:
         impersonate=None,
         connector_owner: Optional[bool] = None,
         **kwargs,
-    ):
+    ) -> None:
         if proxies is None:
             proxies = {}
         if headers is None:

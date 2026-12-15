@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from typing import Optional
+from typing import Any, Optional
 
 try:
     import yt_dlp
@@ -74,10 +74,10 @@ class YouTubeProvider:
     model: "mp3" for audio only, or "high-definition" for best video
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         pass
 
-    async def search(self, query: str, max_results: int = 5) -> list[dict]:
+    async def search(self, query: str, max_results: int = 5) -> list[dict[str, Any]]:
         """
         Search YouTube for videos matching the query.
 
@@ -169,7 +169,7 @@ class YouTubeProvider:
 # Example usage (async function to test)
 
 
-async def demo():
+async def demo() -> None:
     provider = YouTubeProvider()
     results = await provider.search("Python programming", max_results=2)
     print("Search results:", results)

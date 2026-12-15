@@ -28,7 +28,7 @@ import json
 import os
 import shutil
 import tempfile
-from typing import Optional
+from typing import Any, Optional
 
 from ...typing import AsyncResult, Messages, MediaListType
 from ...errors import MissingAuthError, MissingRequirementsError, RateLimitError, ResponseError
@@ -59,7 +59,7 @@ class ToolServer:
     stopped as soon as Claude has asked for a tool, so the call reaches the
     client instead."""
 
-    def __init__(self, tools: list):
+    def __init__(self, tools: list[Any]) -> None:
         self.tools = []
         for tool in tools or []:
             function = tool.get("function", tool) if isinstance(tool, dict) else None
@@ -77,7 +77,7 @@ class ToolServer:
         self.server = await asyncio.start_server(self._serve, "127.0.0.1", 0)
         return self
 
-    async def __aexit__(self, *exc):
+    async def __aexit__(self, *exc) -> None:
         self.closed.set()
         self.server.close()
 
@@ -89,7 +89,7 @@ class ToolServer:
     def mcp_config(self) -> str:
         return json.dumps({"mcpServers": {TOOL_SERVER: {"type": "http", "url": self.url}}})
 
-    async def _serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+    async def _serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
             while not self.closed.is_set():
                 request_line = await reader.readline()
@@ -125,7 +125,7 @@ class ToolServer:
         finally:
             writer.close()
 
-    def _handle(self, message: dict) -> Optional[dict]:
+    def _handle(self, message: dict[str, Any]) -> Optional[dict[str, Any]]:
         if "id" not in message:
             return None  # notification
         method = message.get("method")
@@ -145,7 +145,7 @@ class ToolServer:
         return {"jsonrpc": "2.0", "id": message["id"], "result": result}
 
     @staticmethod
-    def _send(writer: asyncio.StreamWriter, status: int, payload: Optional[dict]):
+    def _send(writer: asyncio.StreamWriter, status: int, payload: Optional[dict[str, Any]]) -> None:
         body = json.dumps(payload).encode() if payload is not None else b""
         reason = {200: "OK", 202: "Accepted", 400: "Bad Request", 405: "Method Not Allowed"}[status]
         headers = [f"HTTP/1.1 {status} {reason}", f"Content-Length: {len(body)}"]
@@ -199,7 +199,7 @@ def get_cli_path() -> Optional[str]:
     return os.environ.get("CLAUDE_CLI_PATH") or shutil.which("claude")
 
 
-def _cli_env() -> dict:
+def _cli_env() -> dict[str, Any]:
     env = dict(os.environ)
     # An API key would make the CLI bill the API instead of the plan, and the
     # nesting markers make it refuse to start inside a Claude Code session.
@@ -237,7 +237,7 @@ class ClaudePlan(AsyncGeneratorProvider, ProviderModelMixin):
     }
 
     #: Last rate-limit report from the CLI (plan usage windows), for get_quota.
-    rate_limit_info: dict = {}
+    rate_limit_info: dict[str, Any] = {}
 
     @classmethod
     def get_models(cls, **kwargs) -> list[str]:
@@ -246,7 +246,7 @@ class ClaudePlan(AsyncGeneratorProvider, ProviderModelMixin):
         return cls.models
 
     @classmethod
-    async def get_auth_status(cls) -> dict:
+    async def get_auth_status(cls) -> dict[str, Any]:
         cli = get_cli_path()
         if not cli:
             raise MissingRequirementsError(
@@ -265,7 +265,7 @@ class ClaudePlan(AsyncGeneratorProvider, ProviderModelMixin):
             return {"loggedIn": False}
 
     @classmethod
-    async def get_quota(cls, api_key: Optional[str] = None) -> dict:
+    async def get_quota(cls, api_key: Optional[str] = None) -> dict[str, Any]:
         status = await cls.get_auth_status()
         return {
             "logged_in": status.get("loggedIn", False),
@@ -275,7 +275,7 @@ class ClaudePlan(AsyncGeneratorProvider, ProviderModelMixin):
         }
 
     @staticmethod
-    def _user_message(messages: Messages, media: MediaListType) -> dict:
+    def _user_message(messages: Messages, media: MediaListType) -> dict[str, Any]:
         chat = _history(messages)
         text = format_prompt(chat) if chat else ""
         content = []
@@ -302,7 +302,7 @@ class ClaudePlan(AsyncGeneratorProvider, ProviderModelMixin):
         messages: Messages,
         media: Optional[MediaListType] = None,
         reasoning_effort: Optional[str] = None,
-        tools: Optional[list] = None,
+        tools: Optional[list[Any]] = None,
         tool_choice=None,
         timeout: int = 600,
         **kwargs,
@@ -348,7 +348,7 @@ class ClaudePlan(AsyncGeneratorProvider, ProviderModelMixin):
                 yield chunk
 
     @classmethod
-    async def _run(cls, args: list, request: str, timeout: int) -> AsyncResult:
+    async def _run(cls, args: list[Any], request: str, timeout: int) -> AsyncResult:
         with tempfile.TemporaryDirectory(prefix="g4f-claude-") as workdir:
             proc = await asyncio.create_subprocess_exec(
                 *args,
@@ -454,7 +454,7 @@ class ClaudePlan(AsyncGeneratorProvider, ProviderModelMixin):
         yield FinishReason(STOP_REASONS.get(result.get("stop_reason"), "stop"))
 
     @staticmethod
-    def _tool_call(block: dict, arguments: str) -> dict:
+    def _tool_call(block: dict[str, Any], arguments: str) -> dict[str, Any]:
         return {
             "id": block.get("id"),
             "type": "function",

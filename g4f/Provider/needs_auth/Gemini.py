@@ -71,7 +71,7 @@ from .gemini_utils import (
     parse_google_frames as _parse_google_frames,
     raise_gemini_error as _raise_gemini_error,
 )
-from typing import Optional
+from typing import Any, Optional
 
 REQUEST_HEADERS = {
     "accept": "*/*",
@@ -174,7 +174,7 @@ def _account_prefix(auth_user: int | str | None) -> str:
     return f"/u/{quote(str(auth_user), safe='')}"
 
 
-def _merge_response_cookies(cookies: dict, response) -> dict:
+def _merge_response_cookies(cookies: dict[str, Any], response) -> dict[str, Any]:
     """Copy Set-Cookie values of *response* into *cookies*.
 
     Returns the cookies that changed.
@@ -198,7 +198,7 @@ def _make_sapisid_hash(cookies: Cookies) -> str | None:
     return f"SAPISIDHASH {timestamp}_{digest}"
 
 
-def _extract_response_content(response_part: list) -> str | None:
+def _extract_response_content(response_part: list[Any]) -> str | None:
     try:
         parts = response_part[4]
     except (IndexError, TypeError):
@@ -217,7 +217,7 @@ def _extract_response_content(response_part: list) -> str | None:
     return snapshots[-1] if snapshots else None
 
 
-def _extract_response_part(value) -> list | None:
+def _extract_response_part(value) -> list[Any] | None:
     response_parts = []
     for payload in _iter_wrb_payloads(value):
         try:
@@ -372,7 +372,7 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
     _metadata_cookie_key: tuple[str | None, str | None] | None = None
     _metadata_auth_user: int | str = None
     _account_status: int | None = None
-    _account_models: dict[str, dict] = {}
+    _account_models: dict[str, dict[str, Any]] = {}
     _account_models_fetched_at: float = 0
 
     auto_refresh = True
@@ -401,7 +401,7 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
             return False
 
     @classmethod
-    def _persist_cookies(cls, cookie_list: list) -> None:
+    def _persist_cookies(cls, cookie_list: list[Any]) -> None:
         """Save captured Google cookies as a JSON cookie file.
 
         ``read_cookie_files`` picks ``*.json`` exports up on the next
@@ -667,7 +667,7 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
         connector: BaseConnector | None = None,
         auth_user: int | str | None = None,
         **kwargs,
-    ) -> dict[str, dict]:
+    ) -> dict[str, dict[str, Any]]:
         if cookies is not None:
             cls._cookies = cookies
         elif cls._cookies is None:
@@ -713,7 +713,7 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
         conversation: Optional[Conversation] = None,
         language: str = "en",
         prompt: Optional[str] = None,
-        audio: Optional[dict] = None,
+        audio: Optional[dict[str, Any]] = None,
         auth_user: Optional[int | str] = None,
         think_override: Optional[int] = None,
         expanded_thinking: Optional[bool] = None,
@@ -1094,7 +1094,7 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
                         if reasoning:
                             reasoning = re.sub(r"<b>|</b>", "**", reasoning)
 
-                            def replace_image(match):
+                            def replace_image(match) -> str:
                                 return f"![](https:{match.group(0)})"
 
                             reasoning = re.sub(
@@ -1139,7 +1139,7 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
                     )
                     content = INTERNAL_CODE_PATTERN.sub("", content)
 
-                    def replace_link(match):
+                    def replace_link(match) -> str:
                         return f"(https://{quote_plus(unquote_plus(match.group(1)), '/?&=#')})"
 
                     content = re.sub(
@@ -1248,7 +1248,7 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
                     raise ResponseError("Gemini stream ended without a response")
 
     @classmethod
-    async def synthesize(cls, params: dict, proxy: Optional[str] = None) -> AsyncIterator[bytes]:
+    async def synthesize(cls, params: dict[str, Any], proxy: Optional[str] = None) -> AsyncIterator[bytes]:
         if "text" not in params:
             raise ValueError("Missing parameter text")
         async with ClientSession(
@@ -1296,7 +1296,7 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
         request_uuid: Optional[str] = None,
         temporary: bool = False,
         gem_id: Optional[str] = None,
-    ) -> list:
+    ) -> list[Any]:
         image_list = []
         if uploads:
             for image_url, image_name in uploads:
@@ -1353,7 +1353,7 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
         session: ClientSession,
         media: MediaListType,
         cookies: Optional[Cookies] = None,
-    ) -> list:
+    ) -> list[Any]:
         request_cookies = cookies if cookies is not None else cls._cookies
         semaphore = asyncio.Semaphore(MAX_CONCURRENT_UPLOADS)
 
@@ -1462,7 +1462,7 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
         session: ClientSession,
         cookies: Cookies,
         auth_user: Optional[int | str] = None,
-    ):
+    ) -> None:
         response_text = ""
         prefix = _account_prefix(auth_user)
         async with session.get(f"{cls.url}{prefix}/app", cookies=cookies) as response:
@@ -1751,7 +1751,7 @@ async def iter_base64_decode(chunks: AsyncIterator[bytes]) -> AsyncIterator[byte
         yield base64.b64decode(buffer + (-len(buffer) % 4) * b"=")
 
 
-async def rotate_1psidts(url, cookies: dict, proxy: str | None = None) -> str:
+async def rotate_1psidts(url, cookies: dict[str, Any], proxy: str | None = None) -> str:
     path = Path(get_cookies_dir())
     path.mkdir(parents=True, exist_ok=True)
     filename = "auth_Gemini.json"

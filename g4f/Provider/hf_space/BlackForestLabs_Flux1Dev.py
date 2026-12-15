@@ -17,7 +17,7 @@ from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
 from ..helper import format_media_prompt
 from .utils import get_zerogpu_token
 from .raise_for_status import raise_for_status
-from typing import Optional
+from typing import Any, Optional
 
 
 class BlackForestLabs_Flux1Dev(AsyncGeneratorProvider, ProviderModelMixin):
@@ -40,7 +40,7 @@ class BlackForestLabs_Flux1Dev(AsyncGeneratorProvider, ProviderModelMixin):
         method: str,
         session: StreamSession,
         conversation: JsonConversation,
-        data: Optional[list] = None,
+        data: Optional[list[Any]] = None,
     ):
         headers = {
             "accept": "application/json",
@@ -88,7 +88,7 @@ class BlackForestLabs_Flux1Dev(AsyncGeneratorProvider, ProviderModelMixin):
         num_inference_steps: int = 28,
         seed: int = 0,
         randomize_seed: bool = True,
-        cookies: Optional[dict] = None,
+        cookies: Optional[dict[str, Any]] = None,
         api_key: Optional[str] = None,
         zerogpu_uuid: str = "[object Object]",
         **kwargs,

@@ -6,7 +6,7 @@ import time
 import asyncio
 import aiohttp
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from ...typing import Messages, AsyncResult, MediaListType
 from ...errors import MissingAuthError
@@ -384,7 +384,7 @@ class GithubCopilot(OpenaiTemplate):
         return None
 
     @classmethod
-    async def get_quota(cls, api_key: Optional[str] = None) -> dict:
+    async def get_quota(cls, api_key: Optional[str] = None) -> dict[str, Any]:
         """
         Fetch and summarize current GitHub Copilot usage/quota information.
         Returns a dictionary with usage details or raises an exception on failure.
@@ -419,7 +419,7 @@ class GithubCopilot(OpenaiTemplate):
         return usage
 
 
-async def main(args: Optional[list[str]] = None):
+async def main(args: Optional[list[str]] = None) -> None:
     """CLI entry point for GitHub Copilot OAuth authentication."""
     import argparse
 
@@ -521,7 +521,7 @@ Examples:
         parser.print_help()
 
 
-def cli_main(args: Optional[list[str]] = None):
+def cli_main(args: Optional[list[str]] = None) -> None:
     """Synchronous CLI entry point for setup.py console_scripts."""
     asyncio.run(main(args))
 

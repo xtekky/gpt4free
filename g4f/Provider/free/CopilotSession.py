@@ -14,17 +14,17 @@ from ...providers.response import *
 from ...image import is_accepted_format
 from ..helper import get_last_user_message
 from ... import debug
-from typing import Optional
+from typing import Any, Optional
 
 
 class Conversation(JsonConversation):
     conversation_id: str
 
-    def __init__(self, conversation_id: str):
+    def __init__(self, conversation_id: str) -> None:
         self.conversation_id = conversation_id
 
 
-def extract_bucket_items(messages: Messages) -> list[dict]:
+def extract_bucket_items(messages: Messages) -> list[dict[str, Any]]:
     """Extract bucket items from messages content."""
     bucket_items = []
     for message in messages:
@@ -65,7 +65,7 @@ _SKIPPED_MESSAGE_TYPES = {
     "SearchQuery", "GeneratedCode", "TaskComplete", "Disengaged",
 }
 
-def _adaptive_card_text(message: dict) -> str:
+def _adaptive_card_text(message: dict[str, Any]) -> str:
     """Extract the visible text from a bot message's adaptive cards."""
     parts = []
     for card in message.get("adaptiveCards") or []:
@@ -186,7 +186,7 @@ class CopilotSession(AsyncGeneratorProvider, ProviderModelMixin):
         async with CDPSession(proxy=proxy, headless=False) as session:
             # Listen for websocket events from the chat API. Register before
             # navigating, so the chat socket created during page load is seen.
-            queue: asyncio.Queue = asyncio.Queue()
+            queue: asyncio.Queue[Any] = asyncio.Queue()
             ws_events = (
                 "Network.webSocketCreated",
                 "Network.webSocketFrameReceived",
@@ -236,7 +236,7 @@ class CopilotSession(AsyncGeneratorProvider, ProviderModelMixin):
             emitted_text = ""
             sent_conversation = False
 
-            def handle_ws_message(event: dict):
+            def handle_ws_message(event: dict[str, Any]):
                 """Handle a single CDP event and yield response chunks."""
                 nonlocal done, image_prompt, last_msg, got_response
                 nonlocal ws_request_id, ws_is_chathub, ws_conversation_id, sources

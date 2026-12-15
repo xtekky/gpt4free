@@ -69,7 +69,7 @@ class RequestTracker:
         url: str,
         headers: Optional[Mapping[str, Any]] = None,
         body: Optional[str] = None,
-    ):
+    ) -> None:
         self.method = str(method).upper()
         self.url = str(url)
         self.headers = _headers_to_dict(headers)

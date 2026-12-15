@@ -55,7 +55,7 @@ class MobileActionTool:
     """Proxy for one action implemented by the Android app."""
 
     def __init__(self, name: str, description: str, input_schema: Dict[str, Any],
-                 parameters: tuple[str, ...]):
+                 parameters: tuple[str, ...]) -> None:
         self._name = name
         self._description = description
         self._input_schema = input_schema

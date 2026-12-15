@@ -4,7 +4,7 @@ import datetime
 import os
 import time
 import json
-from typing import Optional, List
+from typing import Any, Optional, List
 from urllib.parse import urlparse
 
 try:
@@ -28,7 +28,7 @@ try:
         BrowserCookieError,
     )
 
-    def g4f(domain_name: str) -> list:
+    def g4f(domain_name: str) -> list[Any]:
         """
         Load cookies from the 'g4f' browser (if exists).
         """
@@ -54,7 +54,7 @@ try:
     has_browser_cookie3 = True
 except ImportError:
     has_browser_cookie3 = False
-    BROWSERS: List = []
+    BROWSERS: List[Any] = []
 
 from .typing import Dict, Cookies
 from .errors import MissingRequirementsError
@@ -93,7 +93,7 @@ class BrowserConfig:
         return None
 
     @classmethod
-    def load_from_env(cls):
+    def load_from_env(cls) -> None:
         cls.port = os.environ.get("G4F_BROWSER_PORT", cls.port)
         cls.host = os.environ.get("G4F_BROWSER_HOST", cls.host)
         cls.headless = os.environ.get("G4F_BROWSER_HEADLESS", str(cls.headless)).lower() in ("1", "true", "yes")
@@ -273,7 +273,7 @@ def get_cache_path(name: str) -> str:
     return path
 
 
-def _get_domain(entry: dict) -> Optional[str]:
+def _get_domain(entry: dict[str, Any]) -> Optional[str]:
     headers = entry["request"].get("headers", [])
     host_values = [
         h["value"] for h in headers if h["name"].lower() in ("host", ":authority")
@@ -284,7 +284,7 @@ def _get_domain(entry: dict) -> Optional[str]:
     return next((d for d in COOKIE_DOMAINS if d in host), None)
 
 
-def _get_headers(entry) -> dict:
+def _get_headers(entry) -> dict[str, Any]:
     return {
         h["name"].lower(): h["value"]
         for h in entry["request"]["headers"]
@@ -363,7 +363,7 @@ def _har_cookie(
     http_only: Optional[bool] = None,
     same_site: Optional[str] = None,
     expires=None,
-) -> Optional[dict]:
+) -> Optional[dict[str, Any]]:
     """Build a CDP ready cookie object, dropping cookies that are already expired."""
     if not name or value is None:
         return None
@@ -384,7 +384,7 @@ def _har_cookie(
         cookie["expires"] = expires_seconds
     return cookie
 
-def _get_har_domain(entry: dict) -> Optional[str]:
+def _get_har_domain(entry: dict[str, Any]) -> Optional[str]:
     """Return the domain of a HAR entry, falling back to the request URL host."""
     domain = _get_domain(entry)
     if domain:
@@ -392,7 +392,7 @@ def _get_har_domain(entry: dict) -> Optional[str]:
     host = urlparse(entry.get("request", {}).get("url", "")).hostname
     return host or None
 
-def _parse_har_cookies(path: str) -> List[dict]:
+def _parse_har_cookies(path: str) -> List[dict[str, Any]]:
     """Parse a HAR file and return all cookies as CDP ready cookie objects."""
     cookies = {}
     try:
@@ -428,7 +428,7 @@ def _parse_har_cookies(path: str) -> List[dict]:
                     cookies[(cookie["name"], cookie.get("domain"), cookie["path"])] = cookie
     return list(cookies.values())
 
-def read_har_cookies(dir_path: Optional[str] = None) -> List[dict]:
+def read_har_cookies(dir_path: Optional[str] = None) -> List[dict[str, Any]]:
     """
     Read all cookies from .har files in a directory as CDP ready cookie objects.
     """

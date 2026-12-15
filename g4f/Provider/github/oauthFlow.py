@@ -110,7 +110,7 @@ async def launch_browser_for_oauth(client_id: Optional[str] = None):
             return None
 
 
-async def main():
+async def main() -> None:
     """Run the OAuth flow."""
     await launch_browser_for_oauth()
 

@@ -139,9 +139,9 @@ def _js_lt(a, b) -> bool:
 
 
 class TurnstileVM:
-    def __init__(self, program: list, requirements_token: str, user_agent: str = "",
-                 script_srcs: list | None = None):
-        self.regs: dict = {}
+    def __init__(self, program: list[Any], requirements_token: str, user_agent: str = "",
+                 script_srcs: list[Any] | None = None) -> None:
+        self.regs: dict[str, Any] = {}
         self.resolved = None
         self.rejected = None
         self.op_count = 0
@@ -151,7 +151,7 @@ class TurnstileVM:
 
     # ------------------------------------------------------------------ setup
 
-    def _setup(self, program: list, requirements_token: str, user_agent: str) -> None:
+    def _setup(self, program: list[Any], requirements_token: str, user_agent: str) -> None:
         r = self.regs
         r[0] = self._op0_reenter
         r[1] = self._op1_xor
@@ -188,7 +188,7 @@ class TurnstileVM:
         r[35] = self._op35_divide
         r[9] = list(program)
 
-    def _make_window(self, user_agent: str) -> dict:
+    def _make_window(self, user_agent: str) -> dict[str, Any]:
         vm = self
 
         class Performance:
@@ -200,7 +200,7 @@ class TurnstileVM:
             """Minimal DOM element: the sentinel program measures font
             metrics of a hidden probe div (getBoundingClientRect)."""
 
-            def __init__(self, tag: str = "div"):
+            def __init__(self, tag: str = "div") -> None:
                 self.tag = tag
                 self.style: dict[str, Any] = {}
                 self._inner_text = ""
@@ -215,7 +215,7 @@ class TurnstileVM:
             def removeChild(self, child) -> None:
                 pass
 
-            def getBoundingClientRect(self) -> dict:
+            def getBoundingClientRect(self) -> dict[str, Any]:
                 # Deterministic Arial 12px metrics for the probe glyph
                 # (captured from a real desktop Chrome: 24.6875 x 18).
                 # Combining marks (U+0300-U+036F etc.) are zero-width, so a
@@ -494,7 +494,7 @@ class TurnstileVM:
 
 
 def process_turnstile_new(dx: str, requirements_token: str, user_agent: str = "",
-                          script_srcs: list | None = None) -> str:
+                          script_srcs: list[Any] | None = None) -> str:
     """Solve a sentinel turnstile challenge.
 
     Args:

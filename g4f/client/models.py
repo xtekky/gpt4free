@@ -9,7 +9,7 @@ from typing import Optional
 class ClientModels:
     def __init__(
         self, client, provider: Optional[ProviderType] = None, media_provider: Optional[ProviderType] = None
-    ):
+    ) -> None:
         self.client = client
         self.provider = provider
         self.media_provider = media_provider

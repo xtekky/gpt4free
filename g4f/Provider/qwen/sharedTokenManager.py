@@ -3,7 +3,7 @@ import json
 import time
 import asyncio
 import uuid
-from typing import Optional, Dict, Union
+from typing import Any, Optional, Dict, Union
 from .stubs import IQwenOAuth2Client, ErrorDataDict
 from pathlib import Path
 import threading
@@ -19,7 +19,7 @@ LOCK_TIMEOUT_MS = 10000
 CACHE_CHECK_INTERVAL_MS = 1000
 
 
-def isErrorResponse(response: Union[Dict, ErrorDataDict]) -> bool:
+def isErrorResponse(response: Union[Dict[str, Any], ErrorDataDict]) -> bool:
     return "error" in response
 
 
@@ -34,7 +34,7 @@ class TokenError:
 class TokenManagerError(Exception):
     def __init__(
         self, type_: str, message: str, original_error: Optional[Exception] = None
-    ):
+    ) -> None:
         super().__init__(message)
         self.type = type_
         self.original_error = original_error
@@ -45,7 +45,7 @@ class SharedTokenManager(AuthFileMixin):
     _instance: Optional["SharedTokenManager"] = None
     _lock = threading.Lock()
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.memory_cache = {
             "credentials": None,
             "file_mod_time": 0,
@@ -69,14 +69,14 @@ class SharedTokenManager(AuthFileMixin):
     def getLockFilePath(self):
         return Path(os.path.expanduser(f"~/{QWEN_DIR}/{QWEN_LOCK_FILENAME}"))
 
-    def setLockConfig(self, config: dict):
+    def setLockConfig(self, config: dict[str, Any]) -> None:
         # Optional: allow lock config override
         pass
 
-    def registerCleanupHandlers(self):
+    def registerCleanupHandlers(self) -> None:
         import atexit
 
-        def cleanup():
+        def cleanup() -> None:
             try:
                 lock_path = self.getLockFilePath()
                 lock_path.unlink()
@@ -245,13 +245,13 @@ class SharedTokenManager(AuthFileMixin):
                 await asyncio.sleep(attempt_interval / 1000)
         raise TokenManagerError(TokenError.LOCK_TIMEOUT, "Failed to acquire lock")
 
-    async def releaseLock(self, lock_path: Path):
+    async def releaseLock(self, lock_path: Path) -> None:
         try:
             await os.unlink(str(lock_path))
         except Exception:
             pass
 
-    async def saveCredentialsToFile(self, credentials: dict):
+    async def saveCredentialsToFile(self, credentials: dict[str, Any]) -> None:
         file_path = self.getCredentialFilePath()
         os.makedirs(file_path.parent, exist_ok=True)
         with open(file_path, "w") as f:
@@ -259,7 +259,7 @@ class SharedTokenManager(AuthFileMixin):
         stat = os.stat(str(file_path))
         self.memory_cache["file_mod_time"] = int(stat.st_mtime * 1000)
 
-    def isTokenValid(self, credentials: dict) -> bool:
+    def isTokenValid(self, credentials: dict[str, Any]) -> bool:
         expiry_date = credentials.get("expiry_date")
         if not expiry_date:
             return False

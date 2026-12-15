@@ -1,5 +1,5 @@
 from __future__ import annotations
-from typing import Optional
+from typing import Any, Optional
 
 """
 GLM (z.ai) provider — faithful Python port of the TypeScript reference.
@@ -115,7 +115,7 @@ class GLM(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
     # ── Fingerprint params (spoofing.ts: buildFingerprintParams) ────────────
 
     @classmethod
-    def _build_url_params(cls, token: str, user_id: str, chat_id: str = "") -> dict:
+    def _build_url_params(cls, token: str, user_id: str, chat_id: str = "") -> dict[str, Any]:
         """Build the fingerprint query params for GLM chat completion.
 
         Matches the browser's URL query params exactly (spoofing.ts).
@@ -183,7 +183,7 @@ class GLM(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
     @classmethod
     def _build_headers(
         cls, token: str, body_str: str, request_id: str, timestamp: str, user_id: str
-    ) -> dict:
+    ) -> dict[str, Any]:
         """Build the full set of headers for a GLM API call.
 
         Matches the browser's request headers exactly (spoofing.ts).
@@ -211,7 +211,7 @@ class GLM(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
     # ── Variables (spoofing.ts: buildGlmVariables) ──────────────────────────
 
     @classmethod
-    def _build_variables(cls, user_name: str = "User") -> dict:
+    def _build_variables(cls, user_name: str = "User") -> dict[str, Any]:
         """Build the variables object for the chat completion body.
 
         Includes {{USER_NAME}}, {{CURRENT_DATETIME}}, etc. (spoofing.ts).
@@ -248,13 +248,13 @@ class GLM(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
         return None
 
     @classmethod
-    def save_auth_to_cache(cls, data):
+    def save_auth_to_cache(cls, data) -> None:
         cache_file_path = cls.get_cache_file()
         with cache_file_path.open("w") as f:
             json.dump(data, f)
 
     @classmethod
-    async def login(cls, proxy: Optional[str] = None, timeout: int = 300) -> dict:
+    async def login(cls, proxy: Optional[str] = None, timeout: int = 300) -> dict[str, Any]:
         """Log in to the z.ai (GLM) account in the CDP browser.
 
         Wired to the chat UI's Login button: opens chat.z.ai visible,
@@ -321,7 +321,7 @@ class GLM(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
     # ── Models ──────────────────────────────────────────────────────────────
 
     @classmethod
-    def get_models(cls, **kwargs) -> list:
+    def get_models(cls, **kwargs) -> list[Any]:
         if not cls.models:
             if not cls.api_key:
                 # Anonymous guest token; a token captured by login()

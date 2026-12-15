@@ -18,7 +18,7 @@ MAX_NOTIFICATIONS = 200
 
 
 class NotificationStore:
-    def __init__(self, max_items: int = MAX_NOTIFICATIONS):
+    def __init__(self, max_items: int = MAX_NOTIFICATIONS) -> None:
         self._items: List[Dict[str, Any]] = []
         self._lock = threading.RLock()
         self.max_items = max_items

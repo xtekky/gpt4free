@@ -11,7 +11,7 @@ from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
 from ..helper import get_last_message
 from ...cookies import get_cookies
 from ...requests import get_nodriver, get_cookie_params_from_dict
-from typing import Optional
+from typing import Any, Optional
 
 
 class ElevenLabs(AsyncGeneratorProvider, ProviderModelMixin):
@@ -50,7 +50,7 @@ class ElevenLabs(AsyncGeneratorProvider, ProviderModelMixin):
         model: str,
         messages: Messages,
         prompt: Optional[str] = None,
-        audio: dict = {},
+        audio: dict[str, Any] = {},
         proxy: Optional[str] = None,
         **kwargs,
     ) -> AsyncResult:

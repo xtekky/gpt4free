@@ -634,7 +634,7 @@ def _compact_schema(node: Any, depth: int = 0) -> Any:
         compacted[key] = _compact_schema(value, depth + 1)
     return compacted
 
-def optimize_tools(tools: List[dict]) -> Tuple[List[dict], int, Dict[str, str]]:
+def optimize_tools(tools: List[dict[str, Any]]) -> Tuple[List[dict[str, Any]], int, Dict[str, str]]:
     """Condense tool descriptions and remove unused tools.
 
     Returns:
@@ -649,7 +649,7 @@ def optimize_tools(tools: List[dict]) -> Tuple[List[dict], int, Dict[str, str]]:
     start_len = len(_dump_tools(tools).encode("utf-8"))
 
     # ── Condense descriptions ──
-    condensed: List[dict] = []
+    condensed: List[dict[str, Any]] = []
     for tool in tools:
         if not isinstance(tool, dict) or tool.get("type") != "function":
             condensed.append(tool)
@@ -679,7 +679,7 @@ def optimize_tools(tools: List[dict]) -> Tuple[List[dict], int, Dict[str, str]]:
         condensed.append(tool)
 
     # ── Remove unused tools ──
-    filtered: List[dict] = []
+    filtered: List[dict[str, Any]] = []
     for i, tool in enumerate(condensed):
         name = _tool_name(tool)
         if name in REMOVE_TOOLS:
@@ -694,7 +694,7 @@ def optimize_tools(tools: List[dict]) -> Tuple[List[dict], int, Dict[str, str]]:
     return filtered, saved_bytes, logs
 
 
-def _dump_tools(tools: List[dict]) -> str:
+def _dump_tools(tools: List[dict[str, Any]]) -> str:
     """Stable serialization for length comparison."""
     import json
 
@@ -786,7 +786,7 @@ def dedup_messages(messages: Messages) -> tuple[Messages, int]:
 
     original_bytes = sum(_msg_bytes(m) for m in messages)
 
-    result: list = []
+    result: list[Any] = []
 
     for msg in messages:
         if not isinstance(msg, dict):
@@ -838,7 +838,7 @@ def dedup_messages(messages: Messages) -> tuple[Messages, int]:
 # ── Tool-loop detection ─────────────────────────────────────────────────────
 
 
-def _tool_call_signature(tool_calls: list) -> str:
+def _tool_call_signature(tool_calls: list[Any]) -> str:
     """Build a stable signature from a list of tool calls.
 
     Two tool-call lists with the same function names and (semantically)
@@ -1269,7 +1269,7 @@ def _trim_old_turns(messages: Messages) -> int:
 # ──────────────────────────────────────────────────────────────────────
 
 
-def _set_content(msg: dict, content: Any) -> None:
+def _set_content(msg: dict[str, Any], content: Any) -> None:
     """Set content on a message dict, handling both str and list forms."""
     msg["content"] = content
 

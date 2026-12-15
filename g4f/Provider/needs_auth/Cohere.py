@@ -9,7 +9,7 @@ from ...providers.response import FinishReason, Usage
 from ...errors import MissingAuthError
 from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
 from ... import debug
-from typing import Optional
+from typing import Any, Optional
 
 
 class Cohere(AsyncGeneratorProvider, ProviderModelMixin):
@@ -64,7 +64,7 @@ class Cohere(AsyncGeneratorProvider, ProviderModelMixin):
         top_p: Optional[float] = None,
         stop: Optional[list[str]] = None,
         stream: bool = True,
-        headers: Optional[dict] = None,
+        headers: Optional[dict[str, Any]] = None,
         impersonate: Optional[str] = None,
         **kwargs,
     ) -> AsyncResult:
@@ -138,8 +138,8 @@ class Cohere(AsyncGeneratorProvider, ProviderModelMixin):
 
     @classmethod
     def get_headers(
-        cls, stream: bool, api_key: Optional[str] = None, headers: Optional[dict] = None
-    ) -> dict:
+        cls, stream: bool, api_key: Optional[str] = None, headers: Optional[dict[str, Any]] = None
+    ) -> dict[str, Any]:
         return {
             "Accept": "text/event-stream" if stream else "application/json",
             "Content-Type": "application/json",
@@ -148,6 +148,6 @@ class Cohere(AsyncGeneratorProvider, ProviderModelMixin):
         }
 
     @classmethod
-    def raise_error(cls, data: dict):
+    def raise_error(cls, data: dict[str, Any]):
         if "error" in data:
             raise RuntimeError(f"Cohere API Error: {data['error']}")

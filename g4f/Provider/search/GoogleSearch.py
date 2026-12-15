@@ -9,6 +9,7 @@ from ...providers.response import SearchResults, format_link
 from ...requests.cdp import CDPSession
 from ... import debug
 from ..helper import get_last_user_message
+from typing import Any
 
 
 class GoogleSearch(AsyncGeneratorProvider, ProviderModelMixin):
@@ -65,7 +66,7 @@ class GoogleSearch(AsyncGeneratorProvider, ProviderModelMixin):
         finally:
             await session.close()
 
-    async def _read_search_results(session: CDPSession) -> list:
+    async def _read_search_results(session: CDPSession) -> list[Any]:
         return await session.evaluate_js("""
             (() => {
                 const results = [];

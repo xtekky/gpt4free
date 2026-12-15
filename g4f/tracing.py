@@ -122,7 +122,7 @@ class RequestTrace:
     branch on whether Langfuse is configured.
     """
 
-    def __init__(self, observation: Any = None, trace_id: Optional[str] = None):
+    def __init__(self, observation: Any = None, trace_id: Optional[str] = None) -> None:
         self._observation = observation
         self.trace_id = trace_id
         self._output_parts: list[str] = []

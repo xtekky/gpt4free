@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 
 @dataclass
@@ -290,7 +290,7 @@ def _extract_error(output: str) -> str:
 
 def apply_patch_with_fallback(
     patch_content: str, target_file: str, backup: bool = True, dry_run: bool = False
-) -> dict:
+) -> dict[str, Any]:
     """
     Apply patch with automatic fallback detection.
     Tries system patch first, falls back to Python implementation on failure.

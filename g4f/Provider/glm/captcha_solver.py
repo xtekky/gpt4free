@@ -1,4 +1,5 @@
 from __future__ import annotations
+from typing import Any
 
 """
 Aliyun Captcha V3 solver for the GLM (z.ai) provider.
@@ -61,7 +62,7 @@ USER_AGENT = (
 )
 
 # In-process cache for the solved captcha token.
-_cached_token: dict = {"verify_param": None, "expires_at": 0.0}
+_cached_token: dict[str, Any] = {"verify_param": None, "expires_at": 0.0}
 # Serialises concurrent solves so we never launch more than one browser solve
 # at the same time for the same process.
 _solve_lock: Optional[asyncio.Lock] = None
@@ -157,7 +158,7 @@ async def _intercept_and_fulfill(page, page_url: str, html: str) -> None:
         )
     )
 
-    async def on_request_paused(event, page=None):
+    async def on_request_paused(event, page=None) -> None:
         request = event.request
         url = request.url
         # Only fulfil the top-level document navigation to chat.z.ai.

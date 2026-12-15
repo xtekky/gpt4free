@@ -57,7 +57,7 @@ import re
 import time
 import operator
 from dataclasses import dataclass, field
-from typing import Optional, Dict, List, Tuple
+from typing import Any, Optional, Dict, List, Tuple
 
 try:
     import yaml
@@ -88,11 +88,11 @@ class QuotaCache:
 
     ttl: float = 300  # seconds
 
-    _cache: Dict[str, dict] = {}
+    _cache: Dict[str, dict[str, Any]] = {}
     _timestamps: Dict[str, float] = {}
 
     @classmethod
-    def get(cls, provider_name: str) -> Optional[dict]:
+    def get(cls, provider_name: str) -> Optional[dict[str, Any]]:
         """Return the cached quota dict for *provider_name*, or ``None``."""
         if provider_name in cls._cache:
             if time.time() - cls._timestamps.get(provider_name, 0) < cls.ttl:
@@ -103,7 +103,7 @@ class QuotaCache:
         return None
 
     @classmethod
-    def set(cls, provider_name: str, quota: dict) -> None:
+    def set(cls, provider_name: str, quota: dict[str, Any]) -> None:
         """Store *quota* for *provider_name*."""
         cls._cache[provider_name] = quota
         cls._timestamps[provider_name] = time.time()
@@ -299,7 +299,7 @@ def _parse_atom(tokens, pos, variables):
 
 def evaluate_condition(
     condition: str,
-    quota: Optional[Dict],
+    quota: Optional[Dict[str, Any]],
     error_count: int,
 ) -> bool:
     """Evaluate a provider condition string.
@@ -470,7 +470,7 @@ def _resolve_provider(provider_name: str):
     raise ValueError(f"Provider not found: {provider_name!r}")
 
 
-async def _get_quota_cached(provider) -> Optional[dict]:
+async def _get_quota_cached(provider) -> Optional[dict[str, Any]]:
     """Return quota info for *provider*, using the cache when possible."""
     name = getattr(provider, "__name__", str(provider))
     cached = QuotaCache.get(name)
@@ -491,7 +491,7 @@ async def _get_quota_cached(provider) -> Optional[dict]:
 def _check_condition(
     route_cfg: ProviderRouteConfig,
     provider,
-    quota: Optional[dict],
+    quota: Optional[dict[str, Any]],
 ) -> bool:
     """Return ``True`` if the provider satisfies the route condition."""
     if not route_cfg.condition:

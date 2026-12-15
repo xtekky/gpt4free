@@ -13,7 +13,7 @@ import json
 import os
 import re
 import time
-from typing import Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
 from urllib.parse import quote_plus, urlencode
 
 from .catalog import get_api, resolve_apis, serialize_api
@@ -46,14 +46,14 @@ def _headers(api_id: str = "") -> Dict[str, str]:
     return headers
 
 
-async def _get_json(session, url: str, params: Optional[Dict] = None, headers=None):
+async def _get_json(session, url: str, params: Optional[Dict[str, Any]] = None, headers=None):
     async with session.get(url, params=params, headers=headers or _headers()) as response:
         if response.status >= 400:
             raise ValueError(f"HTTP {response.status} from {url}")
         return await response.json(content_type=None)
 
 
-async def _get_text(session, url: str, params: Optional[Dict] = None, headers=None):
+async def _get_text(session, url: str, params: Optional[Dict[str, Any]] = None, headers=None):
     async with session.get(url, params=params, headers=headers or _headers()) as response:
         if response.status >= 400:
             raise ValueError(f"HTTP {response.status} from {url}")
@@ -85,7 +85,7 @@ async def fetch_page(
     max_words: int = 600,
     timeout: float = 15.0,
     allow_local: bool = False,
-) -> Dict:
+) -> Dict[str, Any]:
     _validate_url(url, allow_local=allow_local)
     started = time.time()
     client_timeout = getattr(session, "_timeout", None)
@@ -136,7 +136,7 @@ async def fast_browse(
     timeout: float = 15.0,
     concurrency: int = 6,
     allow_local: bool = False,
-) -> List[Dict]:
+) -> List[Dict[str, Any]]:
     """Fetch several URLs concurrently and return readable text."""
     import aiohttp
 
@@ -147,7 +147,7 @@ async def fast_browse(
     client_timeout = aiohttp.ClientTimeout(total=timeout)
 
     async with aiohttp.ClientSession(timeout=client_timeout) as session:
-        async def run(url: str) -> Dict:
+        async def run(url: str) -> Dict[str, Any]:
             async with semaphore:
                 return await fetch_page(
                     session,
@@ -160,7 +160,7 @@ async def fast_browse(
         return list(await asyncio.gather(*(run(url) for url in urls)))
 
 
-def browse(urls: Iterable[str], **kwargs) -> List[Dict]:
+def browse(urls: Iterable[str], **kwargs) -> List[Dict[str, Any]]:
     return run_async(fast_browse(urls, **kwargs))
 
 
@@ -170,8 +170,8 @@ def _result(
     url: str,
     snippet: str = "",
     published: str = "",
-    extra: Optional[Dict] = None,
-) -> Dict:
+    extra: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     result = {
         "api": api,
         "title": _clean(title),
@@ -185,7 +185,7 @@ def _result(
     return result
 
 
-async def _search_wikipedia(session, query: str, limit: int) -> List[Dict]:
+async def _search_wikipedia(session, query: str, limit: int) -> List[Dict[str, Any]]:
     data = await _get_json(
         session,
         "https://en.wikipedia.org/w/api.php",
@@ -211,7 +211,7 @@ async def _search_wikipedia(session, query: str, limit: int) -> List[Dict]:
     return results
 
 
-async def _search_hackernews(session, query: str, limit: int) -> List[Dict]:
+async def _search_hackernews(session, query: str, limit: int) -> List[Dict[str, Any]]:
     data = await _get_json(
         session,
         "https://hn.algolia.com/api/v1/search",
@@ -229,7 +229,7 @@ async def _search_hackernews(session, query: str, limit: int) -> List[Dict]:
     ]
 
 
-async def _search_reddit(session, query: str, limit: int) -> List[Dict]:
+async def _search_reddit(session, query: str, limit: int) -> List[Dict[str, Any]]:
     data = await _get_json(
         session,
         "https://www.reddit.com/search.json",
@@ -253,7 +253,7 @@ async def _search_reddit(session, query: str, limit: int) -> List[Dict]:
     return results
 
 
-async def _search_arxiv(session, query: str, limit: int) -> List[Dict]:
+async def _search_arxiv(session, query: str, limit: int) -> List[Dict[str, Any]]:
     text = await _get_text(
         session,
         "https://export.arxiv.org/api/query",
@@ -276,7 +276,7 @@ async def _search_arxiv(session, query: str, limit: int) -> List[Dict]:
     ]
 
 
-async def _search_github(session, query: str, limit: int) -> List[Dict]:
+async def _search_github(session, query: str, limit: int) -> List[Dict[str, Any]]:
     data = await _get_json(
         session,
         "https://api.github.com/search/repositories",
@@ -295,7 +295,7 @@ async def _search_github(session, query: str, limit: int) -> List[Dict]:
     ]
 
 
-async def _search_searxng(session, query: str, limit: int) -> List[Dict]:
+async def _search_searxng(session, query: str, limit: int) -> List[Dict[str, Any]]:
     base = (os.environ.get("G4F_SEARXNG_URL") or "").rstrip("/")
     if not base:
         raise ValueError("G4F_SEARXNG_URL is not configured")
@@ -310,7 +310,7 @@ async def _search_searxng(session, query: str, limit: int) -> List[Dict]:
     ]
 
 
-async def _search_brave(session, query: str, limit: int) -> List[Dict]:
+async def _search_brave(session, query: str, limit: int) -> List[Dict[str, Any]]:
     key = os.environ.get("BRAVE_API_KEY")
     if not key:
         raise ValueError("BRAVE_API_KEY is not configured")
@@ -326,7 +326,7 @@ async def _search_brave(session, query: str, limit: int) -> List[Dict]:
     ]
 
 
-async def _search_tavily(session, query: str, limit: int) -> List[Dict]:
+async def _search_tavily(session, query: str, limit: int) -> List[Dict[str, Any]]:
     key = os.environ.get("TAVILY_API_KEY")
     headers = {
         **_headers(),
@@ -368,7 +368,7 @@ def _keenable_endpoint(path: str):
     return f"{_KEENABLE_BASE}/{path}/public", headers
 
 
-async def _search_keenable(session, query: str, limit: int) -> List[Dict]:
+async def _search_keenable(session, query: str, limit: int) -> List[Dict[str, Any]]:
     url, headers = _keenable_endpoint("search")
     async with session.post(
         url,
@@ -391,7 +391,7 @@ async def _search_keenable(session, query: str, limit: int) -> List[Dict]:
     ]
 
 
-async def _fetch_keenable(session, url: str, max_chars: int = 20000) -> Dict:
+async def _fetch_keenable(session, url: str, max_chars: int = 20000) -> Dict[str, Any]:
     endpoint, headers = _keenable_endpoint("fetch")
     async with session.get(
         endpoint,
@@ -403,7 +403,7 @@ async def _fetch_keenable(session, url: str, max_chars: int = 20000) -> Dict:
         return await response.json(content_type=None)
 
 
-async def _search_serper(session, query: str, limit: int) -> List[Dict]:
+async def _search_serper(session, query: str, limit: int) -> List[Dict[str, Any]]:
     key = os.environ.get("SERPER_API_KEY")
     if not key:
         raise ValueError("SERPER_API_KEY is not configured")
@@ -432,7 +432,7 @@ def _specstream_headers() -> Dict[str, str]:
     return {**_headers(), "Authorization": f"Bearer {key}"}
 
 
-async def _specstream_data(response) -> Dict:
+async def _specstream_data(response) -> Dict[str, Any]:
     """Return the ``data`` envelope of a SpecStream response or raise with its error message."""
     if response.status >= 400:
         message = ""
@@ -451,7 +451,7 @@ async def _specstream_data(response) -> Dict:
     return body["data"]
 
 
-async def _search_specstream(session, query: str, limit: int) -> List[Dict]:
+async def _search_specstream(session, query: str, limit: int) -> List[Dict[str, Any]]:
     headers = _specstream_headers()
     async with session.get(
         f"{_SPECSTREAM_BASE}/web-search",
@@ -472,7 +472,7 @@ async def _search_specstream(session, query: str, limit: int) -> List[Dict]:
     ]
 
 
-async def _fetch_specstream(session, urls: List[str]) -> List[Dict]:
+async def _fetch_specstream(session, urls: List[str]) -> List[Dict[str, Any]]:
     """Extract pages as markdown; only results with ``status == "ok"`` are returned."""
     headers = _specstream_headers()
     async with session.post(
@@ -510,7 +510,7 @@ def _json_from_text(text: str):
     return None
 
 
-def _parse_mcp_response(text: str) -> Optional[Dict]:
+def _parse_mcp_response(text: str) -> Optional[Dict[str, Any]]:
     """Parse an MCP JSON-RPC response delivered as JSON or text/event-stream."""
     candidates = []
     for line in (text or "").splitlines():
@@ -531,11 +531,11 @@ async def _mcp_call(
     session,
     url: str,
     tool: str,
-    arguments: Dict,
-    headers: Optional[Dict] = None,
+    arguments: Dict[str, Any],
+    headers: Optional[Dict[str, Any]] = None,
     timeout: float = 25.0,
     session_id: Optional[str] = None,
-) -> Dict:
+) -> Dict[str, Any]:
     """Call a tool on a streamable-HTTP MCP server (JSON or SSE response)."""
     payload = {
         "jsonrpc": "2.0",
@@ -570,7 +570,7 @@ async def _mcp_call(
     return data.get("result", data)
 
 
-def _mcp_content_text(result: Dict) -> str:
+def _mcp_content_text(result: Dict[str, Any]) -> str:
     if not isinstance(result, dict):
         return ""
     parts = []
@@ -580,7 +580,7 @@ def _mcp_content_text(result: Dict) -> str:
     return "\n".join(parts)
 
 
-def parse_exa_text(text: str, limit: int = 10) -> List[Dict]:
+def parse_exa_text(text: str, limit: int = 10) -> List[Dict[str, Any]]:
     """Parse the block format returned by Exa's ``web_search_exa`` tool."""
     results = []
     for block in (text or "").split("\n\n---\n\n"):
@@ -605,7 +605,7 @@ def parse_exa_text(text: str, limit: int = 10) -> List[Dict]:
     return results
 
 
-async def _search_exa(session, query: str, limit: int) -> List[Dict]:
+async def _search_exa(session, query: str, limit: int) -> List[Dict[str, Any]]:
     url = "https://mcp.exa.ai/mcp"
     key = os.environ.get("EXA_API_KEY")
     if key:
@@ -632,7 +632,7 @@ async def _search_exa(session, query: str, limit: int) -> List[Dict]:
     return parse_exa_text(_mcp_content_text(result), limit=limit)
 
 
-async def _search_parallel(session, query: str, limit: int) -> List[Dict]:
+async def _search_parallel(session, query: str, limit: int) -> List[Dict[str, Any]]:
     key = os.environ.get("PARALLEL_API_KEY")
     headers = {"User-Agent": _headers()["User-Agent"]}
     if key:
@@ -660,7 +660,7 @@ async def _search_parallel(session, query: str, limit: int) -> List[Dict]:
     ]
 
 
-async def _search_firecrawl(session, query: str, limit: int) -> List[Dict]:
+async def _search_firecrawl(session, query: str, limit: int) -> List[Dict[str, Any]]:
     key = os.environ.get("FIRECRAWL_API_KEY")
     headers = {"User-Agent": _headers()["User-Agent"]}
     if key:
@@ -680,7 +680,7 @@ async def _search_firecrawl(session, query: str, limit: int) -> List[Dict]:
     ]
 
 
-async def _tinyfish_session(session, headers: Dict, timeout: float = 25.0) -> Optional[str]:
+async def _tinyfish_session(session, headers: Dict[str, Any], timeout: float = 25.0) -> Optional[str]:
     payload = {
         "jsonrpc": "2.0",
         "id": 1,
@@ -719,7 +719,7 @@ async def _tinyfish_session(session, headers: Dict, timeout: float = 25.0) -> Op
     return session_id
 
 
-async def _search_tinyfish(session, query: str, limit: int) -> List[Dict]:
+async def _search_tinyfish(session, query: str, limit: int) -> List[Dict[str, Any]]:
     key = os.environ.get("TINYFISH_API_KEY")
     headers = {"User-Agent": _headers()["User-Agent"], "X-TinyFish-Access-Mode": "keyless"}
     if key:
@@ -741,7 +741,7 @@ async def _search_tinyfish(session, query: str, limit: int) -> List[Dict]:
     ]
 
 
-async def _search_newsapi(session, query: str, limit: int) -> List[Dict]:
+async def _search_newsapi(session, query: str, limit: int) -> List[Dict[str, Any]]:
     key = os.environ.get("NEWSAPI_KEY") or os.environ.get("NEWS_API_KEY")
     if not key:
         raise ValueError("NEWSAPI_KEY is not configured")
@@ -756,7 +756,7 @@ async def _search_newsapi(session, query: str, limit: int) -> List[Dict]:
     ]
 
 
-async def _search_duckduckgo(session, query: str, limit: int) -> List[Dict]:
+async def _search_duckduckgo(session, query: str, limit: int) -> List[Dict[str, Any]]:
     def run():
         try:
             from ddgs import DDGS
@@ -772,12 +772,12 @@ async def _search_duckduckgo(session, query: str, limit: int) -> List[Dict]:
     ]
 
 
-async def _search_google(session, query: str, limit: int) -> List[Dict]:
+async def _search_google(session, query: str, limit: int) -> List[Dict[str, Any]]:
     from ..Provider.search.GoogleSearch import GoogleSearch
     from ..providers.response import SearchResults
 
     messages = [{"role": "user", "content": query}]
-    results: List[Dict] = []
+    results: List[Dict[str, Any]] = []
     async for chunk in GoogleSearch.create_async_generator("search", messages):
         if isinstance(chunk, SearchResults):
             for item in chunk.results[:limit]:
@@ -793,12 +793,12 @@ async def _search_google(session, query: str, limit: int) -> List[Dict]:
     return results[:limit]
 
 
-async def _search_google_ai(session, query: str, limit: int) -> List[Dict]:
+async def _search_google_ai(session, query: str, limit: int) -> List[Dict[str, Any]]:
     from ..Provider.search.GoogleAiMode import GoogleAiMode
     from ..providers.response import SearchResults
 
     messages = [{"role": "user", "content": query}]
-    results: List[Dict] = []
+    results: List[Dict[str, Any]] = []
     ai_chunks: List[str] = []
     async for chunk in GoogleAiMode.create_async_generator("ai-mode", messages):
         if isinstance(chunk, SearchResults):
@@ -824,12 +824,12 @@ async def _search_google_ai(session, query: str, limit: int) -> List[Dict]:
     return results[:limit]
 
 
-async def _search_youtube(session, query: str, limit: int) -> List[Dict]:
+async def _search_youtube(session, query: str, limit: int) -> List[Dict[str, Any]]:
     from ..Provider.search.YouTube import YouTube
 
     yt = YouTube()
     rows = await yt.search(query, max_results=limit)
-    results: List[Dict] = []
+    results: List[Dict[str, Any]] = []
     for row in rows[:limit]:
         duration = row.get("duration")
         snippet = f"YouTube video ({duration}s)" if duration else "YouTube video"
@@ -875,7 +875,7 @@ async def search(
     limit: int = 10,
     timeout: float = 20.0,
     dedupe: bool = True,
-) -> Dict:
+) -> Dict[str, Any]:
     """Search one or more APIs concurrently.
 
     Returns ``{"query", "results", "errors", "apis"}``.  Results are
@@ -903,10 +903,10 @@ async def search(
     limit = max(1, min(int(limit or 10), 50))
     client_timeout = aiohttp.ClientTimeout(total=timeout)
     errors: Dict[str, str] = {}
-    per_api: List[List[Dict]] = []
+    per_api: List[List[Dict[str, Any]]] = []
 
     async with aiohttp.ClientSession(timeout=client_timeout) as session:
-        async def run(spec: Dict):
+        async def run(spec: Dict[str, Any]):
             api_id = spec["id"]
             try:
                 results = await asyncio.wait_for(
@@ -923,7 +923,7 @@ async def search(
             if results:
                 per_api.append(results)
 
-    results: List[Dict] = []
+    results: List[Dict[str, Any]] = []
     seen_urls = set()
     index = 0
     while any(index < len(group) for group in per_api):
@@ -952,9 +952,9 @@ async def search(
 
 async def execute_api(
     api_id: str,
-    params: Optional[Dict] = None,
+    params: Optional[Dict[str, Any]] = None,
     timeout: float = 20.0,
-) -> Dict:
+) -> Dict[str, Any]:
     """Execute an allow-listed catalog API operation.
 
     Supported operations are derived from each catalog entry's capabilities.

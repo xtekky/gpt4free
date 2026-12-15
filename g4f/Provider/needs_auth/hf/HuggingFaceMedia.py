@@ -15,7 +15,7 @@ from ....image.copy_images import save_response_media
 from ....image import use_aspect_ratio
 from .... import debug
 from .models import image_model_aliases
-from typing import Optional
+from typing import Any, Optional
 
 
 class HuggingFaceMedia(AsyncGeneratorProvider, ProviderModelMixin):
@@ -27,7 +27,7 @@ class HuggingFaceMedia(AsyncGeneratorProvider, ProviderModelMixin):
     model_aliases = image_model_aliases
 
     tasks = ["text-to-image", "text-to-video"]
-    provider_mapping: dict[str, dict] = {}
+    provider_mapping: dict[str, dict[str, Any]] = {}
     task_mapping: dict[str, str] = {}
 
     @classmethod
@@ -124,7 +124,7 @@ class HuggingFaceMedia(AsyncGeneratorProvider, ProviderModelMixin):
         model: str,
         messages: Messages,
         api_key: Optional[str] = None,
-        extra_body: Optional[dict] = None,
+        extra_body: Optional[dict[str, Any]] = None,
         prompt: Optional[str] = None,
         proxy: Optional[str] = None,
         timeout: int = 0,
@@ -165,7 +165,7 @@ class HuggingFaceMedia(AsyncGeneratorProvider, ProviderModelMixin):
                 f"Model is not supported: {model} in: {cls.__name__}"
             )
 
-        async def generate(extra_body: dict, aspect_ratio: Optional[str] = None):
+        async def generate(extra_body: dict[str, Any], aspect_ratio: Optional[str] = None):
             last_response = None
             for provider_key, provider in provider_mapping.items():
                 if selected_provider is not None and selected_provider != provider_key:

@@ -42,7 +42,7 @@ class AIModel(OpenAIChatModel):
         system_prompt_role: OpenAISystemPromptRole | None = None,
         system: str | None = "g4f",
         **kwargs,
-    ):
+    ) -> None:
         """Initialize an AI model.
 
         Args:
@@ -124,7 +124,7 @@ def new_infer_model(model: Model | KnownModelName, api_key: Optional[str] = None
     return infer_model(model)
 
 
-def patch_infer_model(api_key: str | None = None):
+def patch_infer_model(api_key: str | None = None) -> None:
     import pydantic_ai.models
 
     pydantic_ai.models.infer_model = partial(new_infer_model, api_key=api_key)

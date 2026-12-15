@@ -3,7 +3,7 @@ from __future__ import annotations
 import base64
 import json
 import os
-from typing import Optional, List
+from typing import Any, Optional, List
 from time import time
 
 from ..image.copy_images import get_media_dir
@@ -24,7 +24,7 @@ except ImportError:
             return new
 
     class field_serializer:
-        def __init__(self, field_name):
+        def __init__(self, field_name) -> None:
             self.field_name = field_name
 
         def __call__(self, *args, **kwargs):
@@ -109,7 +109,7 @@ class ToolCallModel(BaseModel):
     id: str
     type: str
     function: Optional[ToolFunctionModel] = None
-    extra_content: Optional[dict] = None
+    extra_content: Optional[dict[str, Any]] = None
 
     @classmethod
     def model_construct(cls, function=None, index=0, **kwargs):
@@ -142,7 +142,7 @@ class ChatCompletionChunk(BaseModel):
     provider: Optional[str]
     choices: List[ChatCompletionDeltaChoice]
     usage: UsageModel
-    conversation: dict
+    conversation: dict[str, Any]
 
     @classmethod
     def model_construct(
@@ -152,7 +152,7 @@ class ChatCompletionChunk(BaseModel):
         completion_id: Optional[str] = None,
         created: Optional[int] = None,
         usage: Optional[UsageModel] = None,
-        conversation: Optional[dict] = None,
+        conversation: Optional[dict[str, Any]] = None,
     ):
         return super().model_construct(
             id=f"chatcmpl-{completion_id}" if completion_id else None,
@@ -169,7 +169,7 @@ class ChatCompletionChunk(BaseModel):
         )
 
     @field_serializer("conversation")
-    def serialize_conversation(self, conversation: dict):
+    def serialize_conversation(self, conversation: dict[str, Any]):
         if hasattr(conversation, "get_dict"):
             return conversation.get_dict()
         return conversation
@@ -218,7 +218,7 @@ class ChatCompletionMessage(BaseModel):
 
     @classmethod
     def model_construct(
-        cls, content: str, reasoning: Optional[list[Reasoning]] = None, tool_calls: Optional[list] = None
+        cls, content: str, reasoning: Optional[list[Reasoning]] = None, tool_calls: Optional[list[Any]] = None
     ):
         audio = None
         if isinstance(content, AudioResponse):
@@ -239,7 +239,7 @@ class ChatCompletionMessage(BaseModel):
     def serialize_content(self, content: str):
         return str(content)
 
-    def save(self, filepath: str, allowed_types=None):
+    def save(self, filepath: str, allowed_types=None) -> None:
         if self.audio is not None:
             _save_base64(self.audio.data, filepath)
             return
@@ -277,7 +277,7 @@ class ChatCompletion(BaseModel):
     provider: Optional[str]
     choices: list[ChatCompletionChoice]
     usage: UsageModel
-    conversation: dict
+    conversation: dict[str, Any]
 
     @classmethod
     def model_construct(
@@ -288,7 +288,7 @@ class ChatCompletion(BaseModel):
         created: Optional[int] = None,
         tool_calls: Optional[list[ToolCallModel]] = None,
         usage: Optional[UsageModel] = None,
-        conversation: Optional[dict] = None,
+        conversation: Optional[dict[str, Any]] = None,
         reasoning: Optional[list[Reasoning]] = None,
     ):
         return super().model_construct(
@@ -309,7 +309,7 @@ class ChatCompletion(BaseModel):
         )
 
     @field_serializer("conversation")
-    def serialize_conversation(self, conversation: dict):
+    def serialize_conversation(self, conversation: dict[str, Any]):
         if hasattr(conversation, "get_dict"):
             return conversation.get_dict()
         return conversation
@@ -323,7 +323,7 @@ class ClientResponse(BaseModel):
     provider: Optional[str]
     output: list[ResponseMessage]
     usage: UsageModel
-    conversation: dict
+    conversation: dict[str, Any]
 
     @classmethod
     def model_construct(
@@ -332,7 +332,7 @@ class ClientResponse(BaseModel):
         response_id: Optional[str] = None,
         created_at: Optional[int] = None,
         usage: Optional[UsageModel] = None,
-        conversation: Optional[dict] = None,
+        conversation: Optional[dict[str, Any]] = None,
     ) -> ClientResponse:
         return super().model_construct(
             id=f"resp-{response_id}" if response_id else None,
@@ -347,7 +347,7 @@ class ClientResponse(BaseModel):
         )
 
     @field_serializer("conversation")
-    def serialize_conversation(self, conversation: dict):
+    def serialize_conversation(self, conversation: dict[str, Any]):
         if hasattr(conversation, "get_dict"):
             return conversation.get_dict()
         return conversation
@@ -410,7 +410,7 @@ class Image(BaseModel):
             **filter_none(url=url, b64_json=b64_json, revised_prompt=revised_prompt)
         )
 
-    def save(self, path: str):
+    def save(self, path: str) -> None:
         data = getattr(self, "b64_json", None)
         url = getattr(self, "url", None)
         if data is not None:

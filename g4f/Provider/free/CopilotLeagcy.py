@@ -8,7 +8,7 @@ import base64
 import random
 import string
 import urllib.parse
-from typing import Optional, AsyncIterator
+from typing import Any, Optional, AsyncIterator
 from urllib.parse import quote
 
 try:
@@ -39,11 +39,11 @@ from ... import debug
 class Conversation(JsonConversation):
     conversation_id: str
 
-    def __init__(self, conversation_id: str):
+    def __init__(self, conversation_id: str) -> None:
         self.conversation_id = conversation_id
 
 
-def extract_bucket_items(messages: Messages) -> list[dict]:
+def extract_bucket_items(messages: Messages) -> list[dict[str, Any]]:
     """Extract bucket items from messages content."""
     bucket_items = []
     for message in messages:
@@ -106,8 +106,8 @@ class Copilot(AsyncAuthedProvider, ProviderModelMixin):
 
     @classmethod
     async def on_auth_async(
-        cls, cookies: Optional[dict] = None, proxy: Optional[str] = None, **kwargs
-    ) -> AsyncIterator:
+        cls, cookies: Optional[dict[str, Any]] = None, proxy: Optional[str] = None, **kwargs
+    ) -> AsyncIterator[Any]:
         if cookies is None:
             cookies = get_fake_cookie() or get_cookies(
                 cls.cookie_domain, False, cache_result=False
@@ -546,7 +546,7 @@ def readHAR(url: str):
 
 async def click_trunstile(
     page: CDPTab, element='document.getElementById("cf-turnstile")'
-):
+) -> None:
     for _ in range(3):
         size = None
         for idx in range(15):

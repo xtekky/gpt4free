@@ -59,7 +59,7 @@ def cookie_expiry(value):
 class QwenAuth:
     """Reusable credentials; no credentials are written to disk or included in repr."""
 
-    def __init__(self, token=None, refresh_token=None, cookies=None, headers=None):
+    def __init__(self, token=None, refresh_token=None, cookies=None, headers=None) -> None:
         if (token is not None and not isinstance(token, str)) or (refresh_token is not None and not isinstance(refresh_token, str)):
             raise TypeError("Qwen tokens must be strings")
         self.access_token = token
@@ -84,7 +84,7 @@ class QwenAuth:
             self._set_cookie(dict(name="refresh_token", value=refresh_token, domain=".qwen.ai"))
         self.cache_id = uuid.uuid4().hex
 
-    def _set_cookie(self, data):
+    def _set_cookie(self, data) -> None:
         name, value = data.get("name"), data.get("value")
         if not name or not isinstance(value, str):
             return
@@ -145,7 +145,7 @@ class QwenAuth:
             result["Authorization"] = f"Bearer {self.access_token}"
         return result
 
-    def update_cookies(self, response, url):
+    def update_cookies(self, response, url) -> None:
         # Extract Set-Cookie with the stdlib policy, retaining domain/path/deletions.
         from email.message import Message
         message = Message()
@@ -166,7 +166,7 @@ class QwenAuth:
         if any(cookie.name == "refresh_token" for cookie in self.jar):
             self._has_refresh = True
 
-    def clear(self):
+    def clear(self) -> None:
         with self._guard:
             self._epoch += 1
             self._closed = True
@@ -211,7 +211,7 @@ class QwenAuth:
         wrapped.add_done_callback(lambda done: None if done.cancelled() else done.exception())
         return await asyncio.shield(wrapped)
 
-    async def _run_refresh(self, session, proxy, future):
+    async def _run_refresh(self, session, proxy, future) -> None:
         try:
             # Refresh owns its transport: closing/cancelling the requesting chat
             # must not terminate a refresh that other requests are waiting for.

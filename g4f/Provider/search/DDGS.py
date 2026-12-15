@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import asyncio
 from pathlib import Path
-from typing import Iterator, List, Optional
+from typing import Any, Iterator, List, Optional
 from urllib.parse import urlparse, quote_plus
 from aiohttp import ClientSession, ClientTimeout, ClientError
 from datetime import date
@@ -135,12 +135,12 @@ class SearchResults(JsonMixin):
     Represents a collection of search result entries along with the count of used words.
     """
 
-    def __init__(self, results: List[SearchResultEntry], used_words: int):
+    def __init__(self, results: List[SearchResultEntry], used_words: int) -> None:
         self.results = results
         self.used_words = used_words
 
     @classmethod
-    def from_dict(cls, data: dict) -> SearchResults:
+    def from_dict(cls, data: dict[str, Any]) -> SearchResults:
         return cls(
             [SearchResultEntry(**item) for item in data["results"]], data["used_words"]
         )
@@ -170,7 +170,7 @@ class SearchResults(JsonMixin):
             [{"url": result.url, "title": result.title} for result in self.results]
         )
 
-    def get_dict(self) -> dict:
+    def get_dict(self) -> dict[str, Any]:
         return {
             "results": [result.get_dict() for result in self.results],
             "used_words": self.used_words,
@@ -182,7 +182,7 @@ class SearchResultEntry(JsonMixin):
     Represents a single search result entry.
     """
 
-    def __init__(self, title: str, url: str, snippet: str, text: Optional[str] = None):
+    def __init__(self, title: str, url: str, snippet: str, text: Optional[str] = None) -> None:
         self.title = title
         self.url = url
         self.snippet = snippet

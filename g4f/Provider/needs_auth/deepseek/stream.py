@@ -131,7 +131,7 @@ class _DeepSeekStreamState:
         return content
 
 
-def _fragment_kind(fragment: dict) -> Optional[str]:
+def _fragment_kind(fragment: dict[str, Any]) -> Optional[str]:
     fragment_type = str(fragment.get("type", "")).upper()
     if not fragment_type:
         return "response"
@@ -249,11 +249,11 @@ def _stream_log_value(value: Any) -> str:
 
 
 def _process_fragments(
-        fragments: list,
+        fragments: list[Any],
         state: _DeepSeekStreamState,
         *,
         snapshot: bool,
-) -> list:
+) -> list[Any]:
     chunks = []
     content_by_kind = {"reasoning": "", "response": ""}
     kind_order = []
@@ -297,7 +297,7 @@ def _process_stream_payload(
         payload: Any,
         state: _DeepSeekStreamState,
         conversation: JsonConversation,
-) -> list:
+) -> list[Any]:
     """Apply one DeepSeek message event and return newly visible output chunks."""
     if not isinstance(payload, dict):
         return []
@@ -426,7 +426,7 @@ def _process_full_message(
         biz_data: Any,
         state: _DeepSeekStreamState,
         conversation: JsonConversation,
-) -> list:
+) -> list[Any]:
     """Convert a non-SSE full-message response into normal provider chunks."""
     if not isinstance(biz_data, dict):
         raise RuntimeError("DeepSeek resume returned an invalid full message")
