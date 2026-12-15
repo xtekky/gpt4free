@@ -42,3 +42,34 @@ class TestAzureMissingKey(unittest.IsolatedAsyncioTestCase):
                 async for _ in Azure.create_async_generator("gpt-x", [{"role": "user", "content": "hi"}]):
                     pass
         self.assertIn("discord.gg", str(caught.exception))
+
+
+class TestPollinationsAudioLink(unittest.IsolatedAsyncioTestCase):
+    async def test_link_without_download_defines_headers(self):
+        from g4f.Provider.audio.PollinationsAudio import PollinationsAudio
+        from g4f.providers.response import AudioResponse
+
+        chunks = [
+            chunk
+            async for chunk in PollinationsAudio._create_speech(
+                model="openai-audio",
+                messages=[{"role": "user", "content": "hello"}],
+                prompt=None,
+                api_key="pk_test",
+                proxy=None,
+                audio={"voice": "alloy"},
+                download_media=False,
+            )
+        ]
+        self.assertEqual(len(chunks), 1)
+        self.assertIsInstance(chunks[0], AudioResponse)
+        self.assertIn("key=pk_test", chunks[0].data)
+
+
+class TestBlackboxProPremiumModels(unittest.TestCase):
+    def test_premium_account_gets_full_model_list(self):
+        from g4f.Provider.needs_auth.BlackboxPro import BlackboxPro
+
+        with patch.object(BlackboxPro, "_find_session_in_har_files", return_value={"user": {}}), \
+             patch.object(BlackboxPro, "_check_premium_access", return_value=True):
+            self.assertEqual(BlackboxPro.get_models(), BlackboxPro.models)

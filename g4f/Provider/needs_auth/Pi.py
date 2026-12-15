@@ -10,7 +10,7 @@ from ...requests import (
     raise_for_status,
     merge_cookies,
 )
-from typing import Any, Optional
+from typing import Any, Optional, AsyncIterator
 
 
 class Pi(AsyncGeneratorProvider):
@@ -21,7 +21,7 @@ class Pi(AsyncGeneratorProvider):
     use_nodriver = True
     default_model = "pi"
     models = [default_model]
-    _headers: dict[str, Any] = None
+    _headers: Optional[dict[str, Any]] = None
     _cookies: Cookies = {}
 
     @classmethod
@@ -46,7 +46,7 @@ class Pi(AsyncGeneratorProvider):
                 conversation_id = await cls.start_conversation(session)
                 prompt = format_prompt(messages)
             else:
-                prompt = messages[-1]["content"]
+                prompt = str(messages[-1]["content"] or "")
             answer = cls.ask(session, prompt, conversation_id)
             async for line in answer:
                 if "text" in line:
@@ -60,9 +60,10 @@ class Pi(AsyncGeneratorProvider):
             headers={"accept": "application/json", "x-api-version": "3"},
         ) as response:
             await raise_for_status(response)
-            return (await response.json())["conversations"][0]["sid"]
+            return str((await response.json())["conversations"][0]["sid"])
 
-    async def get_chat_history(session: StreamSession, conversation_id: str):
+    @staticmethod
+    async def get_chat_history(session: StreamSession, conversation_id: str) -> Any:
         params = {
             "conversation": conversation_id,
         }
@@ -73,7 +74,7 @@ class Pi(AsyncGeneratorProvider):
             return await response.json()
 
     @classmethod
-    async def ask(cls, session: StreamSession, prompt: str, conversation_id: str):
+    async def ask(cls, session: StreamSession, prompt: str, conversation_id: str) -> AsyncIterator[dict[str, Any]]:
         json_data = {
             "text": prompt,
             "conversation": conversation_id,

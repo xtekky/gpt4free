@@ -244,7 +244,7 @@ async def get_args_from_cdp(
         await session.close()
 
 
-def merge_cookies(cookies: Iterator[Morsel], response: Response) -> Cookies:
+def merge_cookies(cookies: Optional[Cookies], response: Any) -> Cookies:
     if cookies is None:
         cookies = {}
     if hasattr(response.cookies, "jar"):

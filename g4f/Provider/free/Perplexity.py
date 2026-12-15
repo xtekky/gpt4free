@@ -161,11 +161,12 @@ class Perplexity(AsyncGeneratorProvider, ProviderModelMixin):
         # Extract query from messages
         for message in reversed(messages):
             if message["role"] == "user":
-                prompt = message["content"]
-                if isinstance(prompt, list):
+                content: Any = message["content"]
+                prompt = content
+                if isinstance(content, list):
                     prompt = (
-                        "\n".join([item.get("text", "") for item in prompt])
-                        if prompt
+                        "\n".join([item.get("text", "") for item in content])
+                        if content
                         else ""
                     )
                 break
@@ -194,7 +195,7 @@ class Perplexity(AsyncGeneratorProvider, ProviderModelMixin):
             yield ProviderInfo(**cls.get_dict(), model=model)
 
             if model in cls.model_aliases:
-                model = cls.model_aliases[model]
+                model = cls.get_model(model)
 
             # Build request data (same as original Perplexity)
             # Check if this is a followup request (has session tokens)

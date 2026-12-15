@@ -84,8 +84,8 @@ class _CdpFetch:
     """Shim for ``nodriver.cdp.fetch`` commands used via ``page.send()``."""
 
     @staticmethod
-    def enable(patterns=None, handle_auth_requests=None):
-        params = {}
+    def enable(patterns: Optional[list[Any]] = None, handle_auth_requests: Optional[bool] = None) -> dict[str, Any]:
+        params: dict[str, Any] = {}
         if patterns:
             params["patterns"] = patterns
         if handle_auth_requests is not None:
@@ -93,12 +93,15 @@ class _CdpFetch:
         return {"method": "Fetch.enable", "params": params}
 
     @staticmethod
-    def disable():
+    def disable() -> dict[str, Any]:
         return {"method": "Fetch.disable", "params": {}}
 
     @staticmethod
-    def fulfill_request(request_id=None, response_code=200, response_headers=None, body=None):
-        params = {"requestId": request_id, "responseCode": response_code}
+    def fulfill_request(
+        request_id: Optional[str] = None, response_code: int = 200,
+        response_headers: Optional[list[Any]] = None, body: Optional[str] = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {"requestId": request_id, "responseCode": response_code}
         if response_headers:
             params["responseHeaders"] = response_headers
         if body:
@@ -106,11 +109,11 @@ class _CdpFetch:
         return {"method": "Fetch.fulfillRequest", "params": params}
 
     @staticmethod
-    def continue_request(request_id=None):
+    def continue_request(request_id: Optional[str] = None) -> dict[str, Any]:
         return {"method": "Fetch.continueRequest", "params": {"requestId": request_id}}
 
     @staticmethod
-    def fail_request(request_id=None, error_reason=None):
+    def fail_request(request_id: Optional[str] = None, error_reason: Optional[str] = None) -> dict[str, Any]:
         return {"method": "Fetch.failRequest", "params": {"requestId": request_id, "errorReason": error_reason or "Failed"}}
 
     # Event types

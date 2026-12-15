@@ -30,18 +30,21 @@ conversation_url = "https://chatgpt.com/c/"
 
 
 class RequestConfig:
-    cookies: dict[str, Any] = None
-    headers: dict[str, Any] = None
-    access_token: str = None
-    proof_token: list[Any] = None
-    turnstile_token: str = None
-    arkose_request: arkReq = None
-    arkose_token: str = None
+    cookies: Optional[dict[str, Any]] = None
+    headers: Optional[dict[str, Any]] = None
+    access_token: Optional[str] = None
+    proof_token: Optional[list[Any]] = None
+    turnstile_token: Optional[str] = None
+    arkose_request: Optional[arkReq] = None
+    arkose_token: Optional[str] = None
     data_build: str = "prod-329d9af90bc80a50b17d4b6f95c261f7c70f5a9b"
 
 
 class arkReq:
-    def __init__(self, arkURL, arkBx, arkHeader, arkBody, arkCookies, userAgent) -> None:
+    def __init__(
+        self, arkURL: str, arkBx: str, arkHeader: dict[str, Any], arkBody: dict[str, Any],
+        arkCookies: dict[str, Any], userAgent: str,
+    ) -> None:
         self.arkURL = arkURL
         self.arkBx = arkBx
         self.arkHeader = arkHeader
@@ -112,7 +115,7 @@ def readHAR(request_config: RequestConfig) -> None:
                         debug.log(f"Error on read headers: {e}")
 
 
-def get_headers(entry) -> dict[str, Any]:
+def get_headers(entry: dict[str, Any]) -> dict[str, Any]:
     return {
         h["name"].lower(): h["value"]
         for h in entry["request"]["headers"]
@@ -121,7 +124,7 @@ def get_headers(entry) -> dict[str, Any]:
     }
 
 
-def parseHAREntry(entry) -> arkReq:
+def parseHAREntry(entry: dict[str, Any]) -> arkReq:
     tmpArk = arkReq(
         arkURL=entry["request"]["url"],
         arkBx="",
@@ -134,10 +137,10 @@ def parseHAREntry(entry) -> arkReq:
         arkCookies={c["name"]: c["value"] for c in entry["request"]["cookies"]},
         userAgent="",
     )
-    tmpArk.userAgent = tmpArk.arkHeader.get("user-agent", "")
+    tmpArk.userAgent = str(tmpArk.arkHeader.get("user-agent", ""))
     bda = tmpArk.arkBody["bda"]
     bw = tmpArk.arkHeader["x-ark-esync-value"]
-    tmpArk.arkBx = decrypt(bda, tmpArk.userAgent + bw)
+    tmpArk.arkBx = decrypt(bda, tmpArk.userAgent + bw) or ""
     return tmpArk
 
 
@@ -160,12 +163,12 @@ async def sendRequest(tmpArk: arkReq, proxy: Optional[str] = None) -> str:
         async with session.post(tmpArk.arkURL, data=tmpArk.arkBody) as response:
             data = await response.json()
             arkose = data.get("token")
-    if "sup=1|rid=" not in arkose:
-        return RuntimeError("No valid arkose token generated")
+    if not isinstance(arkose, str) or "sup=1|rid=" not in arkose:
+        raise RuntimeError("No valid arkose token generated")
     return arkose
 
 
-def getBDA(arkReq: arkReq):
+def getBDA(arkReq: arkReq) -> tuple[str, str]:
     bx = arkReq.arkBx
 
     bx = re.sub(r'"key":"n","value":"\S*?"', f'"key":"n","value":"{getN()}"', bx)

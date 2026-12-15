@@ -24,8 +24,8 @@ from ... import debug
 
 
 class Conversation(JsonConversation):
-    validated_value: str = None
-    chat_id: str = None
+    validated_value: Optional[str] = None
+    chat_id: Optional[str] = None
     message_history: Messages = []
 
     def __init__(self, model: str) -> None:
@@ -2357,7 +2357,7 @@ class BlackboxPro(AsyncGeneratorProvider, ProviderModelMixin):
         "DeepSeek-V3",
     ]
     fallback_models = [default_model]
-    models = fallback_models + [model.get("value") for model in models]
+    models = fallback_models + [str(model.get("value")) for model in models]
 
     session_data = None  # Class variable to store session data
 
@@ -2384,9 +2384,9 @@ class BlackboxPro(AsyncGeneratorProvider, ProviderModelMixin):
             subscription = await cls.check_subscription(session_data["user"]["email"])
             if subscription["status"] == "PREMIUM":
                 debug.log(
-                    f"BlackboxPro: Returning premium model list with {len(cls._all_models)} models"
+                    f"BlackboxPro: Returning premium model list with {len(cls.models)} models"
                 )
-                return cls._all_models
+                return cls.models
 
         # For free accounts - return free models
         debug.log(
@@ -2421,9 +2421,9 @@ class BlackboxPro(AsyncGeneratorProvider, ProviderModelMixin):
         if has_premium_access:
             # For premium users - all models
             debug.log(
-                f"BlackboxPro: Returning premium model list with {len(cls._all_models)} models"
+                f"BlackboxPro: Returning premium model list with {len(cls.models)} models"
             )
-            return cls._all_models
+            return cls.models
 
         # For free accounts - return free models
         debug.log(
@@ -2581,7 +2581,7 @@ class BlackboxPro(AsyncGeneratorProvider, ProviderModelMixin):
             pass
         except Exception as e:
             debug.log(f"BlackboxPro: Error searching HAR files: {e}")
-            return None
+        return None
 
     @classmethod
     async def fetch_validated(
@@ -2594,7 +2594,7 @@ class BlackboxPro(AsyncGeneratorProvider, ProviderModelMixin):
                 with open(cache_file, "r") as f:
                     data = json.load(f)
                     if data.get("validated_value"):
-                        return data["validated_value"]
+                        return str(data["validated_value"])
             except Exception as e:
                 debug.log(f"BlackboxPro: Error reading cache: {e}")
 
@@ -2694,7 +2694,7 @@ class BlackboxPro(AsyncGeneratorProvider, ProviderModelMixin):
                 }
                 current_messages.append(current_msg)
 
-            media = list(merge_media(media, messages))
+            media = list(merge_media(media or [], messages))
             if media:
                 current_messages[-1]["data"] = {
                     "imagesData": [

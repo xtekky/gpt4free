@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 
 from ..template import OpenaiTemplate
 from ...config import DEFAULT_MODEL
@@ -37,7 +39,7 @@ class Together(OpenaiTemplate):
     ]
     image_models = []
     models = []
-    model_configs = {}  # Store model configurations including stop tokens
+    model_configs: dict[str, Any] = {}  # Store model configurations including stop tokens
     _models_cached = False
     _api_key_cache = None
 

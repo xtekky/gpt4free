@@ -138,7 +138,7 @@ def _extract_chat_session_id(session_data: Any) -> Optional[str]:
 
     chat_session = biz_data.get("chat_session")
     if isinstance(chat_session, dict) and chat_session.get("id"):
-        return chat_session["id"]
+        return str(chat_session["id"])
     return biz_data.get("id")
 
 
@@ -290,7 +290,7 @@ class DeepSeek(AsyncAuthedProvider, ProviderModelMixin):
         try:
             yield RequestLogin(cls.__name__, os.environ.get("G4F_LOGIN_URL") or cls.url)
             # Watch outgoing requests to capture the live authorization header
-            request_queue = asyncio.Queue()
+            request_queue: asyncio.Queue[Any] = asyncio.Queue()
             session.add_event_handler("Network.requestWillBeSent", request_queue)
             await session.navigate(cls.url)
 
@@ -537,7 +537,7 @@ class DeepSeek(AsyncAuthedProvider, ProviderModelMixin):
         return True
 
     @classmethod
-    async def get_quota(cls, api_key: Optional[str] = None, **kwargs: Any):
+    async def get_quota(cls, api_key: Optional[str] = None, **kwargs: Any) -> dict[str, Any]:
         auth_result = cls.get_auth_result()
         headers = _normalized_headers(getattr(auth_result, "headers", None) or {})
         if headers.get("authorization"):
@@ -609,7 +609,7 @@ class DeepSeek(AsyncAuthedProvider, ProviderModelMixin):
                             raise ResponseError(
                                 "DeepSeek finished without a response"
                             )
-                        finish_reason = DEEPSEEK_FINISH_REASONS.get(state.status)
+                        finish_reason = DEEPSEEK_FINISH_REASONS.get(state.status or "")
                         if finish_reason is not None:
                             yield FinishReason(finish_reason)
                         return
@@ -713,7 +713,7 @@ class DeepSeek(AsyncAuthedProvider, ProviderModelMixin):
                         "DeepSeek finished without a response"
                     )
                 if not should_continue:
-                    finish_reason = DEEPSEEK_FINISH_REASONS.get(state.status)
+                    finish_reason = DEEPSEEK_FINISH_REASONS.get(state.status or "")
                     if state.status == "INCOMPLETE":
                         stop_reason = "auto_continue_disabled"
                     elif state.status is None:

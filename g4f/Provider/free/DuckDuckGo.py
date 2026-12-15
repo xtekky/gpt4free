@@ -11,7 +11,7 @@ import shutil
 import threading
 import time
 import uuid
-from typing import Any, Optional
+from typing import Any, Optional, AsyncIterator
 
 try:
     from curl_cffi import requests as sync_requests
@@ -110,7 +110,8 @@ solveChallenge(input.challenge, input.user_agent, input.profile).then(
             + stderr.decode("utf-8", "replace").strip()
         )
     try:
-        return json.loads(stdout)
+        result: dict[str, Any] = json.loads(stdout)
+        return result
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise RuntimeError("DuckDuckGo: invalid response from Node.js challenge") from exc
 
@@ -180,8 +181,8 @@ def _order_headers(headers: dict[str, Any]) -> dict[str, Any]:
 
 
 def _convert_messages(messages: Messages) -> list[Any]:
-    systems = []
-    converted = []
+    systems: list[str] = []
+    converted: list[dict[str, Any]] = []
     for message in messages:
         role = str(message.get("role", "user"))
         content = message.get("content", "")
@@ -281,7 +282,7 @@ def _image_block(data: bytes, name: Optional[str] = None) -> dict[str, Any]:
     }
 
 
-def _media_blocks(items) -> list[Any]:
+def _media_blocks(items: list[Any]) -> list[Any]:
     blocks = []
     images = 0
     files = 0
@@ -372,15 +373,15 @@ class _Client:
         self.proxy = proxy
         self.session = AsyncSession(impersonate=_IMPERSONATE)
         self.public_key = _fresh_public_key()
-        self.hash1 = None
+        self.hash1: Optional[str] = None
         self.vqd4 = None
         self.fe_version = ""
         self.bundle = _DEFAULT_BUNDLE
         self.csp = ""
         self.sandbox = ""
-        self.journey_ms = None
+        self.journey_ms: Optional[int] = None
         self.solve_ms = 30
-        self.citations = []
+        self.citations: list[Any] = []
 
     def _headers(self, extra: Optional[dict[str, Any]] = None) -> dict[str, Any]:
         headers = {
@@ -512,7 +513,7 @@ class _Client:
 
     async def chat(
         self, model: str, messages: list[Any], reasoning_effort: str = "none", alt: str = ""
-    ):
+    ) -> AsyncIterator[Any]:
         self.journey_ms = None
         self.citations = []
         await self._warmup()
@@ -703,7 +704,7 @@ class DuckDuckGo(AsyncGeneratorProvider, ProviderModelMixin):
         "tinfoil/gemma4-31b",
     ]
 
-    _live_models: list[Any] = None
+    _live_models: Optional[list[Any]] = None
 
     @classmethod
     def get_models(cls, proxy: Optional[str] = None, **kwargs: Any) -> list[Any]:
@@ -749,7 +750,7 @@ class DuckDuckGo(AsyncGeneratorProvider, ProviderModelMixin):
         elif reasoning_effort == "none":
             effort = "none"
         converted = _convert_messages(messages)
-        items = list(merge_media(media, messages))
+        items = list(merge_media(media or [], messages))
         if items:
             blocks = _media_blocks(items)
             if (

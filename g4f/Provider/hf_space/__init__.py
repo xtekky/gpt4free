@@ -21,7 +21,7 @@ class HuggingSpace(AsyncGeneratorProvider, ProviderModelMixin):
     default_model = CohereForAI_C4AI_Command.default_model
     default_image_model = BlackForestLabs_Flux1Dev.default_model
     default_vision_model = None
-    providers = [
+    providers: list[Any] = [
         BlackForestLabs_Flux1Dev,
         BlackForestLabs_Flux1KontextDev,
         CohereForAI_C4AI_Command,
@@ -30,7 +30,7 @@ class HuggingSpace(AsyncGeneratorProvider, ProviderModelMixin):
 
     @classmethod
     def get_parameters(cls, **kwargs: Any) -> dict[str, Any]:
-        parameters = {}
+        parameters: dict[str, Any] = {}
         for provider in cls.providers:
             parameters = {**parameters, **provider.get_parameters(**kwargs)}
         return parameters
@@ -65,7 +65,7 @@ class HuggingSpace(AsyncGeneratorProvider, ProviderModelMixin):
         cls, model: str, messages: Messages, media: Optional[MediaListType] = None, **kwargs: Any
     ) -> AsyncResult:
         if not model:
-            model = cls.default_vision_model if media is not None else cls.default_model
+            model = (cls.default_vision_model if media is not None else cls.default_model) or ""
         is_started = False
         random.shuffle(cls.providers)
         for provider in cls.providers:

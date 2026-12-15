@@ -14,7 +14,7 @@ from ...providers.response import *
 from ...image import is_accepted_format
 from ..helper import get_last_user_message
 from ... import debug
-from typing import Any, Optional
+from typing import Any, Optional, Iterator
 
 
 class Conversation(JsonConversation):
@@ -26,22 +26,23 @@ class Conversation(JsonConversation):
 
 def extract_bucket_items(messages: Messages) -> list[dict[str, Any]]:
     """Extract bucket items from messages content."""
-    bucket_items = []
+    bucket_items: list[dict[str, Any]] = []
     for message in messages:
-        if isinstance(message, dict) and isinstance(message.get("content"), list):
-            for content_item in message["content"]:
+        content = message.get("content") if isinstance(message, dict) else None
+        if isinstance(content, list):
+            for content_item in content:
                 if (
                     isinstance(content_item, dict)
                     and "bucket_id" in content_item
                     and "name" not in content_item
                 ):
-                    bucket_items.append(content_item)
+                    bucket_items.append(dict(content_item))
         if message.get("role") == "assistant":
             bucket_items = []
     return bucket_items
 
 
-def iter_stream_events(payload: str, allow_plain_text: bool = False):
+def iter_stream_events(payload: str, allow_plain_text: bool = False) -> Iterator[Any]:
     """Normalize websocket frames into legacy stream events.
 
     The classic copilot.microsoft.com socket emits ``{"event": ...}`` dicts.
@@ -76,7 +77,7 @@ def _adaptive_card_text(message: dict[str, Any]) -> str:
                 parts.append(block["text"])
     return "\n".join(parts)
 
-def _normalize_stream_message(msg):
+def _normalize_stream_message(msg: Any) -> Iterator[Any]:
     if isinstance(msg, list):
         for item in msg:
             yield from _normalize_stream_message(item)
@@ -174,7 +175,7 @@ class CopilotSession(AsyncGeneratorProvider, ProviderModelMixin):
         proxy: Optional[str] = None,
         timeout: Optional[int] = None,
         prompt: Optional[str] = None,
-        conversation: Optional[BaseConversation] = None,
+        conversation: Optional[JsonConversation] = None,
         **kwargs: Any,
     ) -> AsyncResult:
         if prompt is None:
@@ -224,7 +225,7 @@ class CopilotSession(AsyncGeneratorProvider, ProviderModelMixin):
             await session.insert_text_and_submit(prompt)
 
             done = False
-            image_prompt: str = None
+            image_prompt: Optional[str] = None
             last_msg = None
             sources = {}
             ws_request_id = None
@@ -236,7 +237,7 @@ class CopilotSession(AsyncGeneratorProvider, ProviderModelMixin):
             emitted_text = ""
             sent_conversation = False
 
-            def handle_ws_message(event: dict[str, Any]):
+            def handle_ws_message(event: dict[str, Any]) -> Iterator[Any]:
                 """Handle a single CDP event and yield response chunks."""
                 nonlocal done, image_prompt, last_msg, got_response
                 nonlocal ws_request_id, ws_is_chathub, ws_conversation_id, sources
@@ -284,7 +285,7 @@ class CopilotSession(AsyncGeneratorProvider, ProviderModelMixin):
                         image_prompt = msg.get("prompt")
                     elif event_name == "imageGenerated":
                         yield ImageResponse(
-                            msg.get("url"), image_prompt, {"preview": msg.get("thumbnailUrl")}
+                            msg.get("url"), image_prompt or "", {"preview": msg.get("thumbnailUrl")}
                         )
                     elif event_name == "done":
                         yield FinishReason("stop")
@@ -309,14 +310,14 @@ class CopilotSession(AsyncGeneratorProvider, ProviderModelMixin):
                     elif event_name == "citation":
                         sources[msg.get("url")] = msg
                         yield SourceLink(
-                            list(sources.keys()).index(msg.get("url")), msg.get("url")
+                            str(list(sources.keys()).index(msg.get("url"))), msg.get("url")
                         )
                     elif event_name == "partialImageGenerated":
                         mime_type = is_accepted_format(
                             base64.b64decode(msg.get("content")[:12])
                         )
                         yield ImagePreview(
-                            f"data:{mime_type};base64,{msg.get('content')}", image_prompt
+                            f"data:{mime_type};base64,{msg.get('content')}", image_prompt or ""
                         )
                     elif event_name == "chainOfThought":
                         yield Reasoning(msg.get("text"))
@@ -353,4 +354,4 @@ class CopilotSession(AsyncGeneratorProvider, ProviderModelMixin):
                 else:
                     raise MissingAuthError(f"Invalid response: {last_msg}")
             if sources:
-                yield Sources(sources.values())
+                yield Sources(list(sources.values()))
