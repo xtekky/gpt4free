@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import json
 from pathlib import Path
-from typing import Iterator, Optional, AsyncIterator
+from typing import Any, Iterator, Optional, AsyncIterator
 from aiohttp import ClientSession, ClientError, ClientResponse, ClientTimeout
 import urllib.parse
 import time
@@ -72,7 +72,7 @@ try:
 except Exception:
     has_spacy = False
 try:
-    from bs4 import BeautifulSoup
+    from bs4 import BeautifulSoup, Tag
 
     has_beautifulsoup4 = True
 except ImportError:
@@ -158,7 +158,7 @@ def supports_filename(filename: str) -> bool:
     return False
 
 
-def spacy_refine_chunks(source_iterator):
+def spacy_refine_chunks(source_iterator: Iterator[str]) -> Iterator[str]:
     if not has_spacy:
         raise MissingRequirementsError(
             'Install "spacy" requirements | pip install -U g4f[files]'
@@ -179,7 +179,7 @@ def spacy_refine_chunks(source_iterator):
             yield sent.text
 
 
-def get_filenames(bucket_dir: Path):
+def get_filenames(bucket_dir: Path) -> list[str]:
     files = bucket_dir / FILE_LIST
     if files.exists():
         with files.open("r") as f:
@@ -229,12 +229,12 @@ def stream_read_files(
                 continue
         if has_pdfplumber and filename.endswith(".pdf"):
             with pdfplumber.open(file_path) as pdf:
-                for page in pdf.pages:
-                    yield page.extract_text()
+                for plumber_page in pdf.pages:
+                    yield plumber_page.extract_text() or ""
         if has_pdfminer and filename.endswith(".pdf"):
             yield extract_text(file_path)
         elif has_docx and filename.endswith(".docx"):
-            doc = Document(file_path)
+            doc = Document(str(file_path))
             for para in doc.paragraphs:
                 yield para.text
         elif has_docx2txt and filename.endswith(".docx"):
@@ -277,11 +277,11 @@ def cache_stream(stream: Iterator[str], bucket_dir: Path) -> Iterator[str]:
     tmp_file.rename(cache_file)
 
 
-def is_complete(data: str):
+def is_complete(data: str) -> bool:
     return data.endswith("\n```\n\n") and data.count("```") % 2 == 0
 
 
-def read_path_chunked(path: Path):
+def read_path_chunked(path: Path) -> Iterator[str]:
     with path.open("r", encoding="utf-8") as f:
         current_chunk_size = 0
         buffer = ""
@@ -297,7 +297,7 @@ def read_path_chunked(path: Path):
             yield buffer
 
 
-def read_bucket(bucket_dir: Path):
+def read_bucket(bucket_dir: Path) -> Iterator[str]:
     bucket_dir = Path(bucket_dir)
     cache_file = bucket_dir / PLAIN_CACHE
     spacy_file = bucket_dir / "spacy_0001.cache"
@@ -327,8 +327,8 @@ def stream_read_parts_and_refine(
         tmp_file = Path(bucket_dir) / f"spacy_{idx:04d}.{time.time()}.tmp"
         cache_file = Path(bucket_dir) / f"spacy_{idx:04d}.cache"
         if cache_file.exists():
-            with open(cache_file, "r") as f:
-                yield f.read(errors="replace")
+            with open(cache_file, "r", errors="replace") as f:
+                yield f.read()
             continue
         if not part.exists():
             break
@@ -342,7 +342,9 @@ def stream_read_parts_and_refine(
 
 
 def split_file_by_size_and_newline(
-    input_filename, output_dir, chunk_size_bytes=1024 * 1024
+    input_filename: str | os.PathLike[str],
+    output_dir: str | os.PathLike[str],
+    chunk_size_bytes: int = 1024 * 1024,
 ) -> None:  # 1MB
     """Splits a file into chunks of approximately chunk_size_bytes, splitting only at newline characters.
 
@@ -392,7 +394,7 @@ def get_filename_from_url(url: str, extension: str = ".md") -> str:
     return f"{parsed_url.netloc}+{parsed_url.path[1:].replace('/', '_')}+{url_hash}{extension}"
 
 
-async def get_filename(response: ClientResponse) -> str:
+async def get_filename(response: ClientResponse) -> Optional[str]:
     """
     Attempts to extract a filename from an aiohttp response. Prioritizes Content-Disposition, then URL.
 
@@ -422,7 +424,7 @@ async def get_filename(response: ClientResponse) -> str:
     return None
 
 
-async def get_file_extension(response: ClientResponse):
+async def get_file_extension(response: ClientResponse) -> Optional[str]:
     """
     Attempts to determine the file extension from an aiohttp response.  Improved to handle more types.
 
@@ -458,6 +460,7 @@ async def get_file_extension(response: ClientResponse):
 
 def read_links(html: str, base: str) -> set[str]:
     soup = BeautifulSoup(html, "html.parser")
+    scope: BeautifulSoup | Tag = soup
     for selector in [
         "main",
         ".main-content-wrapper",
@@ -469,15 +472,17 @@ def read_links(html: str, base: str) -> set[str]:
     ]:
         select = soup.select_one(selector)
         if select:
-            soup = select
+            scope = select
             break
-    urls = []
-    for link in soup.select("a"):
+    urls: list[str] = []
+    for link in scope.select("a"):
         if "rel" not in link.attrs or "nofollow" not in link.attrs["rel"]:
             url = link.attrs.get("href")
-            if url and url.startswith("https://") or url.startswith("/"):
+            if isinstance(url, str) and (
+                url.startswith("https://") or url.startswith("/")
+            ):
                 urls.append(url.split("#")[0])
-    return set([urllib.parse.urljoin(base, link) for link in urls])
+    return {urllib.parse.urljoin(base, link) for link in urls}
 
 
 async def download_urls(
@@ -492,10 +497,8 @@ async def download_urls(
     timeout: int = 10,
     proxy: Optional[str] = None,
 ) -> AsyncIterator[str]:
-    if loading_urls is None:
-        loading_urls = set()
-    if new_urls is None:
-        new_urls = []
+    loading_urls_set: set[str] = loading_urls if loading_urls is not None else set()
+    new_urls_list: list[str] = new_urls if new_urls is not None else []
     if lock is None:
         lock = asyncio.Lock()
     md = MarkItDown() if has_markitdown else None
@@ -503,17 +506,17 @@ async def download_urls(
         connector=get_connector(proxy=proxy), timeout=ClientTimeout(timeout)
     ) as session:
 
-        async def download_url(url: str, max_depth: int) -> str:
+        async def download_url(url: str, max_depth: int) -> Optional[str]:
             text_content = None
-            if has_markitdown:
+            if md is not None:
                 try:
                     text_content = md.convert_url(url).text_content
                     if text_content:
-                        filename = get_filename_from_url(url)
-                        target = bucket_dir / filename
+                        md_filename = get_filename_from_url(url)
+                        target = bucket_dir / md_filename
                         text_content = f"{text_content.strip()}\n\nSource: {url}\n"
                         target.write_text(text_content, errors="replace")
-                        return filename
+                        return md_filename
                 except Exception as e:
                     debug.log(f"Failed to convert URL to text: {type(e).__name__}: {e}")
             try:
@@ -533,17 +536,16 @@ async def download_urls(
                         add_urls = read_links(await response.text(), str(response.url))
                         if add_urls:
                             async with lock:
-                                add_urls = [
+                                filtered_urls = [
                                     add_url
                                     for add_url in add_urls
-                                    if add_url not in loading_urls
+                                    if add_url not in loading_urls_set
                                 ]
-                                [loading_urls.add(add_url) for add_url in add_urls]
-                                [
-                                    new_urls.append(add_url)
-                                    for add_url in add_urls
-                                    if add_url not in new_urls
-                                ]
+                                for add_url in filtered_urls:
+                                    loading_urls_set.add(add_url)
+                                for add_url in filtered_urls:
+                                    if add_url not in new_urls_list:
+                                        new_urls_list.append(add_url)
                     if is_allowed_extension(filename):
                         target = bucket_dir / "media" / filename
                         target.parent.mkdir(parents=True, exist_ok=True)
@@ -575,15 +577,15 @@ async def download_urls(
                 yield filename
             else:
                 await asyncio.sleep(delay)
-        while new_urls:
-            next_urls = list()
-            for i in range(0, len(new_urls), group_size):
-                chunked_urls = new_urls[i : i + group_size]
+        while new_urls_list:
+            next_urls: list[str] = []
+            for i in range(0, len(new_urls_list), group_size):
+                chunked_urls = new_urls_list[i : i + group_size]
                 async for filename in download_urls(
                     bucket_dir,
                     chunked_urls,
                     max_depth - 1,
-                    loading_urls,
+                    loading_urls_set,
                     lock,
                     delay + 1,
                     next_urls,
@@ -593,10 +595,12 @@ async def download_urls(
                 ):
                     yield filename
                 await asyncio.sleep(delay)
-            new_urls = next_urls
+            new_urls_list = next_urls
 
 
-def get_downloads_urls(bucket_dir: Path, delete_files: bool = False) -> Iterator[str]:
+def get_downloads_urls(
+    bucket_dir: Path, delete_files: bool = False
+) -> Iterator[dict[str, Any]]:
     download_file = bucket_dir / DOWNLOADS_FILE
     if download_file.exists():
         with download_file.open("r") as f:
@@ -682,16 +686,16 @@ def stream_chunks(
 
 def get_streaming(
     bucket_dir: str,
-    delete_files=False,
-    refine_chunks_with_spacy=False,
+    delete_files: bool = False,
+    refine_chunks_with_spacy: bool = False,
     event_stream: bool = False,
 ) -> Iterator[str]:
-    bucket_dir = Path(bucket_dir)
-    bucket_dir.mkdir(parents=True, exist_ok=True)
+    bucket_path = Path(bucket_dir)
+    bucket_path.mkdir(parents=True, exist_ok=True)
     try:
-        yield from read_and_download_urls(bucket_dir, delete_files, event_stream)
+        yield from read_and_download_urls(bucket_path, delete_files, event_stream)
         yield from stream_chunks(
-            bucket_dir, delete_files, refine_chunks_with_spacy, event_stream
+            bucket_path, delete_files, refine_chunks_with_spacy, event_stream
         )
     except Exception as e:
         if event_stream:
@@ -701,19 +705,19 @@ def get_streaming(
 
 async def get_async_streaming(
     bucket_dir: str,
-    delete_files=False,
-    refine_chunks_with_spacy=False,
+    delete_files: bool = False,
+    refine_chunks_with_spacy: bool = False,
     event_stream: bool = False,
-) -> Iterator[str]:
-    bucket_dir = Path(bucket_dir)
-    bucket_dir.mkdir(parents=True, exist_ok=True)
+) -> AsyncIterator[str]:
+    bucket_path = Path(bucket_dir)
+    bucket_path.mkdir(parents=True, exist_ok=True)
     try:
         async for chunk in async_read_and_download_urls(
-            bucket_dir, delete_files, event_stream
+            bucket_path, delete_files, event_stream
         ):
             yield chunk
         for chunk in stream_chunks(
-            bucket_dir, delete_files, refine_chunks_with_spacy, event_stream
+            bucket_path, delete_files, refine_chunks_with_spacy, event_stream
         ):
             yield chunk
     except Exception as e:
@@ -722,7 +726,7 @@ async def get_async_streaming(
         raise e
 
 
-def get_tempfile(file, suffix: Optional[str] = None):
+def get_tempfile(file: Any, suffix: Optional[str] = None) -> str:
     copyfile = tempfile.NamedTemporaryFile(suffix=suffix, delete=False)
     shutil.copyfileobj(file, copyfile)
     copyfile.close()

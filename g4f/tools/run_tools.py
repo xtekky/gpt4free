@@ -9,7 +9,7 @@ import time
 import datetime
 import hashlib
 from pathlib import Path
-from typing import Optional, AsyncIterator, Iterator, Dict, Any, Tuple, List, Union
+from typing import Any, AsyncIterator, Iterator, Dict, List, Optional, Tuple, Union, cast
 
 try:
     from aiofile import async_open
@@ -115,7 +115,7 @@ def _cache_get(key: Optional[str]) -> Optional[JsonConversation]:
     if time.time() - entry["time"] > _CACHE_TTL:
         _conversation_cache.pop(key, None)
         return None
-    return entry["conversation"]
+    return cast(JsonConversation, entry["conversation"])
 
 
 def _cache_put(key: Optional[str], conversation: JsonConversation) -> None:
@@ -139,8 +139,8 @@ TOOL_NAMES = {
 }
 
 
-def is_provider_api_key(api_key: str) -> bool:
-    return (
+def is_provider_api_key(api_key: Any) -> bool:
+    return bool(
         isinstance(api_key, str)
         and api_key
         and not api_key.startswith("g4f_")
@@ -177,26 +177,29 @@ class ToolHandler:
             return {}
 
     @staticmethod
-    async def process_search_tool(messages: Messages, tool: dict[str, Any]) -> Messages:
+    async def process_search_tool(
+        messages: Messages, tool: dict[str, Any]
+    ) -> Tuple[Messages, Optional[Sources]]:
         """Process search tool requests"""
         messages = messages.copy()
         args = ToolHandler.validate_arguments(tool["function"])
-        messages[-1]["content"], sources = await do_search(
-            messages[-1]["content"], **args
-        )
+        content = messages[-1].get("content")
+        if not isinstance(content, str):
+            return messages, None
+        messages[-1]["content"], sources = await do_search(content, **args)
         return messages, sources
 
     @staticmethod
     async def process_tools(
         messages: Messages, tool_calls: List[dict[str, Any]], provider: Any
-    ) -> Tuple[Messages, Dict[str, Any]]:
+    ) -> Tuple[Messages, Optional[Sources], Dict[str, Any]]:
         """Process all tool calls and return updated messages and kwargs"""
         if not tool_calls:
-            return messages, {}
+            return messages, None, {}
 
-        extra_kwargs = {}
+        extra_kwargs: Dict[str, Any] = {}
         messages = messages.copy()
-        sources = None
+        sources: Optional[Sources] = None
 
         for tool in tool_calls:
             if tool.get("type") != "function":
@@ -221,7 +224,7 @@ class ThinkingProcessor:
         chunk: str, start_time: float = 0
     ) -> Tuple[float, List[Union[str, Reasoning]]]:
         """Process a thinking chunk and return timing and results."""
-        results = []
+        results: List[Union[str, Reasoning]] = []
 
         # Handle non-thinking chunk
         if not start_time and "<think>" not in chunk and "</think>" not in chunk:
@@ -237,15 +240,16 @@ class ThinkingProcessor:
             results.append(Reasoning(status="🤔 Is thinking...", is_thinking="<think>"))
 
             if after:
-                if "</think>" in after[0]:
-                    after, *after_end = after[0].split("</think>", 1)
-                    results.append(Reasoning(after))
+                after_text = after[0]
+                if "</think>" in after_text:
+                    thinking_text, *after_end = after_text.split("</think>", 1)
+                    results.append(Reasoning(thinking_text))
                     results.append(Reasoning(status="", is_thinking="</think>"))
                     if after_end:
                         results.append(after_end[0])
                     return 0, results
                 else:
-                    results.append(Reasoning(after[0]))
+                    results.append(Reasoning(after_text))
 
             return time.time(), results
 
@@ -281,7 +285,7 @@ async def perform_web_search(
 ) -> Tuple[Messages, Optional[Sources]]:
     """Perform web search and return updated messages and sources"""
     messages = messages.copy()
-    sources = None
+    sources: Optional[Sources] = None
 
     if not web_search_param:
         return messages, sources
@@ -292,9 +296,9 @@ async def perform_web_search(
             if isinstance(web_search_param, str) and web_search_param != "true"
             else None
         )
-        messages[-1]["content"], sources = await do_search(
-            messages[-1]["content"], search_query
-        )
+        content = messages[-1].get("content")
+        if isinstance(content, str):
+            messages[-1]["content"], sources = await do_search(content, search_query)
     except Exception as e:
         debug.error("Couldn't do web search:", e)
 
@@ -317,7 +321,7 @@ def resolve_tool_message_names(messages: Messages) -> None:
             and message.get("role") == "assistant"
             and isinstance(message.get("tool_calls"), list)
         ):
-            for tool_call in message["tool_calls"]:
+            for tool_call in message.get("tool_calls") or []:
                 if not isinstance(tool_call, dict):
                     continue
                 function = tool_call.get("function") or {}
@@ -423,7 +427,7 @@ async def async_iter_run_tools(
         return
 
     # Process web search
-    sources = None
+    sources: Optional[Sources] = None
     web_search = kwargs.get("web_search")
     if web_search:
         debug.log(f"Performing web search with value: {web_search}")
@@ -453,7 +457,7 @@ async def async_iter_run_tools(
     cached_conversation = _cache_get(cache_key)
     if cached_conversation is not None:
         kwargs["conversation"] = cached_conversation
-    conversation: JsonConversation = kwargs.get("conversation")
+    conversation: Optional[JsonConversation] = kwargs.get("conversation")
 
     # Generate response. An identical request that just failed (e.g. a 429
     # with Retry-After) fails fast instead of being sent upstream again.
@@ -463,17 +467,17 @@ async def async_iter_run_tools(
     response = method(model=model, messages=messages, **kwargs)
     timeout = (
         kwargs.get("stream_timeout")
-        if provider.use_stream_timeout
+        if getattr(provider, "use_stream_timeout", False)
         else kwargs.get("timeout")
     )
     response = wait_for(response, timeout=timeout) if stream else response
 
     try:
         usage_model = model or getattr(provider, "default_model", model)
-        usage_provider = provider.__name__
+        usage_provider = getattr(provider, "__name__", type(provider).__name__)
         usage_label = getattr(provider, "label", usage_provider)
         completion_tokens = 0
-        usage = None
+        usage: Optional[Usage] = None
         async for chunk in response:
             if record is not None:
                 record.add(chunk)
@@ -506,19 +510,19 @@ async def async_iter_run_tools(
         if record is not None:
             record.add(usage)
             record.finish()
-        usage_dict = {
+        usage_payload: Dict[str, Any] = {
             "user": kwargs.get("user"),
             "model": usage_model,
             "provider": usage_provider,
             "label": usage_label,
             **usage.get_dict(),
         }
-        estimated_cost = usage_dict.get("pollen_cost") or usage_dict.get("market_cost") or usage_dict.get("estimated_cost")
+        estimated_cost = usage_payload.get("pollen_cost") or usage_payload.get("market_cost") or usage_payload.get("estimated_cost")
         if estimated_cost is not None:
             debug.log(f"Model: {usage_model}, Estimated cost: {estimated_cost}")
-        prompt_tokens = usage_dict.get("prompt_tokens", 0)
+        prompt_tokens = usage_payload.get("prompt_tokens", 0)
         if saved_tokens:
-            usage_dict["saved_tokens"] = saved_tokens
+            usage_payload["saved_tokens"] = saved_tokens
             prompt_tokens += saved_tokens
             saved_percent = (
                 round(saved_tokens / prompt_tokens * 100)
@@ -534,9 +538,8 @@ async def async_iter_run_tools(
                 )
                 + f"/{prompt_tokens} tokens ({saved_percent}%)",
             )
-        cached_tokens = usage_dict.get("prompt_tokens_details", {}).get(
-            "cached_tokens", 0
-        ) if usage_dict.get("prompt_tokens_details") else 0
+        prompt_details = usage_payload.get("prompt_tokens_details") or {}
+        cached_tokens = prompt_details.get("cached_tokens", 0)
         if cached_tokens > 0:
             debug.log(
                 "Cached tokens:",
@@ -547,13 +550,12 @@ async def async_iter_run_tools(
                 )
                 + f"/{prompt_tokens} tokens ({round(cached_tokens / prompt_tokens * 100)}%)",
             )
-        usage = usage_dict
         usage_dir = Path(get_cache_path(".usage"))
         usage_file = usage_dir / f"{datetime.date.today()}.jsonl"
         usage_dir.mkdir(parents=True, exist_ok=True)
         try:
             with usage_file.open("a") as f:
-                f.write(f"{json.dumps(usage)}\n")
+                f.write(f"{json.dumps(usage_payload)}\n")
         except Exception as e:
             debug.log(f"Failed to write usage: {e}")
     
@@ -654,7 +656,7 @@ def iter_run_tools(
         return
     # Process web search
     web_search = kwargs.get("web_search")
-    sources = None
+    sources: Optional[Sources] = None
 
     if web_search:
         debug.log(f"Performing web search with value: {web_search}")
@@ -665,9 +667,11 @@ def iter_run_tools(
                 if isinstance(web_search, str) and web_search != "true"
                 else None
             )
-            messages[-1]["content"], sources = run_async(
-                do_search(messages[-1]["content"], search_query)
-            )
+            content = messages[-1].get("content")
+            if isinstance(content, str):
+                messages[-1]["content"], sources = run_async(
+                    do_search(content, search_query)
+                )
         except Exception as e:
             debug.error("Couldn't do web search:", e)
 
@@ -688,14 +692,14 @@ def iter_run_tools(
                 function_name = tool.get("function", {}).get("name")
                 debug.log(f"Processing tool call: {function_name}")
                 if function_name == TOOL_NAMES["SEARCH"]:
-                    tool["function"]["arguments"] = ToolHandler.validate_arguments(
-                        tool["function"]
-                    )
-                    messages[-1]["content"] = get_search_message(
-                        messages[-1]["content"],
-                        raise_search_exceptions=True,
-                        **tool["function"]["arguments"],
-                    )
+                    arguments = ToolHandler.validate_arguments(tool["function"])
+                    content = messages[-1].get("content")
+                    if isinstance(content, str):
+                        messages[-1]["content"] = get_search_message(
+                            content,
+                            raise_search_exceptions=True,
+                            **arguments,
+                        )
 
     # Build a cache key from all messages except the last user message and the
     # last assistant/bot response.  A cache hit supplies the cached
@@ -704,18 +708,18 @@ def iter_run_tools(
     cached_conversation = _cache_get(cache_key)
     if cached_conversation is not None:
         kwargs["conversation"] = cached_conversation
-    conversation: JsonConversation = kwargs.get("conversation")
+    conversation: Optional[JsonConversation] = kwargs.get("conversation")
 
     # Process response chunks
     failed_key = None
     try:
-        thinking_start_time = 0
+        thinking_start_time = 0.0
         processor = ThinkingProcessor()
         usage_model = model or getattr(provider, "default_model", model)
-        usage_provider = provider.__name__
+        usage_provider = getattr(provider, "__name__", type(provider).__name__)
         usage_label = getattr(provider, "label", usage_provider)
         completion_tokens = 0
-        usage = None
+        usage: Optional[Usage] = None
         failed_key = FailedRequests.key(provider, model, messages, kwargs)
         FailedRequests.check(failed_key)
         method = get_provider_method(provider)
@@ -761,19 +765,19 @@ def iter_run_tools(
         if record is not None:
             record.add(usage)
             record.finish()
-        usage_dict = {
+        usage_payload: Dict[str, Any] = {
             "user": kwargs.get("user"),
             "model": usage_model,
             "provider": usage_provider,
             "label": usage_label,
             **usage.get_dict(),
         }
-        cost = usage_dict.get("pollen_cost") or usage_dict.get("market_cost") or usage_dict.get("estimated_cost")
+        cost = usage_payload.get("pollen_cost") or usage_payload.get("market_cost") or usage_payload.get("estimated_cost")
         if cost is not None:
             debug.log(f"Cost: {cost}")
         if saved_tokens:
-            usage_dict["saved_tokens"] = saved_tokens
-            prompt_tokens = usage_dict.get("prompt_tokens", 0) + saved_tokens
+            usage_payload["saved_tokens"] = saved_tokens
+            prompt_tokens = usage_payload.get("prompt_tokens", 0) + saved_tokens
             saved_percent = (
                 round(saved_tokens / prompt_tokens * 100)
                 if prompt_tokens > 0 and saved_tokens > 0
@@ -782,12 +786,11 @@ def iter_run_tools(
             debug.log(
                 f"Token savings: {saved_tokens}/{prompt_tokens} tokens ({saved_percent}%)"
             )
-        usage = usage_dict
         usage_dir = Path(get_cache_path(".usage"))
         usage_file = usage_dir / f"{datetime.date.today()}.jsonl"
         usage_dir.mkdir(parents=True, exist_ok=True)
         with usage_file.open("a") as f:
-            f.write(f"{json.dumps(usage)}\n")
+            f.write(f"{json.dumps(usage_payload)}\n")
         if completion_tokens > 0:
             provider.live += 1
     except Exception as error:
@@ -806,18 +809,15 @@ def caculate_prompt_tokens(messages: Messages) -> int:
     """Calculate the total number of tokens in messages"""
     token_count = 1  # Bos Token
     for message in messages:
-        if isinstance(message.get("content"), str):
-            token_count += math.floor(len(message["content"].encode("utf-8")) / 4)
+        content = message.get("content")
+        if isinstance(content, str):
+            token_count += math.floor(len(content.encode("utf-8")) / 4)
             token_count += 4  # Role and start/end message token
-        elif isinstance(message.get("content"), list):
-            for item in message["content"]:
+        elif isinstance(content, list):
+            for item in content:
                 if isinstance(item, str):
                     token_count += math.floor(len(item.encode("utf-8")) / 4)
-                elif (
-                    isinstance(item, dict)
-                    and "text" in item
-                    and isinstance(item["text"], str)
-                ):
+                elif isinstance(item.get("text"), str):
                     token_count += math.floor(len(item["text"].encode("utf-8")) / 4)
                 token_count += 4  # Role and start/end message token
     return token_count

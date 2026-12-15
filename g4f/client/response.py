@@ -3,7 +3,7 @@ from __future__ import annotations
 import random
 import string
 import time
-from typing import Any, AsyncIterator, Iterator, Optional, Union, cast
+from typing import Any, AsyncIterator, Iterator, Optional, Union
 
 from ..providers.asyncio import to_sync_generator
 from ..providers.response import (
@@ -81,11 +81,8 @@ def _stream_chunk(
     provider_info: Optional[ProviderInfo],
     headers: Optional[HeadersResponse],
 ) -> ChatCompletionChunk:
-    delta = cast(
-        ChatCompletionChunk,
-        ChatCompletionChunk.model_construct(
-            chunk, None, completion_id, int(time.time())
-        ),
+    delta = ChatCompletionChunk.model_construct(
+        chunk, None, completion_id, int(time.time())
     )
     if provider_info is not None:
         delta.provider = provider_info.name

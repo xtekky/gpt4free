@@ -76,6 +76,7 @@ class Message(TypedDict, total=False):
     content: Optional[Union[str, List[ContentPart]]]
     tool_calls: Optional[List[ToolCall]]
     tool_call_id: str  # present on "tool" role messages
+    reasoning_content: Optional[str]  # thinking-mode providers require it echoed back
 
 
 Messages = List[Message]
