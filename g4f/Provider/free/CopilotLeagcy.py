@@ -8,7 +8,7 @@ import base64
 import random
 import string
 import urllib.parse
-from typing import Any, Optional, AsyncIterator
+from typing import Any, Optional, AsyncIterator, cast
 from urllib.parse import quote
 
 try:
@@ -45,31 +45,32 @@ class Conversation(JsonConversation):
 
 def extract_bucket_items(messages: Messages) -> list[dict[str, Any]]:
     """Extract bucket items from messages content."""
-    bucket_items = []
+    bucket_items: list[dict[str, Any]] = []
     for message in messages:
-        if isinstance(message, dict) and isinstance(message.get("content"), list):
-            for content_item in message["content"]:
+        content = message.get("content")
+        if isinstance(message, dict) and isinstance(content, list):
+            for content_item in content:
                 if (
                     isinstance(content_item, dict)
                     and "bucket_id" in content_item
                     and "name" not in content_item
                 ):
-                    bucket_items.append(content_item)
+                    bucket_items.append(cast(dict[str, Any], content_item))
         if message.get("role") == "assistant":
             bucket_items = []
     return bucket_items
 
 
-def random_hex(length):
+def random_hex(length: int) -> str:
     return "".join(random.choices("0123456789ABCDEF", k=length))
 
 
-def random_base64(length):
+def random_base64(length: int) -> str:
     chars = string.ascii_letters + string.digits + "+/="
     return "".join(random.choices(chars, k=length))
 
 
-def get_fake_cookie():
+def get_fake_cookie() -> dict[str, str]:
     return {
         "_C_ETH": "1",
         "_C_Auth": "",
@@ -249,7 +250,7 @@ class Copilot(AsyncAuthedProvider, ProviderModelMixin):
                     f"Copilot: Created conversation: {conversation.conversation_id}"
                 )
             else:
-                debug.log(f"Copilot: Use conversation: {conversation.conversation_id}")
+                debug.log(f"Copilot: Use conversation: {cast(Conversation, conversation).conversation_id}")
 
             # response = await session.get("https://copilot.microsoft.com/c/api/user?api-version=4", headers={"x-useridentitytype": useridentitytype} if cls._access_token else {})
             # if response.status_code == 401:
@@ -267,21 +268,21 @@ class Copilot(AsyncAuthedProvider, ProviderModelMixin):
             uploaded_attachments = []
             if getattr(auth_result, "access_token", None):
                 # Upload regular media (images)
-                for media, _ in merge_media(media, messages):
+                for media, _ in merge_media(media or [], messages):
                     if not isinstance(media, str):
-                        data = to_bytes(media)
+                        file_data = to_bytes(media)
                         response = await session.post(
                             "https://copilot.microsoft.com/c/api/attachments",
                             headers={
-                                "content-type": is_accepted_format(data),
-                                "content-length": str(len(data)),
+                                "content-type": is_accepted_format(file_data),
+                                "content-length": str(len(file_data)),
                                 **(
                                     {"x-useridentitytype": auth_result.useridentitytype}
                                     if getattr(auth_result, "useridentitytype", None)
                                     else {}
                                 ),
                             },
-                            data=data,
+                            data=file_data,
                         )
                         response.raise_for_status()
                         media = response.json().get("url")
@@ -297,8 +298,8 @@ class Copilot(AsyncAuthedProvider, ProviderModelMixin):
                             if text_chunk.strip():
                                 # Upload plain text as a text file
                                 text_data = text_chunk.encode("utf-8")
-                                data = CurlMime()
-                                data.addpart(
+                                mime = CurlMime()
+                                mime.addpart(
                                     "file",
                                     filename=f"bucket_{item['bucket_id']}.txt",
                                     content_type="text/plain",
@@ -306,7 +307,7 @@ class Copilot(AsyncAuthedProvider, ProviderModelMixin):
                                 )
                                 response = await session.post(
                                     "https://copilot.microsoft.com/c/api/attachments",
-                                    multipart=data,
+                                    multipart=mime,
                                     headers={
                                         "x-useridentitytype": auth_result.useridentitytype
                                     }
@@ -314,9 +315,9 @@ class Copilot(AsyncAuthedProvider, ProviderModelMixin):
                                     else {},
                                 )
                                 response.raise_for_status()
-                                data = response.json()
+                                payload = response.json()
                                 uploaded_attachments.append(
-                                    {"type": "document", "attachmentId": data.get("id")}
+                                    {"type": "document", "attachmentId": payload.get("id")}
                                 )
                                 debug.log(
                                     f"Copilot: Uploaded bucket text content: {item['bucket_id']}"
@@ -343,7 +344,7 @@ class Copilot(AsyncAuthedProvider, ProviderModelMixin):
                 json.dumps(
                     {
                         "event": "send",
-                        "conversationId": conversation.conversation_id,
+                        "conversationId": cast(Conversation, conversation).conversation_id,
                         "content": [
                             *uploaded_attachments,
                             {
@@ -359,7 +360,7 @@ class Copilot(AsyncAuthedProvider, ProviderModelMixin):
 
             done = False
             msg = None
-            image_prompt: str = None
+            image_prompt: Optional[str] = None
             last_msg = None
             sources = {}
             while not wss.closed:
@@ -378,7 +379,7 @@ class Copilot(AsyncAuthedProvider, ProviderModelMixin):
                 elif msg.get("event") == "imageGenerated":
                     yield ImageResponse(
                         msg.get("url"),
-                        image_prompt,
+                        image_prompt or "",
                         {"preview": msg.get("thumbnailUrl")},
                     )
                 elif msg.get("event") == "done":
@@ -394,14 +395,14 @@ class Copilot(AsyncAuthedProvider, ProviderModelMixin):
                 elif msg.get("event") == "citation":
                     sources[msg.get("url")] = msg
                     yield SourceLink(
-                        list(sources.keys()).index(msg.get("url")), msg.get("url")
+                        str(list(sources.keys()).index(msg.get("url"))), msg.get("url")
                     )
                 elif msg.get("event") == "partialImageGenerated":
                     mime_type = is_accepted_format(
                         base64.b64decode(msg.get("content")[:12])
                     )
                     yield ImagePreview(
-                        f"data:{mime_type};base64,{msg.get('content')}", image_prompt
+                        f"data:{mime_type};base64,{msg.get('content')}", image_prompt or ""
                     )
                 elif msg.get("event") == "chainOfThought":
                     yield Reasoning(msg.get("text"))
@@ -419,14 +420,14 @@ class Copilot(AsyncAuthedProvider, ProviderModelMixin):
             if return_conversation:
                 yield conversation
             if sources:
-                yield Sources(sources.values())
+                yield Sources(cast(list[dict[str, str]], list(sources.values())))
             if not wss.closed:
                 await wss.close()
 
 
 async def get_access_token_and_cookies(
     url: str, proxy: Optional[str] = None, needs_auth: bool = False
-):
+) -> tuple[Any, Any, dict[str, str]]:
     browser, stop_browser = await get_nodriver(proxy=proxy)
     try:
         page = await browser.get(url)
@@ -468,7 +469,7 @@ async def get_access_token_and_cookies(
                     else None
                 )
                 debug.log(
-                    f"Got access token: {access_token[:10]}..., useridentitytype: {useridentitytype}"
+                    f"Got access token: {str(access_token)[:10]}..., useridentitytype: {useridentitytype}"
                 )
                 break
             if not needs_auth:
@@ -515,7 +516,7 @@ async def get_access_token_and_cookies(
         await stop_browser()
 
 
-def readHAR(url: str):
+def readHAR(url: str) -> tuple[Optional[str], Optional[str], dict[str, str]]:
     api_key = None
     useridentitytype = None
     cookies = None
@@ -545,10 +546,10 @@ def readHAR(url: str):
 
 
 async def click_trunstile(
-    page: CDPTab, element='document.getElementById("cf-turnstile")'
+    page: CDPTab, element: str = 'document.getElementById("cf-turnstile")'
 ) -> None:
     for _ in range(3):
-        size = None
+        size: Any = None
         for idx in range(15):
             size = await page.js_dumps(f"{element}?.getBoundingClientRect()||{{}}")
             debug.log(f"Found size: {size.get('x'), size.get('y')}")

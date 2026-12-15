@@ -17,7 +17,7 @@ from ...config import SPACE_URL, AppConfig
 from ...version import get_user_agent
 from ...errors import MissingAuthError
 from ... import debug
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 
 class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin):
@@ -79,17 +79,18 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
             raise NotImplementedError(
                 f"{cls.__name__} does not implement get_health method"
             )
-        result = None
+        result: Optional[dict[str, Any]] = None
         for url in candidates:
             result = await cls.probe_health(url, api_key)
             if result["ok"]:
                 break
+        assert result is not None
         return result
 
     @classmethod
-    async def test_api_key(cls, api_key: str):
+    async def test_api_key(cls, api_key: str) -> dict[str, Any]:
         if api_key in cls._checked_api_keys:
-            return cls._checked_api_keys[api_key]
+            return cast(dict[str, Any], cls._checked_api_keys[api_key])
         url = f"{cls.base_url}/chat/completions"
         headers = {"authorization": f"Bearer {api_key}"} if api_key else {}
         json_data = {
@@ -104,7 +105,7 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
                 await raise_for_status(response)
                 result = await response.json()
                 cls._checked_api_keys[api_key] = result
-                return result
+                return cast(dict[str, Any], result)
 
     @classmethod
     def is_provider_api_key(cls, api_key: str) -> bool:
@@ -116,7 +117,7 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
         ) else False
 
     @classmethod
-    def _resolve_base_url(cls, api_key: Optional[str] = None, base_url: Optional[str] = None):
+    def _resolve_base_url(cls, api_key: Optional[str] = None, base_url: Optional[str] = None) -> tuple[str, Optional[str]]:
         """Pick the effective base URL, treating empty strings as unset.
 
         Returns ``(base_url, api_key)``; the API key is cleared when the
@@ -126,7 +127,7 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
         if isinstance(base_url, str):
             base_url = base_url.strip().rstrip("/") or None
         if base_url is None:
-            if cls.is_provider_api_key(api_key):
+            if api_key and cls.is_provider_api_key(api_key):
                 base_url = cls.base_url
             else:
                 base_url = cls.backup_url or cls.base_url
@@ -225,13 +226,14 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
                         model.get("model") if model.get("model")
                         else model.get("id", model.get("name"))
                     )
-                cls.models = {}
+                new_models: dict[str, Any] = {}
                 for model in data:
                     if cls.use_model_names:
                         model_id = model.get("name")
                     else:
                         model_id = model.get("model") if model.get("model") else model.get("id", model.get("name"))
-                    cls.models[model_id] = {"id": model_id, **model}
+                    new_models[model_id] = {"id": model_id, **model}
+                cls.models = cast(Any, new_models)
                 cls.models_count = {}
                 for model in data:
                     if not len(model.get("providers", [])):
@@ -303,7 +305,7 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
             raise MissingAuthError('Add a "api_key"')
         async with StreamSession(
             proxy=proxy,
-            headers=cls.get_headers(stream, api_key, headers),
+            headers=cls.get_headers(bool(stream), api_key, headers),
             impersonate=impersonate,
         ) as session:
             if cls.models:
@@ -321,7 +323,7 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
                 prompt = format_media_prompt(messages, prompt)
                 size = use_aspect_ratio(
                     {"width": kwargs.get("width"), "height": kwargs.get("height")},
-                    kwargs.get("aspect_ratio", None),
+                    kwargs.get("aspect_ratio", None) or "",
                 )
                 size = (
                     {"size": f"{size['width']}x{size['height']}", **size}
@@ -333,15 +335,11 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
                 # Handle media if provided
                 if media is not None:
                     data["image_url"] = next(
-                        iter(
-                            [
-                                data
-                                for data, _ in media
-                                if data
-                                and isinstance(data, str)
-                                and data.startswith("http://")
-                                or data.startswith("https://")
-                            ]
+                        (
+                            media_url
+                            for media_url, _ in media
+                            if isinstance(media_url, str)
+                            and media_url.startswith(("http://", "https://"))
                         ),
                         None,
                     )
@@ -373,25 +371,27 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
 
             if cls.add_thought_signature or "gemini" in model:
                 for msg in messages:
-                    if msg["role"] == "assistant" and msg.get("tool_calls"):
+                    tool_calls = msg.get("tool_calls")
+                    if msg["role"] == "assistant" and tool_calls:
                         parts = []
                         content = msg.get("content")
                         if isinstance(content, str) and content.strip():
                             parts.append({"text": content})
-                        for tool_call in msg["tool_calls"]:
-                            if tool_call.get("type") == "function":
-                                if "extra_content" not in tool_call:
-                                    tool_call["extra_content"] = {}
-                                if "google" not in tool_call["extra_content"]:
-                                    tool_call["extra_content"]["google"] = {}
-                                if "thought_signature" not in tool_call.get("extra_content", {}).get("google", {}):
-                                    tool_call["extra_content"]["google"][
+                        for tool_call in tool_calls:
+                            tool_call_dict = cast(dict[str, Any], tool_call)
+                            if tool_call_dict.get("type") == "function":
+                                if "extra_content" not in tool_call_dict:
+                                    tool_call_dict["extra_content"] = {}
+                                if "google" not in tool_call_dict["extra_content"]:
+                                    tool_call_dict["extra_content"]["google"] = {}
+                                if "thought_signature" not in tool_call_dict.get("extra_content", {}).get("google", {}):
+                                    tool_call_dict["extra_content"]["google"][
                                         "thought_signature"
                                     ] = "skip_thought_signature_validator"
 
             if stream or stream is None:
                 kwargs.setdefault("stream_options", {"include_usage": True})
-            extra_parameters = {
+            extra_params = {
                 key: kwargs[key] for key in extra_parameters if key in kwargs
             }
             if extra_body is None:
@@ -403,10 +403,10 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
                 max_tokens=max_tokens if max_tokens is not None else cls.max_tokens,
                 top_p=top_p,
                 stop=stop,
-                stream="audio" not in extra_parameters if stream is None else stream,
+                stream="audio" not in extra_params if stream is None else stream,
                 user=user if cls.add_user else None,
                 conversation=conversation.get_dict() if conversation else None,
-                **extra_parameters,
+                **extra_params,
                 **extra_body,
             )
             if api_endpoint is None:
@@ -417,8 +417,8 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
             if yield_request:
                 yield JsonRequest.from_dict(data)
             # Drop parameters this upstream already rejected earlier
-            cache_key = (base_url, model)
-            for key in _UNSUPPORTED_PARAMS.get(cache_key, ()):
+            cache_key: tuple[Any, ...] = (base_url, model)
+            for key in _UNSUPPORTED_PARAMS.get(cache_key, set()):
                 data.pop(key, None)
             if cache_key in _FLATTEN_CONTENT:
                 data["messages"] = flatten_text_content(data["messages"])
@@ -431,8 +431,8 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
                         await raise_for_status(response, _extract_error_message(error_text))
                     async for chunk in read_response(
                         response,
-                        stream,
-                        prompt,
+                        bool(stream),
+                        prompt or "",
                         cls.get_dict(),
                         download_media,
                         yield_request=yield_request,
@@ -474,6 +474,7 @@ async def read_response(
     content_type = response.headers.get(
         "content-type", "text/event-stream" if stream else "application/json"
     )
+    model: Optional[str] = None
     if content_type.startswith("application/json"):
         data = await response.json()
         if isinstance(data, list):
@@ -491,7 +492,7 @@ async def read_response(
             yield JsonConversation.from_dict(data["conversation"])
         if "choices" in data:
             choice = next(iter(data["choices"]), None)
-            message = choice.get("message", {})
+            message = choice.get("message", {}) if choice else {}
             if choice and "content" in message and message["content"]:
                 yield message["content"].strip()
             if "tool_calls" in message:
@@ -565,7 +566,7 @@ async def read_response(
                 yield FinishReason(choice["finish_reason"])
     else:
         await raise_for_status(response)
-        async for chunk in save_response_media(response, prompt, [model]):
+        async for chunk in save_response_media(response, prompt, [model] if model else []):
             yield chunk
 
 
@@ -582,8 +583,8 @@ import re as _re
 import json as _json
 
 _MAX_COMPAT_RETRIES = 3
-_UNSUPPORTED_PARAMS: dict[str, Any] = {}
-_FLATTEN_CONTENT: set[Any] = set()
+_UNSUPPORTED_PARAMS: dict[tuple[Any, ...], set[str]] = {}
+_FLATTEN_CONTENT: set[tuple[Any, ...]] = set()
 
 # Optional fields that are safe to drop without changing the request meaning.
 _DROPPABLE_PARAMS = {
@@ -647,7 +648,7 @@ def flatten_text_content(messages: list[Any]) -> list[Any]:
     return result
 
 
-def _apply_compat_fix(data: dict[str, Any], error_text: str, cache_key) -> bool:
+def _apply_compat_fix(data: dict[str, Any], error_text: str, cache_key: tuple[Any, ...]) -> bool:
     """Mutate `data` to work around a 400 error. Returns True if a retry makes sense."""
     for pattern in _PARAM_PATTERNS:
         for name in pattern.findall(error_text):

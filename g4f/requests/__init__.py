@@ -341,7 +341,7 @@ async def get_nodriver_session(**kwargs: Any) -> AsyncIterator[Any]:
 
 
 
-async def sse_stream(iter_lines: AsyncIterator[bytes]) -> AsyncIterator[dict[str, Any]]:
+async def sse_stream(iter_lines: Any) -> AsyncIterator[dict[str, Any]]:
     if hasattr(iter_lines, "content"):
         iter_lines = iter_lines.content
     elif hasattr(iter_lines, "iter_lines"):

@@ -3,12 +3,12 @@ from __future__ import annotations
 import base64
 import json
 import os
-from typing import Any, Optional, List
+from typing import Any, Optional, List, Union
 from time import time
 
 from ..image.copy_images import get_media_dir
 from ..client.helper import filter_markdown
-from ..providers.response import Reasoning, ToolCalls, AudioResponse
+from ..providers.response import BaseConversation, Reasoning, ToolCalls, AudioResponse
 from .helper import filter_none
 
 try:
@@ -138,7 +138,7 @@ class ChatCompletionChunk(BaseModel):
     id: str
     object: str
     created: int
-    model: str
+    model: Optional[str]
     provider: Optional[str]
     choices: List[ChatCompletionDeltaChoice]
     usage: UsageModel
@@ -147,12 +147,12 @@ class ChatCompletionChunk(BaseModel):
     @classmethod
     def model_construct(
         cls,
-        content: str,
-        finish_reason: str,
+        content: Optional[str],
+        finish_reason: Optional[str],
         completion_id: Optional[str] = None,
         created: Optional[int] = None,
         usage: Optional[UsageModel] = None,
-        conversation: Optional[dict[str, Any]] = None,
+        conversation: Optional[Union[dict[str, Any], BaseConversation]] = None,
     ):
         return super().model_construct(
             id=f"chatcmpl-{completion_id}" if completion_id else None,
@@ -273,7 +273,7 @@ class ChatCompletion(BaseModel):
     id: str
     object: str
     created: int
-    model: str
+    model: Optional[str]
     provider: Optional[str]
     choices: list[ChatCompletionChoice]
     usage: UsageModel
@@ -288,7 +288,7 @@ class ChatCompletion(BaseModel):
         created: Optional[int] = None,
         tool_calls: Optional[list[ToolCallModel]] = None,
         usage: Optional[UsageModel] = None,
-        conversation: Optional[dict[str, Any]] = None,
+        conversation: Optional[Union[dict[str, Any], BaseConversation]] = None,
         reasoning: Optional[list[Reasoning]] = None,
     ):
         return super().model_construct(

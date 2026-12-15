@@ -80,3 +80,44 @@ class TestAgentToolsDefaultModel(unittest.TestCase):
         from g4f.Provider.free.AgentTools import AgentTools
 
         self.assertEqual(AgentTools.default_model, AgentTools.models[0])
+
+
+class TestOpenaiTemplateReadResponse(unittest.IsolatedAsyncioTestCase):
+    async def test_empty_choices_does_not_crash(self):
+        from g4f.Provider.template.OpenaiTemplate import read_response
+
+        class Response:
+            ok = True
+            status = 200
+            headers = {"content-type": "application/json"}
+
+            async def json(self):
+                return {"choices": []}
+
+        chunks = [
+            chunk
+            async for chunk in read_response(Response(), False, "hi", {}, False, yield_request=False)
+        ]
+        self.assertEqual(chunks, [])
+
+    async def test_media_response_does_not_reference_undefined_model(self):
+        from g4f.Provider.template.OpenaiTemplate import read_response
+
+        class Response:
+            ok = True
+            status = 200
+            headers = {"content-type": "image/png"}
+
+        async def fake_save(response, prompt, tags):
+            self.assertEqual(tags, [])
+            yield "media"
+
+        with patch(
+            "g4f.Provider.template.OpenaiTemplate.save_response_media",
+            fake_save,
+        ):
+            chunks = [
+                chunk
+                async for chunk in read_response(Response(), False, "hi", {}, False, yield_request=False)
+            ]
+        self.assertEqual(chunks, ["media"])

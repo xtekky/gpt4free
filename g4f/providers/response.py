@@ -584,4 +584,6 @@ class Parameters(ResponseType, JsonMixin):
 
 
 class ProviderInfo(HiddenResponse, JsonMixin):
-    pass
+    if TYPE_CHECKING:
+        name: Optional[str]
+        model: Optional[str]

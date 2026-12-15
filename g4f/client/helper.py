@@ -91,10 +91,12 @@ def filter_none(**kwargs: Any) -> dict[str, Any]:
     return {key: value for key, value in kwargs.items() if value is not None}
 
 
-async def safe_aclose(generator: Optional[AsyncGenerator[Any, Any]]) -> None:
+async def safe_aclose(generator: Optional[AsyncIterator[Any]]) -> None:
     try:
-        if generator and hasattr(generator, "aclose"):
-            await generator.aclose()
+        if generator:
+            aclose = getattr(generator, "aclose", None)
+            if aclose is not None:
+                await aclose()
     except Exception as e:
         logging.warning(f"Error while closing generator: {e}")
 

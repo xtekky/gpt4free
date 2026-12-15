@@ -3,7 +3,7 @@ from __future__ import annotations
 import random
 import string
 import time
-from typing import Any, AsyncIterator, Iterator, Optional, Union
+from typing import Any, AsyncIterator, Iterator, Optional, Union, cast
 
 from ..providers.asyncio import to_sync_generator
 from ..providers.response import (
@@ -35,7 +35,7 @@ AsyncChatCompletionResponseType = AsyncIterator[
 ]
 
 
-def add_chunk(content, chunk):
+def add_chunk(content: Any, chunk: Any) -> Any:
     if content == "" and isinstance(chunk, (MediaResponse, AudioResponse)):
         content = chunk
     elif not isinstance(chunk, (Reasoning, ToolCalls)):
@@ -43,7 +43,9 @@ def add_chunk(content, chunk):
     return content
 
 
-def _process_chunk(content, chunk, stream, stop):
+def _process_chunk(
+    content: Any, chunk: Any, stream: bool, stop: Optional[list[str]]
+) -> tuple[Any, tuple[Any, ...], bool]:
     """Return accumulated or pending text, stream deltas, and stop state."""
     if not stream:
         first, content, _ = find_stop(stop, add_chunk(content, chunk))
@@ -73,9 +75,17 @@ def _process_chunk(content, chunk, stream, stop):
     return text[end:], (text[:end],) if end else (), first != -1
 
 
-def _stream_chunk(chunk, completion_id, provider_info, headers):
-    delta = ChatCompletionChunk.model_construct(
-        chunk, None, completion_id, int(time.time())
+def _stream_chunk(
+    chunk: Any,
+    completion_id: str,
+    provider_info: Optional[ProviderInfo],
+    headers: Optional[HeadersResponse],
+) -> ChatCompletionChunk:
+    delta = cast(
+        ChatCompletionChunk,
+        ChatCompletionChunk.model_construct(
+            chunk, None, completion_id, int(time.time())
+        ),
     )
     if provider_info is not None:
         delta.provider = provider_info.name
@@ -85,7 +95,7 @@ def _stream_chunk(chunk, completion_id, provider_info, headers):
     return delta
 
 
-def _is_empty_reasoning(chunk) -> bool:
+def _is_empty_reasoning(chunk: Any) -> bool:
     """True for bare end-of-thinking markers, i.e. Reasoning(status="").
 
     They carry no text; rendering them would inject a stray newline into the
@@ -100,7 +110,7 @@ def _is_empty_reasoning(chunk) -> bool:
     )
 
 
-def resolve_media(kwargs: dict[str, Any], image=None, image_name: Optional[str] = None) -> None:
+def resolve_media(kwargs: dict[str, Any], image: Any = None, image_name: Optional[str] = None) -> None:
     if image is not None:
         kwargs["media"] = [(image, getattr(image, "name", image_name))]
     elif "images" in kwargs:
@@ -137,10 +147,10 @@ def iter_response(
     tool_calls = None
     streamed_tools = False
     usage = None
-    conversation: JsonConversation = None
+    conversation: Optional[JsonConversation] = None
     completion_id = "".join(random.choices(string.ascii_letters + string.digits, k=28))
     idx = 0
-    headers = None
+    headers: Optional[HeadersResponse] = None
 
     if hasattr(response, "__aiter__"):
         response = to_sync_generator(response)
@@ -256,8 +266,8 @@ async def async_iter_response(
     tool_calls = None
     streamed_tools = False
     usage = None
-    conversation: JsonConversation = None
-    headers = None
+    conversation: Optional[JsonConversation] = None
+    headers: Optional[HeadersResponse] = None
 
     try:
         async for chunk in response:
