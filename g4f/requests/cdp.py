@@ -90,7 +90,7 @@ CHROME_USER_AGENT = (
 
 from pathlib import Path
 
-def get_screenshot_dir(datekey: str = None) -> str:
+def get_screenshot_dir(datekey: Optional[str] = None) -> str:
     """Get the screenshot directory, creating it if necessary."""
     try:
         from g4f.image.copy_images import get_media_dir

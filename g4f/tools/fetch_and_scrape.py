@@ -132,7 +132,7 @@ async def fetch_and_scrape(
     max_words: Optional[int] = None,
     add_source: bool = False,
     add_metadata: bool = False,
-    proxy: str = None,
+    proxy: Optional[str] = None,
 ) -> str:
     """
     Fetches a URL and returns the scraped text, using caching to avoid redundant downloads.

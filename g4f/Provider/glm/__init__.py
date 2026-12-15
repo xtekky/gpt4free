@@ -1,4 +1,5 @@
 from __future__ import annotations
+from typing import Optional
 
 """
 GLM (z.ai) provider — faithful Python port of the TypeScript reference.
@@ -253,7 +254,7 @@ class GLM(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
             json.dump(data, f)
 
     @classmethod
-    async def login(cls, proxy: str = None, timeout: int = 300) -> dict:
+    async def login(cls, proxy: Optional[str] = None, timeout: int = 300) -> dict:
         """Log in to the z.ai (GLM) account in the CDP browser.
 
         Wired to the chat UI's Login button: opens chat.z.ai visible,
@@ -432,10 +433,10 @@ class GLM(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
         cls,
         model: str,
         messages: Messages,
-        proxy: str = None,
-        reasoning_effort: str = None,
+        proxy: Optional[str] = None,
+        reasoning_effort: Optional[str] = None,
         web_search: bool = False,
-        conversation: JsonConversation = None,
+        conversation: Optional[JsonConversation] = None,
         **kwargs,
     ) -> AsyncResult:
         cls.get_models()

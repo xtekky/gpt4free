@@ -6,7 +6,7 @@ import asyncio
 import hashlib
 import base64
 from datetime import datetime
-from typing import AsyncIterator
+from typing import Optional, AsyncIterator
 from urllib.parse import quote
 from aiohttp import ClientSession, ClientError, ClientTimeout
 from urllib.parse import urlparse
@@ -50,7 +50,7 @@ def ensure_media_dir():
         os.makedirs(media_dir, exist_ok=True)
 
 
-def get_source_url(image: str, default: str = None) -> str:
+def get_source_url(image: str, default: Optional[str] = None) -> str:
     """Extract original URL from image parameter if present."""
     if "url=" in image:
         decoded_url = quote_url(image.split("url=", 1)[1])
@@ -68,9 +68,9 @@ def update_filename(response, filename: str) -> str:
 async def save_response_media(
     response,
     prompt: str,
-    tags: list[str] = None,
-    transcript: str = None,
-    content_type: str = None,
+    tags: Optional[list[str]] = None,
+    transcript: Optional[str] = None,
+    content_type: Optional[str] = None,
 ) -> AsyncIterator:
     """Save media from response to local file and return a response object."""
     if isinstance(response, dict):
@@ -148,12 +148,12 @@ async def copy_media(
     cookies: Optional[Cookies] = None,
     headers: Optional[dict] = None,
     proxy: Optional[str] = None,
-    alt: str = None,
-    tags: list[str] = None,
+    alt: Optional[str] = None,
+    tags: Optional[list[str]] = None,
     add_url: Union[bool, str] = True,
-    target: str = None,
+    target: Optional[str] = None,
     thumbnail: bool = False,
-    ssl: bool = None,
+    ssl: Optional[bool] = None,
     timeout: Optional[int] = None,
     return_target: bool = False,
 ) -> list[str]:
@@ -176,7 +176,7 @@ async def copy_media(
         timeout=ClientTimeout(total=timeout) if timeout else None,
     ) as session:
 
-        async def copy_image(image: str, target: str = None):
+        async def copy_image(image: str, target: Optional[str] = None):
             """Process individual image/video and return its local URL."""
             if image is None or image.startswith("/"):
                 return image

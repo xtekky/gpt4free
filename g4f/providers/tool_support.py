@@ -343,10 +343,10 @@ class ToolSupportProvider(AsyncGeneratorProvider):
         model: str,
         messages: Messages,
         stream: bool = True,
-        media: MediaListType = None,
-        tools: list = None,
+        media: Optional[MediaListType] = None,
+        tools: Optional[list] = None,
         tool_choice: Optional[Union[str, dict]] = None,
-        response_format: dict = None,
+        response_format: Optional[dict] = None,
         provider: Optional[Union[ProviderType, str]] = None,
         **kwargs,
     ) -> AsyncResult:

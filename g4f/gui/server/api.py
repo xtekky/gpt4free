@@ -8,7 +8,7 @@ import time
 import asyncio
 import threading
 from pathlib import Path
-from typing import Iterator
+from typing import Optional, Iterator
 from flask import send_from_directory, request
 from inspect import signature
 import concurrent.futures
@@ -75,7 +75,7 @@ class Api:
 
     @staticmethod
     async def get_provider_models(
-        provider: str, api_key: "str | None" = None, base_url: "str | None" = None, ignored: "list | None" = None
+        provider: str, api_key: Optional["str | None"] = None, base_url: Optional["str | None"] = None, ignored: Optional["list | None"] = None
     ):
         def get_model_data(
             provider: type[ProviderModelMixin], model: str | dict, default: bool = False

@@ -162,7 +162,7 @@ def generate_hash() -> int:
     return random.randint(0, 0xFFFFFFFF)
 
 
-def generate_fingerprint(options: Dict[str, Any] = None) -> str:
+def generate_fingerprint(options: Optional[Dict[str, Any]] = None) -> str:
     if options is None:
         options = {}
 

@@ -14,6 +14,7 @@ from ...providers.response import *
 from ...image import is_accepted_format
 from ..helper import get_last_user_message
 from ... import debug
+from typing import Optional
 
 
 class Conversation(JsonConversation):
@@ -170,10 +171,10 @@ class CopilotSession(AsyncGeneratorProvider, ProviderModelMixin):
         cls,
         model: str,
         messages: Messages,
-        proxy: str = None,
-        timeout: int = None,
-        prompt: str = None,
-        conversation: BaseConversation = None,
+        proxy: Optional[str] = None,
+        timeout: Optional[int] = None,
+        prompt: Optional[str] = None,
+        conversation: Optional[BaseConversation] = None,
         **kwargs,
     ) -> AsyncResult:
         if prompt is None:

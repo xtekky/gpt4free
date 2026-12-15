@@ -79,7 +79,7 @@ class Ollama(OpenaiTemplate):
     default_reasoning_effort = False
 
     @classmethod
-    async def login(cls, proxy: str = None, timeout: int = 300) -> dict:
+    async def login(cls, proxy: Optional[str] = None, timeout: int = 300) -> dict:
         """Log in to the ollama.com account in the CDP browser.
 
         Wired to the chat UI's Login button: opens ollama.com visible,
@@ -321,7 +321,7 @@ class Ollama(OpenaiTemplate):
         return f"{host.rstrip('/')}/v1"
 
     @classmethod
-    def get_models(cls, api_key: str = None, base_url: str = None, **kwargs):
+    def get_models(cls, api_key: Optional[str] = None, base_url: Optional[str] = None, **kwargs):
         if not cls.models:
             cls.models = []
             if not api_key or AppConfig.disable_custom_api_key:
@@ -354,8 +354,8 @@ class Ollama(OpenaiTemplate):
         cls,
         model: str,
         messages: Messages,
-        api_key: str = None,
-        base_url: str = None,
+        api_key: Optional[str] = None,
+        base_url: Optional[str] = None,
         **kwargs,
     ) -> AsyncResult:
         if not cls.models:

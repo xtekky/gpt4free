@@ -9,6 +9,7 @@ from ...image import use_aspect_ratio
 from ...errors import ResponseError
 from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
 from ..helper import format_media_prompt
+from typing import Optional
 
 
 class StabilityAI_SD35Large(AsyncGeneratorProvider, ProviderModelMixin):
@@ -29,13 +30,13 @@ class StabilityAI_SD35Large(AsyncGeneratorProvider, ProviderModelMixin):
         cls,
         model: str,
         messages: Messages,
-        prompt: str = None,
-        negative_prompt: str = None,
-        api_key: str = None,
-        proxy: str = None,
+        prompt: Optional[str] = None,
+        negative_prompt: Optional[str] = None,
+        api_key: Optional[str] = None,
+        proxy: Optional[str] = None,
         aspect_ratio: str = "1:1",
-        width: int = None,
-        height: int = None,
+        width: Optional[int] = None,
+        height: Optional[int] = None,
         guidance_scale: float = 4.5,
         num_inference_steps: int = 50,
         seed: int = 0,

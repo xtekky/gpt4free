@@ -6,6 +6,7 @@ from ...typing import AsyncResult, Messages
 from ...requests import raise_for_status
 from ...requests.aiohttp import StreamSession
 from ...errors import ResponseError, MissingAuthError
+from typing import Optional
 
 
 class Replicate(AsyncGeneratorProvider, ProviderModelMixin):
@@ -21,15 +22,15 @@ class Replicate(AsyncGeneratorProvider, ProviderModelMixin):
         cls,
         model: str,
         messages: Messages,
-        api_key: str = None,
-        proxy: str = None,
+        api_key: Optional[str] = None,
+        proxy: Optional[str] = None,
         timeout: int = 180,
-        system_prompt: str = None,
-        max_tokens: int = None,
-        temperature: float = None,
-        top_p: float = None,
-        top_k: float = None,
-        stop: list = None,
+        system_prompt: Optional[str] = None,
+        max_tokens: Optional[int] = None,
+        temperature: Optional[float] = None,
+        top_p: Optional[float] = None,
+        top_k: Optional[float] = None,
+        stop: Optional[list] = None,
         extra_body: dict = {},
         headers: dict = {
             "accept": "application/json",

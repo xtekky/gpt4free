@@ -200,9 +200,9 @@ class GithubCopilot(OpenaiTemplate):
         messages: Messages,
         api_key: str,
         base_url: str,
-        media: MediaListType = None,
-        proxy: str = None,
-        timeout: int = None,
+        media: Optional[MediaListType] = None,
+        proxy: Optional[str] = None,
+        timeout: Optional[int] = None,
         **kwargs,
     ) -> AsyncResult:
         data = build_responses_request(

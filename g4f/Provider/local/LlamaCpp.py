@@ -7,6 +7,7 @@ import os
 from ..template import OpenaiTemplate
 from ...providers.response import FinishReason, Reasoning, Usage
 from ...typing import AsyncResult, Messages
+from typing import Optional
 
 
 def android_local_llm():
@@ -61,7 +62,7 @@ class LlamaCpp(OpenaiTemplate):
     models: list[str] = []
 
     @classmethod
-    def get_models(cls, api_key: str = None, **kwargs) -> list[str]:
+    def get_models(cls, api_key: Optional[str] = None, **kwargs) -> list[str]:
         if cls.models:
             return cls.models
         local_llm = android_local_llm()

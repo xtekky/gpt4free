@@ -4,7 +4,7 @@ import json
 import uuid
 import random
 import time
-from typing import Dict, List
+from typing import Optional, Dict, List
 
 from aiohttp import ClientSession, BaseConnector
 
@@ -36,7 +36,7 @@ class MetaAI(AsyncGeneratorProvider, ProviderModelMixin):
     working = True
     default_model = "meta-ai"
 
-    def __init__(self, proxy: str = None, connector: BaseConnector = None):
+    def __init__(self, proxy: Optional[str] = None, connector: Optional[BaseConnector] = None):
         self.session = ClientSession(
             connector=get_connector(connector, proxy), headers=DEFAULT_HEADERS
         )
@@ -45,7 +45,7 @@ class MetaAI(AsyncGeneratorProvider, ProviderModelMixin):
 
     @classmethod
     async def create_async_generator(
-        cls, model: str, messages: Messages, proxy: str = None, **kwargs
+        cls, model: str, messages: Messages, proxy: Optional[str] = None, **kwargs
     ) -> AsyncResult:
         async for chunk in cls(proxy).prompt(format_prompt(messages)):
             yield chunk
@@ -81,7 +81,7 @@ class MetaAI(AsyncGeneratorProvider, ProviderModelMixin):
                 "new_temp_user_auth"
             ]["access_token"]
 
-    async def prompt(self, message: str, cookies: Cookies = None) -> AsyncResult:
+    async def prompt(self, message: str, cookies: Optional[Cookies] = None) -> AsyncResult:
         if self.cookies is None:
             await self.update_cookies(cookies)
         if cookies is not None:
@@ -186,7 +186,7 @@ class MetaAI(AsyncGeneratorProvider, ProviderModelMixin):
                 if sources is not None:
                     yield sources
 
-    async def update_cookies(self, cookies: Cookies = None):
+    async def update_cookies(self, cookies: Optional[Cookies] = None):
         async with self.session.get(
             "https://www.meta.ai/", cookies=cookies
         ) as response:
@@ -248,7 +248,7 @@ class MetaAI(AsyncGeneratorProvider, ProviderModelMixin):
                 raise RuntimeError(f"Response: {text}")
 
     @staticmethod
-    def extract_value(text: str, key: str = None, start_str=None, end_str='",') -> str:
+    def extract_value(text: str, key: Optional[str] = None, start_str=None, end_str='",') -> str:
         if start_str is None:
             start_str = f'{key}":{{"value":"'
         start = text.find(start_str)

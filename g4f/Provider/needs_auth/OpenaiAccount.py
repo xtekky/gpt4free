@@ -10,7 +10,7 @@ import urllib.parse
 import uuid
 from copy import copy
 
-from typing import AsyncIterator
+from typing import Optional, AsyncIterator
 
 from ...typing import AsyncResult, Messages
 from ...requests import StreamSession, has_cdp
@@ -138,7 +138,7 @@ class OpenaiAccount(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixi
     _AUTH_STATE_TTL = 600.0
 
     @classmethod
-    async def on_auth_async(cls, proxy: str = None, **kwargs) -> AsyncIterator:
+    async def on_auth_async(cls, proxy: Optional[str] = None, **kwargs) -> AsyncIterator:
         """Yield the auth state from the HAR capture or a live browser session.
 
         Without a valid HAR capture (see ``_read_har``), a browser is opened
@@ -169,7 +169,7 @@ class OpenaiAccount(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixi
         yield cls._auth_state
 
     @classmethod
-    async def login(cls, proxy: str = None) -> dict:
+    async def login(cls, proxy: Optional[str] = None) -> dict:
         """Log in to the ChatGPT account in the CDP browser.
 
         Wired to the chat UI's Login button (backend OAuth endpoint):
@@ -224,9 +224,9 @@ class OpenaiAccount(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixi
         model: str,
         messages: Messages,
         auth_result: AuthResult,
-        proxy: str = None,
+        proxy: Optional[str] = None,
         timeout: int = 360,
-        conversation: Conversation = None,
+        conversation: Optional[Conversation] = None,
         return_conversation: bool = True,
         temporary: bool = False,
         wait_media: bool = True,
@@ -453,7 +453,7 @@ class OpenaiAccount(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixi
         return conduit_token
 
     @classmethod
-    def _create_messages(cls, messages: Messages, conversation_id: str = None) -> list:
+    def _create_messages(cls, messages: Messages, conversation_id: Optional[str] = None) -> list:
         """Build the f/conversation message objects.
 
         When continuing a chat, only messages the server does not know yet
@@ -636,7 +636,7 @@ class OpenaiAccount(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixi
         return cls._create_auth_result(headers, cookies)
 
     @classmethod
-    async def _read_cdp(cls, proxy: str = None) -> AuthResult:
+    async def _read_cdp(cls, proxy: Optional[str] = None) -> AuthResult:
         """Capture the session credentials from a live browser via CDP.
 
         Opens chatgpt.com in a visible browser window (a login the user has

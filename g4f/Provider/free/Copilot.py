@@ -15,6 +15,7 @@ from ...providers.response import *
 from ...image import is_accepted_format
 from ..helper import get_last_user_message
 from ... import debug
+from typing import Optional
 
 
 class Conversation(JsonConversation):
@@ -184,7 +185,7 @@ class Copilot(AsyncGeneratorProvider, ProviderModelMixin):
     }
     
     @classmethod
-    async def login(cls, proxy: str = None, timeout: int = 300) -> dict:
+    async def login(cls, proxy: Optional[str] = None, timeout: int = 300) -> dict:
         """Sign in to Copilot in the visible CDP browser.
 
         Wired to the chat UI's Login button (backend OAuth endpoint).
@@ -215,10 +216,10 @@ class Copilot(AsyncGeneratorProvider, ProviderModelMixin):
         cls,
         model: str,
         messages: Messages,
-        proxy: str = None,
-        timeout: int = None,
-        prompt: str = None,
-        conversation: BaseConversation = None,
+        proxy: Optional[str] = None,
+        timeout: Optional[int] = None,
+        prompt: Optional[str] = None,
+        conversation: Optional[BaseConversation] = None,
         **kwargs,
     ) -> AsyncResult:
         if prompt is None:

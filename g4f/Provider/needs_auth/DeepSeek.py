@@ -268,7 +268,7 @@ class DeepSeek(AsyncAuthedProvider, ProviderModelMixin):
     model_aliases = {"deepseek-v3": "deepseek-chat"}
 
     @classmethod
-    async def on_auth_async(cls, proxy: str = None, **kwargs) -> AsyncResult:
+    async def on_auth_async(cls, proxy: Optional[str] = None, **kwargs) -> AsyncResult:
         """
         Authenticate with a CDP-driven browser session.
 
@@ -385,7 +385,7 @@ class DeepSeek(AsyncAuthedProvider, ProviderModelMixin):
             cls,
             session: StreamSession,
             file: bytes,
-            filename: str = None,
+            filename: Optional[str] = None,
             thinking_enabled: bool = False,
             model_type: str = "default",
     ) -> dict:
@@ -831,11 +831,11 @@ class DeepSeek(AsyncAuthedProvider, ProviderModelMixin):
             model: str,
             messages: Messages,
             auth_result: AuthResult,
-            headers: dict = None,
-            proxy: str = None,
-            conversation: JsonConversation = None,
+            headers: Optional[dict] = None,
+            proxy: Optional[str] = None,
+            conversation: Optional[JsonConversation] = None,
             web_search: bool = False,
-            media: list = None,
+            media: Optional[list] = None,
             reasoning_effort: Optional[
                 Literal["none", "low", "medium", "high", "xhigh"]
             ] = None,

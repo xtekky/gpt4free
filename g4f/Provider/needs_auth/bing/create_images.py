@@ -5,7 +5,7 @@ import time
 import json
 from aiohttp import ClientSession, BaseConnector
 from urllib.parse import quote
-from typing import List, Dict
+from typing import Optional, List, Dict
 
 try:
     from bs4 import BeautifulSoup
@@ -33,7 +33,7 @@ BAD_IMAGES = [
 
 
 def create_session(
-    cookies: Dict[str, str], proxy: str = None, connector: BaseConnector = None
+    cookies: Dict[str, str], proxy: Optional[str] = None, connector: Optional[BaseConnector] = None
 ) -> ClientSession:
     """
     Creates a new client session with specified cookies and headers.

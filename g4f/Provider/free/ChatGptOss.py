@@ -9,6 +9,7 @@ from aiohttp import ClientSession
 
 from ...typing import AsyncResult, Messages
 from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
+from typing import Optional
 
 
 class ChatGptOss(AsyncGeneratorProvider, ProviderModelMixin):
@@ -43,7 +44,7 @@ class ChatGptOss(AsyncGeneratorProvider, ProviderModelMixin):
 
     @classmethod
     async def create_async_generator(
-        cls, model: str, messages: Messages, proxy: str = None, **kwargs
+        cls, model: str, messages: Messages, proxy: Optional[str] = None, **kwargs
     ) -> AsyncResult:
         model = cls.get_model(model)
 

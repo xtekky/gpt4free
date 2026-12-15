@@ -3,6 +3,7 @@ from __future__ import annotations
 from ...typing import Messages, AsyncResult
 from ..template import OpenaiTemplate
 from ...errors import RateLimitError
+from typing import Optional
 
 
 class Airforce(OpenaiTemplate):
@@ -17,7 +18,7 @@ class Airforce(OpenaiTemplate):
 
     @classmethod
     async def create_async_generator(
-        cls, model: str, messages: Messages = None, **kwargs
+        cls, model: str, messages: Optional[Messages] = None, **kwargs
     ) -> AsyncResult:
         ratelimit_message = "Ratelimit Exceeded!"
         buffer = ""

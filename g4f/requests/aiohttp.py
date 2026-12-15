@@ -33,7 +33,7 @@ _ssl_contexts: dict[str, ssl.SSLContext] = {}
 CA_BUNDLE_ENV_VARS = ("G4F_CA_BUNDLE", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE")
 
 
-def resolve_ca_bundle(ca_bundle: str = None) -> Optional[str]:
+def resolve_ca_bundle(ca_bundle: Optional[str] = None) -> Optional[str]:
     """Return the custom CA bundle path to use, or None for system roots.
 
     An explicit ``ca_bundle`` wins; otherwise ``G4F_CA_BUNDLE``,
@@ -48,7 +48,7 @@ def resolve_ca_bundle(ca_bundle: str = None) -> Optional[str]:
     return None
 
 
-def get_ssl_context(ca_bundle: str = None) -> Optional[ssl.SSLContext]:
+def get_ssl_context(ca_bundle: Optional[str] = None) -> Optional[ssl.SSLContext]:
     """Build (and cache) an SSL context trusting the given CA bundle.
 
     Returns None when no custom bundle is configured, meaning aiohttp's
@@ -99,7 +99,7 @@ def _outgoing_trace_config() -> TraceConfig:
     return trace_config
 
 
-def get_shared_connector(ca_bundle: str = None) -> Optional[TCPConnector]:
+def get_shared_connector(ca_bundle: Optional[str] = None) -> Optional[TCPConnector]:
     """Retrieve or create a loop-bound TCPConnector with keep-alive and DNS caching.
 
     Connectors are shared per event loop and per CA bundle, so sessions
@@ -169,7 +169,7 @@ class StreamResponse(ClientResponse):
         async for chunk in self.content.iter_any():
             yield chunk
 
-    async def json(self, content_type: str = None) -> Any:
+    async def json(self, content_type: Optional[str] = None) -> Any:
         return await super().json(content_type=content_type)
 
     async def sse(self) -> AsyncIterator[dict]:
@@ -190,12 +190,12 @@ class StreamSession:
         self,
         headers=None,
         timeout: int = 0,
-        connector: BaseConnector = None,
-        proxy: str = None,
+        connector: Optional[BaseConnector] = None,
+        proxy: Optional[str] = None,
         proxies=None,
-        ca_bundle: str = None,
+        ca_bundle: Optional[str] = None,
         impersonate=None,
-        connector_owner: bool = None,
+        connector_owner: Optional[bool] = None,
         **kwargs,
     ):
         if proxies is None:
@@ -243,10 +243,10 @@ class StreamSession:
 
 
 def get_connector(
-    connector: BaseConnector = None,
-    proxy: str = None,
+    connector: Optional[BaseConnector] = None,
+    proxy: Optional[str] = None,
     rdns: bool = False,
-    ca_bundle: str = None,
+    ca_bundle: Optional[str] = None,
 ) -> Optional[BaseConnector]:
     """Return a connector for ``proxy`` and/or a custom CA bundle.
 

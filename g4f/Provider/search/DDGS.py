@@ -100,7 +100,7 @@ async def fetch_and_scrape(
     url: str,
     max_words: Optional[int] = None,
     add_source: bool = False,
-    proxy: str = None,
+    proxy: Optional[str] = None,
 ) -> str:
     """
     Fetches a URL and returns the scraped text, using caching to avoid redundant downloads.
@@ -200,11 +200,11 @@ class DDGS(AsyncGeneratorProvider):
         cls,
         model: str,
         messages: Messages,
-        prompt: str = None,
-        proxy: str = None,
+        prompt: Optional[str] = None,
+        proxy: Optional[str] = None,
         timeout: int = 30,
-        region: str = None,
-        backend: str = None,
+        region: Optional[str] = None,
+        backend: Optional[str] = None,
         max_results: int = 5,
         max_words: int = 2500,
         add_text: bool = True,

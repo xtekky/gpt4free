@@ -16,6 +16,7 @@ from ..openai.har_file import get_headers, get_har_files
 from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
 from ..helper import get_random_hex, format_media_prompt
 from ... import debug
+from typing import Optional
 
 
 class MicrosoftDesigner(AsyncGeneratorProvider, ProviderModelMixin):
@@ -33,8 +34,8 @@ class MicrosoftDesigner(AsyncGeneratorProvider, ProviderModelMixin):
         cls,
         model: str,
         messages: Messages,
-        prompt: str = None,
-        proxy: str = None,
+        prompt: Optional[str] = None,
+        proxy: Optional[str] = None,
         **kwargs,
     ) -> AsyncResult:
         image_size = "1024x1024"
@@ -46,7 +47,7 @@ class MicrosoftDesigner(AsyncGeneratorProvider, ProviderModelMixin):
 
     @classmethod
     async def generate(
-        cls, prompt: str, image_size: str, proxy: str = None
+        cls, prompt: str, image_size: str, proxy: Optional[str] = None
     ) -> ImageResponse:
         try:
             access_token, user_agent = readHAR(
@@ -71,8 +72,8 @@ async def create_images(
     access_token: str,
     user_agent: str,
     image_size: str,
-    proxy: str = None,
-    seed: int = None,
+    proxy: Optional[str] = None,
+    seed: Optional[int] = None,
 ):
     url = "https://designerapp.officeapps.live.com/designerapp/DallE.ashx?action=GetDallEImagesCogSci"
     if seed is None:
@@ -168,7 +169,7 @@ def readHAR(url: str) -> tuple[str, str]:
     return api_key, user_agent
 
 
-async def get_access_token_and_user_agent(url: str, proxy: str = None):
+async def get_access_token_and_user_agent(url: str, proxy: Optional[str] = None):
     browser, stop_browser = await get_nodriver(proxy=proxy, user_data_dir="designer")
     try:
         page = await browser.get(url)

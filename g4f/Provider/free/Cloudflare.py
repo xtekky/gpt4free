@@ -8,6 +8,7 @@ from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
 from ...errors import ModelNotFoundError
 from ... import debug
 from ..helper import render_messages
+from typing import Optional
 
 
 def clean_name(name: str) -> str:
@@ -103,7 +104,7 @@ class Cloudflare(AsyncGeneratorProvider, ProviderModelMixin):
         cls,
         model: str,
         messages: Messages,
-        proxy: str = None,
+        proxy: Optional[str] = None,
         max_tokens: int = 2048,
         **kwargs,
     ) -> AsyncResult:

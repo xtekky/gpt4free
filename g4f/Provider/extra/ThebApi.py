@@ -3,6 +3,7 @@ from __future__ import annotations
 from ...typing import CreateResult, Messages
 from ..helper import filter_none
 from ..template import OpenaiTemplate
+from typing import Optional
 
 models = {
     "theb-ai": "TheB.AI",
@@ -37,8 +38,8 @@ class ThebApi(OpenaiTemplate):
         cls,
         model: str,
         messages: Messages,
-        temperature: float = None,
-        top_p: float = None,
+        temperature: Optional[float] = None,
+        top_p: Optional[float] = None,
         **kwargs,
     ) -> CreateResult:
         system_message = "\n".join(

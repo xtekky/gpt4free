@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from typing import Optional
 
 try:
     import ssl
@@ -83,9 +84,9 @@ class GigaChat(AsyncGeneratorProvider, ProviderModelMixin):
         model: str,
         messages: Messages,
         stream: bool = True,
-        proxy: str = None,
-        api_key: str = None,
-        connector: BaseConnector = None,
+        proxy: Optional[str] = None,
+        api_key: Optional[str] = None,
+        connector: Optional[BaseConnector] = None,
         scope: str = "GIGACHAT_API_PERS",
         update_interval: float = 0,
         **kwargs,

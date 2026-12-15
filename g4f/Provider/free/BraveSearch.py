@@ -19,6 +19,7 @@ from ...image import to_bytes
 from ...tools.media import merge_media
 from ...providers.base_provider import AsyncGeneratorProvider, ProviderModelMixin
 from ... import debug
+from typing import Optional
 
 
 BRAVE_URL = "https://search.brave.com"
@@ -192,11 +193,11 @@ class BraveSearch(AsyncGeneratorProvider, ProviderModelMixin):
         cls,
         model: str,
         messages: Messages,
-        proxy: str = None,
-        images: ImageType | list[ImageType] = None,
-        media: MediaListType = None,
-        conversation: Conversation = None,
-        prompt: str = None,
+        proxy: Optional[str] = None,
+        images: Optional[ImageType | list[ImageType]] = None,
+        media: Optional[MediaListType] = None,
+        conversation: Optional[Conversation] = None,
+        prompt: Optional[str] = None,
         **kwargs,
     ) -> AsyncResult:
         model = cls.get_model(model)

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Union
+from typing import Optional, Union
 from aiohttp import ClientResponse
 
 from ...errors import ResponseStatusError
@@ -8,7 +8,7 @@ from ...requests import StreamResponse
 
 
 async def raise_for_status(
-    response: Union[StreamResponse, ClientResponse], message: str = None
+    response: Union[StreamResponse, ClientResponse], message: Optional[str] = None
 ):
     if response.ok:
         return

@@ -100,7 +100,7 @@ def _is_empty_reasoning(chunk) -> bool:
     )
 
 
-def resolve_media(kwargs: dict, image=None, image_name: str = None) -> None:
+def resolve_media(kwargs: dict, image=None, image_name: Optional[str] = None) -> None:
     if image is not None:
         kwargs["media"] = [(image, getattr(image, "name", image_name))]
     elif "images" in kwargs:

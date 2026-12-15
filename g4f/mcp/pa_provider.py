@@ -161,8 +161,8 @@ def get_secret_workspace_dir(user_id: str) -> Path:
 
 def resolve_workspace_path(
     rel_path: str,
-    user_id: str = None,
-    workspace_secret: str = None,
+    user_id: Optional[str] = None,
+    workspace_secret: Optional[str] = None,
     for_write: bool = False,
 ) -> Tuple[Path, Path]:
     """Resolve a relative path to an actual filesystem path with fallback.
@@ -337,7 +337,7 @@ def get_secret_conversation_dir(user_id: str) -> Path:
     return conv_dir
 
 
-def save_secret_conversation(user_id: str, conversation: dict, workspace_secret: str = None) -> dict:
+def save_secret_conversation(user_id: str, conversation: dict, workspace_secret: Optional[str] = None) -> dict:
     """Save a single conversation to the user's secret workspace.
 
     *conversation* must contain an ``id`` field.  The conversation is
@@ -424,7 +424,7 @@ def list_secret_conversations(user_id: str) -> list:
     return []
 
 
-def get_secret_conversation(user_id: str, conv_id: str, workspace_secret: str = None) -> Optional[dict]:
+def get_secret_conversation(user_id: str, conv_id: str, workspace_secret: Optional[str] = None) -> Optional[dict]:
     """Retrieve a single secret conversation by ID.
 
     If *workspace_secret* is provided, encrypted files are decrypted.

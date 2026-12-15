@@ -71,6 +71,7 @@ from .gemini_utils import (
     parse_google_frames as _parse_google_frames,
     raise_gemini_error as _raise_gemini_error,
 )
+from typing import Optional
 
 REQUEST_HEADERS = {
     "accept": "*/*",
@@ -259,7 +260,7 @@ async def _iter_response_lines(
         yield buffer.decode("utf-8", errors="replace")
 
 
-def _resolve_model(model: str, think_override: int = None) -> tuple[str, bool]:
+def _resolve_model(model: str, think_override: Optional[int] = None) -> tuple[str, bool]:
     requested_model = model
     think_mode = think_override
     if "@think=" in model:
@@ -435,7 +436,7 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
             debug.error(f"Gemini: failed to persist cookies: {e}")
 
     @classmethod
-    async def _login_via_cdp(cls, proxy: str = None, timeout: int = 300) -> Cookies:
+    async def _login_via_cdp(cls, proxy: Optional[str] = None, timeout: int = 300) -> Cookies:
         """Ask the user to log in with Google in the CDP browser.
 
         ``get_nodriver`` is the CDP browser (it emulates the nodriver API
@@ -476,12 +477,12 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
             await stop_browser()
 
     @classmethod
-    async def login_generator(cls, proxy: str = None) -> AsyncIterator[str]:
+    async def login_generator(cls, proxy: Optional[str] = None) -> AsyncIterator[str]:
         yield RequestLogin(cls.label, os.environ.get("G4F_LOGIN_URL", ""))
         await cls._login_via_cdp(proxy)
 
     @classmethod
-    async def login(cls, proxy: str = None) -> AsyncIterator[str]:
+    async def login(cls, proxy: Optional[str] = None) -> AsyncIterator[str]:
         async for _ in cls.login_generator(proxy):
             pass
         return {"success": True, "message": "Login successful"}
@@ -489,8 +490,8 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
     @classmethod
     async def start_auto_refresh(
         cls,
-        proxy: str = None,
-        cookies: Cookies = None,
+        proxy: Optional[str] = None,
+        cookies: Optional[Cookies] = None,
     ) -> None:
         """
         Start the background task to automatically refresh cookies.
@@ -707,16 +708,16 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
         proxy: str | None = None,
         cookies: Cookies | None = None,
         connector: BaseConnector | None = None,
-        media: MediaListType = None,
+        media: Optional[MediaListType] = None,
         return_conversation: bool = True,
-        conversation: Conversation = None,
+        conversation: Optional[Conversation] = None,
         language: str = "en",
-        prompt: str = None,
-        audio: dict = None,
-        auth_user: int | str = None,
-        think_override: int = None,
-        expanded_thinking: bool = None,
-        temporary: bool = None,
+        prompt: Optional[str] = None,
+        audio: Optional[dict] = None,
+        auth_user: Optional[int | str] = None,
+        think_override: Optional[int] = None,
+        expanded_thinking: Optional[bool] = None,
+        temporary: Optional[bool] = None,
         **kwargs,
     ) -> AsyncResult:
         if temporary is None:
@@ -1247,7 +1248,7 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
                     raise ResponseError("Gemini stream ended without a response")
 
     @classmethod
-    async def synthesize(cls, params: dict, proxy: str = None) -> AsyncIterator[bytes]:
+    async def synthesize(cls, params: dict, proxy: Optional[str] = None) -> AsyncIterator[bytes]:
         if "text" not in params:
             raise ValueError("Missing parameter text")
         async with ClientSession(
@@ -1289,12 +1290,12 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
         language: str,
         model: str,
         expanded_thinking: bool = False,
-        conversation: Conversation = None,
-        uploads: list[list[str, str]] = None,
-        tools: list[list[str]] = None,
-        request_uuid: str = None,
+        conversation: Optional[Conversation] = None,
+        uploads: Optional[list[list[str, str]]] = None,
+        tools: Optional[list[list[str]]] = None,
+        request_uuid: Optional[str] = None,
         temporary: bool = False,
-        gem_id: str = None,
+        gem_id: Optional[str] = None,
     ) -> list:
         image_list = []
         if uploads:
@@ -1351,7 +1352,7 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
         cls,
         session: ClientSession,
         media: MediaListType,
-        cookies: Cookies = None,
+        cookies: Optional[Cookies] = None,
     ) -> list:
         request_cookies = cookies if cookies is not None else cls._cookies
         semaphore = asyncio.Semaphore(MAX_CONCURRENT_UPLOADS)
@@ -1359,7 +1360,7 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
         def _valid_identifier(text: str) -> bool:
             return bool(text) and text.startswith("/") and "<" not in text and "\n" not in text
 
-        async def upload_form(image: bytes, image_name: str = None):
+        async def upload_form(image: bytes, image_name: Optional[str] = None):
             form_url = "https://content-push.googleapis.com/upload"
             name = image_name or "file"
             boundary = f"----gemini{uuid.uuid4().hex}"
@@ -1387,7 +1388,7 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
                     raise ResponseError(f"Gemini form upload returned an invalid identifier: {identifier[:160]}")
                 return [identifier, image_name]
 
-        async def upload_image(image: bytes, image_name: str = None):
+        async def upload_image(image: bytes, image_name: Optional[str] = None):
             async with semaphore:
                 image = to_bytes(image)
                 upload_headers = {
@@ -1460,7 +1461,7 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
         cls,
         session: ClientSession,
         cookies: Cookies,
-        auth_user: int | str = None,
+        auth_user: Optional[int | str] = None,
     ):
         response_text = ""
         prefix = _account_prefix(auth_user)
@@ -1641,9 +1642,9 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
         cls,
         name: str,
         prompt: str,
-        proxy: str = None,
-        cookies: Cookies = None,
-        auth_user: int | str = None,
+        proxy: Optional[str] = None,
+        cookies: Optional[Cookies] = None,
+        auth_user: Optional[int | str] = None,
         language: str = "en",
     ) -> str:
         """Create a Gemini Gem and return its id."""
@@ -1668,9 +1669,9 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
         gem_id: str,
         name: str,
         prompt: str,
-        proxy: str = None,
-        cookies: Cookies = None,
-        auth_user: int | str = None,
+        proxy: Optional[str] = None,
+        cookies: Optional[Cookies] = None,
+        auth_user: Optional[int | str] = None,
         language: str = "en",
     ) -> str:
         """Update an existing Gemini Gem, falling back to create if update fails."""

@@ -4,12 +4,15 @@ import re
 import base64
 import html
 import json
-from typing import Union, Dict, List, Optional
+from typing import Any, Dict, List, Optional, TypeVar, Union
 from abc import abstractmethod
 from urllib.parse import quote, unquote
 
 
-def is_content(chunk):
+_JsonT = TypeVar("_JsonT", bound="JsonMixin")
+_ObjectT = TypeVar("_ObjectT", bound="ObjectMixin")
+
+def is_content(chunk: object) -> bool:
     if isinstance(chunk, Reasoning):
         if chunk.is_thinking is None and chunk.token is None:
             return False
@@ -98,7 +101,7 @@ def format_image(image: str, alt: str, preview: Optional[str] = None) -> str:
     return f"[![{quote_title(alt)}]({quote_url(preview_url)})]({quote_url(image)})"
 
 
-def _preview_at(preview, index):
+def _preview_at(preview: Optional[Union[str, List[str]]], index: int) -> Optional[str]:
     """A shared preview, an item-specific one, or no preview for this item."""
     if isinstance(preview, list):
         return preview[index] if index < len(preview) else None
@@ -106,7 +109,7 @@ def _preview_at(preview, index):
 
 
 def format_images_markdown(
-    images: Union[str, List[str]], alt: str, preview: Union[str, List[str]] = None
+    images: Union[str, List[str]], alt: str, preview: Optional[Union[str, List[str]]] = None
 ) -> str:
     """
     Formats the given images as a markdown string.
@@ -145,12 +148,12 @@ class ResponseType:
 
 
 class JsonMixin:
-    def __init__(self, **kwargs) -> None:
+    def __init__(self, **kwargs: Any) -> None:
         """Initialize with keyword arguments as attributes."""
         for key, value in kwargs.items():
             setattr(self, key, value)
 
-    def get_dict(self) -> Dict:
+    def get_dict(self) -> Dict[str, Any]:
         """Return a dictionary of non-private attributes."""
         return {
             key: value
@@ -159,7 +162,7 @@ class JsonMixin:
         }
 
     @classmethod
-    def from_dict(cls, data: Dict) -> JsonMixin:
+    def from_dict(cls: type[_JsonT], data: Dict[str, Any]) -> _JsonT:
         """Create an instance from a dictionary."""
         return cls(**data)
 
@@ -173,7 +176,7 @@ class RawResponse(ResponseType, JsonMixin):
 
 
 class ObjectMixin:
-    def __init__(self, **kwargs) -> None:
+    def __init__(self, **kwargs: Any) -> None:
         """Initialize with keyword arguments as attributes."""
         for key, value in kwargs.items():
             setattr(
@@ -189,7 +192,7 @@ class ObjectMixin:
                 else value,
             )
 
-    def get_dict(self) -> Dict:
+    def get_dict(self) -> Dict[str, Any]:
         """Return a dictionary of non-private attributes."""
         return {
             key: value.get_dict()
@@ -201,12 +204,12 @@ class ObjectMixin:
             if not key.startswith("__")
         }
 
-    def get(self, key: str, default: any = None) -> any:
+    def get(self, key: str, default: Any = None) -> Any:
         """Get an attribute value by key."""
         return getattr(self, key, default)
 
     @classmethod
-    def from_dict(cls, data: Dict) -> JsonMixin:
+    def from_dict(cls: type[_ObjectT], data: Dict[str, Any]) -> _ObjectT:
         """Create an instance from a dictionary."""
         return cls(**data)
 
@@ -214,7 +217,7 @@ class ObjectMixin:
 class JsonResponse(ResponseType, ObjectMixin):
     def __str__(self) -> str:
         return str(self.get_dict())
-    def model_dump_json(self, *args, **kwargs) -> str:
+    def model_dump_json(self, *args: Any, **kwargs: Any) -> str:
         """Return a JSON string representation of the object."""
         return json.dumps(self.get_dict())
 
@@ -239,11 +242,11 @@ class FinishReason(JsonMixin, HiddenResponse):
 
 
 class ToolCalls(HiddenResponse):
-    def __init__(self, list: List) -> None:
+    def __init__(self, list: List[Any]) -> None:
         """Initialize with a list of tool calls."""
         self.list = list
 
-    def get_list(self) -> List:
+    def get_list(self) -> List[Any]:
         """Return the list of tool calls."""
         return self.list
 
@@ -251,18 +254,18 @@ class ToolCalls(HiddenResponse):
 class Usage(JsonMixin, HiddenResponse):
     def __init__(
         self,
-        promptTokens: int = None,
-        completionTokens: int = None,
-        input_tokens: int = None,
-        output_tokens: int = None,
-        output_tokens_details: Dict = None,
-        promptTokenCount: int = None,
-        candidatesTokenCount: int = None,
-        totalTokenCount: int = None,
-        prompt: int = None,
-        completion: int = None,
-        **kwargs,
-    ):
+        promptTokens: Optional[int] = None,
+        completionTokens: Optional[int] = None,
+        input_tokens: Optional[int] = None,
+        output_tokens: Optional[int] = None,
+        output_tokens_details: Optional[Dict[str, Any]] = None,
+        promptTokenCount: Optional[int] = None,
+        candidatesTokenCount: Optional[int] = None,
+        totalTokenCount: Optional[int] = None,
+        prompt: Optional[int] = None,
+        completion: Optional[int] = None,
+        **kwargs: Any,
+    ) -> None:
         if promptTokens is not None:
             kwargs["prompt_tokens"] = promptTokens
         if completionTokens is not None:
@@ -352,7 +355,7 @@ class Reasoning(ResponseType):
             return f"{self.status}\n"
         return ""
 
-    def get_dict(self) -> Dict:
+    def get_dict(self) -> Dict[str, Any]:
         """Return a dictionary representation of the reasoning."""
         if self.label is not None:
             return {"label": self.label, "status": self.status}
@@ -370,7 +373,7 @@ class Reasoning(ResponseType):
 class Sources(ResponseType):
     def __init__(self, sources: List[Dict[str, str]]) -> None:
         """Initialize with a list of source dictionaries."""
-        self.list = []
+        self.list: List[Dict[str, str]] = []
         for source in sources:
             self.add_source(source)
 
@@ -443,7 +446,7 @@ class YouTubeResponse(HiddenResponse):
 
 
 class AudioResponse(ResponseType):
-    def __init__(self, data: str, transcript: str = None, **kwargs) -> None:
+    def __init__(self, data: str, transcript: Optional[str] = None, **kwargs: Any) -> None:
         """Initialize with audio data bytes."""
         self.data = data
         self.transcript = transcript
@@ -480,14 +483,14 @@ class JsonConversation(BaseConversation, JsonMixin):
 
 
 class SynthesizeData(HiddenResponse, JsonMixin):
-    def __init__(self, provider: str, data: Dict) -> None:
+    def __init__(self, provider: str, data: Dict[str, Any]) -> None:
         """Initialize with provider and data."""
         self.provider = provider
         self.data = data
 
 
 class SuggestedFollowups(HiddenResponse):
-    def __init__(self, suggestions: list[str]):
+    def __init__(self, suggestions: list[str]) -> None:
         self.suggestions = suggestions
 
 
@@ -504,14 +507,14 @@ class RequestLogin(HiddenResponse):
 
 class MediaResponse(ResponseType):
     def __init__(
-        self, urls: Union[str, List[str]], alt: str, options: Optional[Dict] = None, **kwargs
+        self, urls: Union[str, List[str]], alt: str, options: Optional[Dict[str, Any]] = None, **kwargs: Any
     ) -> None:
         """Initialize with images, alt text, and options."""
         self.urls = kwargs.get("images", urls)
         self.alt = alt
         self.options = {} if options is None else options
 
-    def get(self, key: str, default: any = None) -> any:
+    def get(self, key: str, default: Any = None) -> Any:
         """Get an option value by key."""
         return self.options.get(key, default)
 

@@ -9,7 +9,7 @@ import secrets
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict
+from typing import Optional, Dict
 from urllib.parse import urlparse, parse_qs
 
 
@@ -133,7 +133,7 @@ class Arena(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
     _grecaptcha = []
 
     @classmethod
-    async def login(cls, proxy: str = None, timeout: int = 300) -> dict:
+    async def login(cls, proxy: Optional[str] = None, timeout: int = 300) -> dict:
         """Log in to the Arena account in the CDP browser.
 
         Wired to the chat UI's Login button: opens arena.ai visible in
@@ -253,7 +253,7 @@ class Arena(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
                 debug.error(f"Failed to load cached models from {models_path}: {e}")
 
     @classmethod
-    def get_models(cls, timeout: int = None, **kwargs) -> list[str]:
+    def get_models(cls, timeout: Optional[int] = None, **kwargs) -> list[str]:
         if not cls._models_loaded and has_curl_cffi:
             # Try to load models from cache
             args = cls.read_args()
@@ -627,10 +627,10 @@ class Arena(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
         cls,
         model: str,
         messages: Messages,
-        conversation: JsonConversation = None,
-        media: MediaListType = None,
-        proxy: str = None,
-        timeout: int = None,
+        conversation: Optional[JsonConversation] = None,
+        media: Optional[MediaListType] = None,
+        proxy: Optional[str] = None,
+        timeout: Optional[int] = None,
         **kwargs,
     ) -> AsyncResult:
         prompt = get_last_user_message(messages)

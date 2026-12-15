@@ -87,7 +87,7 @@ class PiFreeflow(OpenaiTemplate):
 
     @classmethod
     def get_models(
-        cls, api_key: str = None, base_url: str = None, timeout: int = 2, **kwargs
+        cls, api_key: Optional[str] = None, base_url: Optional[str] = None, timeout: int = 2, **kwargs
     ) -> list[str]:
         if cls.models:
             return list(cls.models)
@@ -114,8 +114,8 @@ class PiFreeflow(OpenaiTemplate):
         cls,
         model: str,
         messages,
-        api_key: str = None,
-        base_url: str = None,
+        api_key: Optional[str] = None,
+        base_url: Optional[str] = None,
         **kwargs,
     ):
         if api_key is None:
@@ -132,7 +132,7 @@ class PiFreeflow(OpenaiTemplate):
             yield chunk
 
     @classmethod
-    async def get_health(cls, api_key: str = None, **kwargs) -> dict:
+    async def get_health(cls, api_key: Optional[str] = None, **kwargs) -> dict:
         if api_key is None:
             api_key = get_api_key()
         return await cls.probe_health(f"{get_base_url()}/models", api_key)

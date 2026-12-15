@@ -24,6 +24,7 @@ from ...providers.response import JsonConversation, FinishReason
 from ...cookies import get_cookies
 from ...config import COOKIES_DIR, CUSTOM_COOKIES_DIR
 from ... import debug
+from typing import Optional
 
 
 class Conversation(JsonConversation):
@@ -225,9 +226,9 @@ class ChatGPTLightweight(AsyncGeneratorProvider, ProviderModelMixin):
         cls,
         model: str,
         messages: Messages,
-        proxy: str = None,
+        proxy: Optional[str] = None,
         timeout: int = 120,
-        conversation: Conversation = None,
+        conversation: Optional[Conversation] = None,
         return_conversation: bool = True,
         **kwargs,
     ) -> AsyncResult:
@@ -337,7 +338,7 @@ class ChatGPTLightweight(AsyncGeneratorProvider, ProviderModelMixin):
         return cls._auth_state
 
     @classmethod
-    async def _harvest_via_cdp(cls, proxy: str = None) -> tuple:
+    async def _harvest_via_cdp(cls, proxy: Optional[str] = None) -> tuple:
         """Harvest fresh chatgpt.com cookies and headers via a CDP browser.
 
         Opens a real browser, waits for the Cloudflare gate to clear and
@@ -459,7 +460,7 @@ class ChatGPTLightweight(AsyncGeneratorProvider, ProviderModelMixin):
         cls,
         prompt: str,
         conversation: Conversation,
-        proxy: str = None,
+        proxy: Optional[str] = None,
         timeout: int = 120,
     ) -> str:
         if cls._auth_state is None:

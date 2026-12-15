@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import random
 import asyncio
+from typing import Optional
 
 try:
     import edge_tts
@@ -42,8 +43,8 @@ class EdgeTTS(AsyncGeneratorProvider, ProviderModelMixin):
         cls,
         model: str,
         messages: Messages,
-        proxy: str = None,
-        prompt: str = None,
+        proxy: Optional[str] = None,
+        prompt: Optional[str] = None,
         audio: dict = {},
         **kwargs,
     ) -> AsyncResult:

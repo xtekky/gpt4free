@@ -300,7 +300,7 @@ class ClaudePlan(AsyncGeneratorProvider, ProviderModelMixin):
         cls,
         model: str,
         messages: Messages,
-        media: MediaListType = None,
+        media: Optional[MediaListType] = None,
         reasoning_effort: Optional[str] = None,
         tools: Optional[list] = None,
         tool_choice=None,

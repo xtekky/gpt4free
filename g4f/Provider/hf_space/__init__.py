@@ -10,6 +10,7 @@ from .BlackForestLabs_Flux1Dev import BlackForestLabs_Flux1Dev
 from .BlackForestLabs_Flux1KontextDev import BlackForestLabs_Flux1KontextDev
 from .CohereForAI_C4AI_Command import CohereForAI_C4AI_Command
 from .StabilityAI_SD35Large import StabilityAI_SD35Large
+from typing import Optional
 
 
 class HuggingSpace(AsyncGeneratorProvider, ProviderModelMixin):
@@ -61,7 +62,7 @@ class HuggingSpace(AsyncGeneratorProvider, ProviderModelMixin):
 
     @classmethod
     async def create_async_generator(
-        cls, model: str, messages: Messages, media: MediaListType = None, **kwargs
+        cls, model: str, messages: Messages, media: Optional[MediaListType] = None, **kwargs
     ) -> AsyncResult:
         if not model:
             model = cls.default_vision_model if media is not None else cls.default_model

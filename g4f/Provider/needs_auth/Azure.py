@@ -10,6 +10,7 @@ from ...image import get_width_height, to_bytes
 from ...image.copy_images import save_response_media
 from ..template import OpenaiTemplate
 from ..helper import format_media_prompt
+from typing import Optional
 
 
 class Azure(OpenaiTemplate):
@@ -33,7 +34,7 @@ class Azure(OpenaiTemplate):
     failed: dict[str, int] = {}
 
     @classmethod
-    def get_models(cls, api_key: str = None, **kwargs) -> list[str]:
+    def get_models(cls, api_key: Optional[str] = None, **kwargs) -> list[str]:
         api_keys = os.environ.get("AZURE_API_KEYS")
         if api_keys:
             try:
@@ -61,9 +62,9 @@ class Azure(OpenaiTemplate):
         model: str,
         messages: Messages,
         stream: bool = True,
-        media: MediaListType = None,
-        api_key: str = None,
-        api_endpoint: str = None,
+        media: Optional[MediaListType] = None,
+        api_key: Optional[str] = None,
+        api_endpoint: Optional[str] = None,
         **kwargs,
     ) -> AsyncResult:
         if not model:

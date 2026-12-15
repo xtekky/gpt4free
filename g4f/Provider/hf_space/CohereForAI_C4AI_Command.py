@@ -11,6 +11,7 @@ from ..helper import format_prompt, get_last_user_message
 from ...providers.response import JsonConversation, TitleGeneration
 from ...errors import ModelNotFoundError
 from ... import debug
+from typing import Optional
 
 
 class CohereForAI_C4AI_Command(AsyncGeneratorProvider, ProviderModelMixin):
@@ -69,9 +70,9 @@ class CohereForAI_C4AI_Command(AsyncGeneratorProvider, ProviderModelMixin):
         cls,
         model: str,
         messages: Messages,
-        api_key: str = None,
-        proxy: str = None,
-        conversation: JsonConversation = None,
+        api_key: Optional[str] = None,
+        proxy: Optional[str] = None,
+        conversation: Optional[JsonConversation] = None,
         return_conversation: bool = True,
         **kwargs,
     ) -> AsyncResult:

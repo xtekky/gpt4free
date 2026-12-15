@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from ..template import OpenaiTemplate
+from typing import Optional
 
 # Model ids that are not chat models (speech, embeddings, moderation).
 _NON_CHAT = ("tts", "whisper", "embedding", "bge-", "guard")
@@ -38,7 +39,7 @@ class OVHcloud(OpenaiTemplate):
     }
 
     @classmethod
-    def get_models(cls, api_key: str = None, **kwargs):
+    def get_models(cls, api_key: Optional[str] = None, **kwargs):
         models = super().get_models(api_key=api_key, **kwargs)
         if isinstance(models, dict):
             models = list(models)

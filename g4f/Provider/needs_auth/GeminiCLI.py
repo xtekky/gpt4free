@@ -1075,7 +1075,7 @@ class GeminiCLI(AsyncGeneratorProvider, ProviderModelMixin):
         model: str,
         messages: Messages,
         stream: bool = False,
-        media: MediaListType = None,
+        media: Optional[MediaListType] = None,
         tools: Optional[list] = None,
         **kwargs,
     ) -> AsyncResult:

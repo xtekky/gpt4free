@@ -14,7 +14,7 @@ class ModelRegistry:
     _aliases: Dict[str, str] = {}
 
     @classmethod
-    def register(cls, model: "Model", aliases: List[str] = None):
+    def register(cls, model: "Model", aliases: Optional[List[str]] = None):
         """Register a model and optional aliases"""
         if model.name:
             cls._models[model.name] = model

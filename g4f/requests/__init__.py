@@ -89,7 +89,7 @@ async def get_args_from_webview(url: str) -> dict:
 
 
 def get_cookie_params_from_dict(
-    cookies: Cookies, url: str = None, domain: str = None
+    cookies: Cookies, url: Optional[str] = None, domain: Optional[str] = None
 ) -> list[CookieParam]:
     return [
         CookieParam.from_json(
@@ -100,7 +100,7 @@ def get_cookie_params_from_dict(
 
 
 async def clear_cookies_for_url(
-    browser, url: str, ignore_cookies: list[str] = None
+    browser, url: str, ignore_cookies: Optional[list[str]] = None
 ):
     host = urlparse(url).hostname
     if not host:
@@ -128,15 +128,15 @@ async def clear_cookies_for_url(
 
 async def get_args_from_nodriver(
     url: str,
-    proxy: str = None,
+    proxy: Optional[str] = None,
     timeout: int = 120,
-    wait_for: str = None,
-    callback: callable = None,
-    cookies: Cookies = None,
-    browser: Browser = None,
+    wait_for: Optional[str] = None,
+    callback: Optional[callable] = None,
+    cookies: Optional[Cookies] = None,
+    browser: Optional[Browser] = None,
     user_data_dir: str = "nodriver",
-    browser_args: list = None,
-    clear_cookies_except: list[str] = None,
+    browser_args: Optional[list] = None,
+    clear_cookies_except: Optional[list[str]] = None,
 ) -> dict:
     if clear_cookies_except is None:
         clear_cookies_except = []
@@ -198,7 +198,7 @@ async def get_args_from_nodriver(
 
 async def get_args_from_cdp(
     url: str,
-    proxy: str = None,
+    proxy: Optional[str] = None,
     timeout: int = 120,
     user_data_dir: str = "cdp",
     headless: Optional[bool] = None,
@@ -281,10 +281,10 @@ def set_browser_executable_path(browser_executable_path: str):
     BrowserConfig.executable_path = browser_executable_path
 
 async def get_nodriver(
-    proxy: str = None,
+    proxy: Optional[str] = None,
     user_data_dir="nodriver",
-    browser_executable_path: str = None,
-    browser_args: list = None,
+    browser_executable_path: Optional[str] = None,
+    browser_args: Optional[list] = None,
     **kwargs,
 ) -> tuple:
     """Return a CDPBrowser wrapper that emulates the nodriver Browser API.

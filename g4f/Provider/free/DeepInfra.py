@@ -6,6 +6,7 @@ import requests
 from ...requests.cdp import CDPSession
 from ... import debug
 from ..template import OpenaiTemplate
+from typing import Optional
 
 
 async def _get_turnstile_token_async(model: str) -> str:
@@ -136,7 +137,7 @@ async def _get_turnstile_token_async(model: str) -> str:
     return ""
 
 
-async def get_turnstile_token_async(model: str = None) -> str:
+async def get_turnstile_token_async(model: Optional[str] = None) -> str:
     """Obtain a Cloudflare Turnstile token for DeepInfra."""
     if not model:
         model = DeepInfra.default_model
@@ -204,7 +205,7 @@ class DeepInfra(OpenaiTemplate):
 
     @classmethod
     def get_headers(
-        cls, stream: bool, api_key: str = None, headers: dict = None
+        cls, stream: bool, api_key: Optional[str] = None, headers: Optional[dict] = None
     ) -> dict:
         if not api_key or not cls.is_provider_api_key(api_key):
             if headers is None:

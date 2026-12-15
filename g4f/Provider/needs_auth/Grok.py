@@ -5,7 +5,7 @@ import json
 import time
 import asyncio
 import uuid
-from typing import AsyncIterator
+from typing import Optional, AsyncIterator
 
 from ...requests.cdp_browser import cdp
 from ...typing import Messages, AsyncResult
@@ -26,9 +26,9 @@ class Conversation(JsonConversation):
     def __init__(
         self,
         conversation_id: str,
-        initial_load_id: str = None,
-        initial_leaf_id: str = None,
-        active_response_id: str = None,
+        initial_load_id: Optional[str] = None,
+        initial_leaf_id: Optional[str] = None,
+        active_response_id: Optional[str] = None,
     ) -> None:
         self.conversation_id = conversation_id
         # ids tracked from the stream, needed to resume the conversation
@@ -83,7 +83,7 @@ class Grok(AsyncAuthedProvider, ProviderModelMixin):
 
     @classmethod
     async def _browser_auth(
-        cls, proxy: str = None, timeout: int = 300, **browser_kwargs
+        cls, proxy: Optional[str] = None, timeout: int = 300, **browser_kwargs
     ) -> AuthResult:
         """Open grok.com in the CDP browser and wait for the login cookies.
 
@@ -122,12 +122,12 @@ class Grok(AsyncAuthedProvider, ProviderModelMixin):
         return "sso" in cookies or "sso_rw" in cookies
 
     @classmethod
-    async def on_auth_async(cls, proxy: str = None, **kwargs) -> AsyncIterator:
+    async def on_auth_async(cls, proxy: Optional[str] = None, **kwargs) -> AsyncIterator:
         yield RequestLogin(cls.__name__, os.environ.get("G4F_LOGIN_URL") or "")
         yield await cls._browser_auth(proxy)
 
     @classmethod
-    async def login(cls, proxy: str = None, timeout: int = 300) -> dict:
+    async def login(cls, proxy: Optional[str] = None, timeout: int = 300) -> dict:
         """Log in to grok.com in a visible CDP browser window.
 
         Wired to the chat UI's Login button (backend OAuth endpoint): the
@@ -159,7 +159,7 @@ class Grok(AsyncAuthedProvider, ProviderModelMixin):
         return "fast"
 
     @classmethod
-    def _create_session_event(cls, mode_id: str, conversation: Conversation = None) -> dict:
+    def _create_session_event(cls, mode_id: str, conversation: Optional[Conversation] = None) -> dict:
         x_grok = {
             "protocol_capabilities": [
                 "conversation_attached",
@@ -205,7 +205,7 @@ class Grok(AsyncAuthedProvider, ProviderModelMixin):
         model: str,
         messages: Messages,
         auth_result: AuthResult,
-        conversation: Conversation = None,
+        conversation: Optional[Conversation] = None,
         **kwargs,
     ) -> AsyncResult:
         conversation_id = None if conversation is None else conversation.conversation_id

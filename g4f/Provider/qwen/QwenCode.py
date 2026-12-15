@@ -37,8 +37,8 @@ class QwenCode(OpenaiTemplate):
         cls,
         model: str,
         messages: Messages,
-        api_key: str = None,
-        base_url: str = None,
+        api_key: Optional[str] = None,
+        base_url: Optional[str] = None,
         **kwargs,
     ) -> AsyncResult:
         try:

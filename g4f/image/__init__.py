@@ -182,7 +182,7 @@ def is_safe_url(url: str, allow_local: bool = False) -> bool:
     return True
 
 
-def is_data_an_media(data, filename: str = None) -> str:
+def is_data_an_media(data, filename: Optional[str] = None) -> str:
     content_type = is_data_an_audio(data, filename)
     if content_type is not None:
         return content_type
@@ -197,7 +197,7 @@ def is_data_an_media(data, filename: str = None) -> str:
     return is_data_uri_an_image(data)
 
 
-def is_valid_media(data: ImageType = None, filename: str = None) -> str:
+def is_valid_media(data: Optional[ImageType] = None, filename: Optional[str] = None) -> str:
     if is_valid_audio(data, filename):
         return True
     if filename:
@@ -213,7 +213,7 @@ def is_valid_media(data: ImageType = None, filename: str = None) -> str:
     return is_data_uri_an_image(data)
 
 
-def is_data_an_audio(data_uri: str = None, filename: str = None) -> str:
+def is_data_an_audio(data_uri: Optional[str] = None, filename: Optional[str] = None) -> str:
     if filename:
         extension = get_extension(filename)
         if extension is not None:
@@ -226,7 +226,7 @@ def is_data_an_audio(data_uri: str = None, filename: str = None) -> str:
             return audio_format.group(1)
 
 
-def is_valid_audio(data_uri: str = None, filename: str = None) -> bool:
+def is_valid_audio(data_uri: Optional[str] = None, filename: Optional[str] = None) -> bool:
     mimetype = is_data_an_audio(data_uri, filename)
     if mimetype is None:
         return False
@@ -417,7 +417,7 @@ def extract_data_uri(data_uri: str) -> bytes:
 
 
 def process_image(
-    image: Image.Image, new_width: int = 400, new_height: int = 400, save: str = None
+    image: Image.Image, new_width: int = 400, new_height: int = 400, save: Optional[str] = None
 ) -> Image.Image:
     """
     Processes the given image by adjusting its orientation and resizing it.
@@ -512,7 +512,7 @@ def to_bytes(image: ImageType) -> bytes:
         return image.read()
 
 
-def to_data_uri(image: ImageType, filename: str = None) -> str:
+def to_data_uri(image: ImageType, filename: Optional[str] = None) -> str:
     if not isinstance(image, str):
         data = to_bytes(image)
         data_base64 = base64.b64encode(data).decode()
@@ -520,7 +520,7 @@ def to_data_uri(image: ImageType, filename: str = None) -> str:
     return image
 
 
-def to_input_audio(audio: ImageType, filename: str = None) -> str:
+def to_input_audio(audio: ImageType, filename: Optional[str] = None) -> str:
     if not isinstance(audio, str):
         if filename is not None:
             format = get_extension(filename)
@@ -575,7 +575,7 @@ def get_width_height(
 
 
 class ImageRequest:
-    def __init__(self, options: dict = None):
+    def __init__(self, options: Optional[dict] = None):
         self.options = options or {}
 
     def get(self, key: str):

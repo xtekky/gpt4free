@@ -1,4 +1,4 @@
-from typing import Any, BinaryIO
+from typing import Optional, Any, BinaryIO
 
 from markitdown.converters._exiftool import exiftool_metadata
 from markitdown._base_converter import DocumentConverter, DocumentConverterResult
@@ -51,7 +51,7 @@ class AudioConverter(DocumentConverter):
         self,
         file_stream: BinaryIO,
         stream_info: StreamInfo,
-        recognition_language: str = None,
+        recognition_language: Optional[str] = None,
         **kwargs: Any,  # Options to pass to the converter
     ) -> DocumentConverterResult:
         md_content = ""

@@ -1,6 +1,6 @@
 import io
 import sys
-from typing import BinaryIO
+from typing import Optional, BinaryIO
 from markitdown._exceptions import MissingDependencyException
 
 # Try loading optional (but in this case, required) dependencies
@@ -21,7 +21,7 @@ except ImportError:
 
 
 def transcribe_audio(
-    file_stream: BinaryIO, *, audio_format: str = "wav", language: str = None
+    file_stream: BinaryIO, *, audio_format: str = "wav", language: Optional[str] = None
 ) -> str:
     # Check for installed dependencies
     if _dependency_exc_info is not None:

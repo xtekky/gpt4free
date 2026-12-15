@@ -579,7 +579,7 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
         raise MissingAuthError("Qwen browser fingerprint SDK was not ready in time.")
 
     @classmethod
-    async def _read_cdp(cls, proxy: str = None) -> tuple[dict, dict]:
+    async def _read_cdp(cls, proxy: Optional[str] = None) -> tuple[dict, dict]:
         """Read the current account or guest browser session without creating a chat."""
         from ...requests.cdp import CDPSession
 
@@ -610,7 +610,7 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
         return cookies, headers
 
     @classmethod
-    async def _ensure_auth(cls, proxy: str = None, force_cdp: bool = False, persist: bool = False) -> None:
+    async def _ensure_auth(cls, proxy: Optional[str] = None, force_cdp: bool = False, persist: bool = False) -> None:
         """Populate the auth cache from a HAR file, falling back to a live
         browser capture via CDP. Generated cookies are used when both fail.
         Captured data stays in memory unless persistence is explicitly requested."""
@@ -1088,9 +1088,9 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
         cls,
         model: str,
         messages: Messages,
-        media: MediaListType = None,
-        conversation: JsonConversation = None,
-        proxy: str = None,
+        media: Optional[MediaListType] = None,
+        conversation: Optional[JsonConversation] = None,
+        proxy: Optional[str] = None,
         stream: bool = True,
         reasoning_effort: Optional[str] = "none",
         chat_type: Literal[

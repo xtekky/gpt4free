@@ -1,6 +1,6 @@
 import random
 import time
-from typing import Dict, List, Any
+from typing import Optional, Dict, List, Any
 
 # =========================
 # DEFAULT TEMPLATE
@@ -110,7 +110,7 @@ def generate_hash() -> int:
 # =========================
 
 
-def generate_fingerprint(options: Dict[str, Any] = None) -> str:
+def generate_fingerprint(options: Optional[Dict[str, Any]] = None) -> str:
     if options is None:
         options = {}
 
@@ -188,7 +188,7 @@ def generate_fingerprint(options: Dict[str, Any] = None) -> str:
     return "^".join(map(str, fields))
 
 
-def generate_fingerprint_batch(count: int, options: Dict[str, Any] = None) -> List[str]:
+def generate_fingerprint_batch(count: int, options: Optional[Dict[str, Any]] = None) -> List[str]:
     return [generate_fingerprint(options) for _ in range(count)]
 
 

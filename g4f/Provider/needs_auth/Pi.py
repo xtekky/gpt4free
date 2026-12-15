@@ -10,6 +10,7 @@ from ...requests import (
     raise_for_status,
     merge_cookies,
 )
+from typing import Optional
 
 
 class Pi(AsyncGeneratorProvider):
@@ -29,9 +30,9 @@ class Pi(AsyncGeneratorProvider):
         model: str,
         messages: Messages,
         stream: bool,
-        proxy: str = None,
+        proxy: Optional[str] = None,
         timeout: int = 180,
-        conversation_id: str = None,
+        conversation_id: Optional[str] = None,
         **kwargs,
     ) -> AsyncResult:
         if cls._headers is None:

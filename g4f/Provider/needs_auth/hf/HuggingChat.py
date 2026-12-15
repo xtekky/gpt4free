@@ -4,7 +4,7 @@ import json
 import os
 import requests
 import base64
-from typing import AsyncIterator
+from typing import Optional, AsyncIterator
 
 try:
     from curl_cffi.requests import Session
@@ -75,7 +75,7 @@ class HuggingChat(AsyncAuthedProvider, ProviderModelMixin):
 
     @classmethod
     async def on_auth_async(
-        cls, cookies: Cookies = None, proxy: str = None, **kwargs
+        cls, cookies: Optional[Cookies] = None, proxy: Optional[str] = None, **kwargs
     ) -> AsyncIterator:
         if cookies is None:
             cookies = get_cookies(
@@ -99,10 +99,10 @@ class HuggingChat(AsyncAuthedProvider, ProviderModelMixin):
         model: str,
         messages: Messages,
         auth_result: AuthResult,
-        prompt: str = None,
-        media: MediaListType = None,
+        prompt: Optional[str] = None,
+        media: Optional[MediaListType] = None,
         return_conversation: bool = True,
-        conversation: Conversation = None,
+        conversation: Optional[Conversation] = None,
         web_search: bool = False,
         **kwargs,
     ) -> AsyncResult:

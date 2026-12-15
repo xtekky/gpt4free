@@ -11,6 +11,8 @@ import shutil
 import threading
 import time
 import uuid
+from typing import Optional
+
 try:
     from curl_cffi import requests as sync_requests
     from curl_cffi.requests import AsyncSession
@@ -219,7 +221,7 @@ def _convert_messages(messages: Messages) -> list:
 _IMAGE_TYPES = ("image/png", "image/jpeg", "image/webp", "image/gif")
 
 
-def _sniff_mime(data: bytes, name: str = None) -> str:
+def _sniff_mime(data: bytes, name: Optional[str] = None) -> str:
     if data[:8] == b"\x89PNG\r\n\x1a\n":
         return "image/png"
     if data[:3] == b"\xff\xd8\xff":
@@ -237,7 +239,7 @@ def _sniff_mime(data: bytes, name: str = None) -> str:
     return ""
 
 
-def _image_block(data: bytes, name: str = None) -> dict:
+def _image_block(data: bytes, name: Optional[str] = None) -> dict:
     mime = _sniff_mime(data, name)
     if mime not in _IMAGE_TYPES:
         raise RuntimeError(
@@ -362,7 +364,7 @@ class _CitationFilter:
 
 
 class _Client:
-    def __init__(self, proxy: str = None):
+    def __init__(self, proxy: Optional[str] = None):
         if not has_curl_cffi:
             raise RuntimeError(
                 "DuckDuckGo provider requires 'curl_cffi' — install it with: pip install curl_cffi"
@@ -380,7 +382,7 @@ class _Client:
         self.solve_ms = 30
         self.citations = []
 
-    def _headers(self, extra: dict = None) -> dict:
+    def _headers(self, extra: Optional[dict] = None) -> dict:
         headers = {
             "User-Agent": USER_AGENT,
             "Accept-Language": "en-US,en;q=0.9",
@@ -704,7 +706,7 @@ class DuckDuckGo(AsyncGeneratorProvider, ProviderModelMixin):
     _live_models: list = None
 
     @classmethod
-    def get_models(cls, proxy: str = None, **kwargs) -> list:
+    def get_models(cls, proxy: Optional[str] = None, **kwargs) -> list:
         if cls._live_models:
             return cls._live_models
         if not has_curl_cffi:
@@ -735,9 +737,9 @@ class DuckDuckGo(AsyncGeneratorProvider, ProviderModelMixin):
         cls,
         model: str,
         messages: Messages,
-        media: MediaListType = None,
-        proxy: str = None,
-        reasoning_effort: str = None,
+        media: Optional[MediaListType] = None,
+        proxy: Optional[str] = None,
+        reasoning_effort: Optional[str] = None,
         **kwargs,
     ) -> AsyncResult:
         model = cls.get_model(model)

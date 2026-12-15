@@ -258,9 +258,9 @@ class ClientFactory(AbstractClientFactory):
         cls,
         provider: Union[str, Type[BaseProvider], None] = None,
         media_provider: Union[str, Type[BaseProvider], None] = None,
-        base_url: str = None,
-        api_key: str = None,
-        proxies: Union[dict, str] = None,
+        base_url: Optional[str] = None,
+        api_key: Optional[str] = None,
+        proxies: Optional[Union[dict, str]] = None,
         **kwargs,
     ) -> "Client":
         """
@@ -303,9 +303,9 @@ class ClientFactory(AbstractClientFactory):
         cls,
         provider: Union[str, Type[BaseProvider], None] = None,
         media_provider: Union[str, Type[BaseProvider], None] = None,
-        base_url: str = None,
-        api_key: str = None,
-        proxies: Union[dict, str] = None,
+        base_url: Optional[str] = None,
+        api_key: Optional[str] = None,
+        proxies: Optional[Union[dict, str]] = None,
         **kwargs,
     ) -> "AsyncClient":
         """

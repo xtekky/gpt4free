@@ -485,7 +485,7 @@ async def download_urls(
     urls: list[str],
     max_depth: int = 0,
     loading_urls: Optional[set[str]] = None,
-    lock: asyncio.Lock = None,
+    lock: Optional[asyncio.Lock] = None,
     delay: int = 3,
     new_urls: Optional[list[str]] = None,
     group_size: int = 5,
@@ -722,7 +722,7 @@ async def get_async_streaming(
         raise e
 
 
-def get_tempfile(file, suffix: str = None):
+def get_tempfile(file, suffix: Optional[str] = None):
     copyfile = tempfile.NamedTemporaryFile(suffix=suffix, delete=False)
     shutil.copyfileobj(file, copyfile)
     copyfile.close()

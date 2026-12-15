@@ -7,6 +7,7 @@ from ...typing import AsyncResult, Messages, Cookies
 from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
 from .bing.create_images import create_images, create_session
 from ..helper import format_media_prompt
+from typing import Optional
 
 
 class BingCreateImages(AsyncGeneratorProvider, ProviderModelMixin):
@@ -19,7 +20,7 @@ class BingCreateImages(AsyncGeneratorProvider, ProviderModelMixin):
     models = image_models
 
     def __init__(
-        self, cookies: Cookies = None, proxy: str = None, api_key: str = None
+        self, cookies: Optional[Cookies] = None, proxy: Optional[str] = None, api_key: Optional[str] = None
     ) -> None:
         if api_key is not None:
             if cookies is None:
@@ -33,10 +34,10 @@ class BingCreateImages(AsyncGeneratorProvider, ProviderModelMixin):
         cls,
         model: str,
         messages: Messages,
-        prompt: str = None,
-        api_key: str = None,
-        cookies: Cookies = None,
-        proxy: str = None,
+        prompt: Optional[str] = None,
+        api_key: Optional[str] = None,
+        cookies: Optional[Cookies] = None,
+        proxy: Optional[str] = None,
         **kwargs,
     ) -> AsyncResult:
         session = BingCreateImages(cookies, proxy, api_key)

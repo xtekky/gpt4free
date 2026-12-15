@@ -105,7 +105,7 @@ PARAMETER_EXAMPLES = {
 }
 
 
-async def wait_for(response: AsyncIterator, timeout: int = None) -> AsyncIterator:
+async def wait_for(response: AsyncIterator, timeout: Optional[int] = None) -> AsyncIterator:
     try:
         if timeout is not None:
             while True:
@@ -417,7 +417,7 @@ class ProviderModelMixin:
     models_tags: dict[str, list[str]] = None
 
     @classmethod
-    def get_models(cls, api_key: str = None, **kwargs) -> list[str]:
+    def get_models(cls, api_key: Optional[str] = None, **kwargs) -> list[str]:
         if not cls.models and cls.default_model is not None:
             cls.models = [cls.default_model]
         if not cls.models_loaded and hasattr(cls, "get_cache_file"):
@@ -459,7 +459,7 @@ def get_model_tags(
     provider,
     model_id: str,
     model: str | dict | None = None,
-    extra_tags: list[str] = None,
+    extra_tags: Optional[list[str]] = None,
 ) -> list[str]:
     """
     Return the capability tags for a model in a provider's model list.
@@ -502,7 +502,7 @@ def get_model_tags(
 
 class RaiseErrorMixin:
     @staticmethod
-    def raise_error(data: dict, status: int = None, headers=None):
+    def raise_error(data: dict, status: Optional[int] = None, headers=None):
         """Raise the error in an API error body. *headers* (the response's)
         supply Retry-After, stored on the error as ``retry_after``."""
         message = None
@@ -592,7 +592,7 @@ class AsyncAuthedProvider(AsyncGeneratorProvider, AuthFileMixin):
         cls.delete_cache_file()
 
     @classmethod
-    def write_cache_file(cls, cache_file: Path, auth_result: AuthResult = None):
+    def write_cache_file(cls, cache_file: Path, auth_result: Optional[AuthResult] = None):
         if auth_result is not None:
             cache_file.parent.mkdir(parents=True, exist_ok=True)
             try:

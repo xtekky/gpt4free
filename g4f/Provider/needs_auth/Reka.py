@@ -5,6 +5,7 @@ from ...typing import CreateResult, Messages, ImageType
 from ..base_provider import AbstractProvider
 from ...cookies import get_cookies
 from ...image import to_bytes
+from typing import Optional
 
 
 class Reka(AbstractProvider):
@@ -22,9 +23,9 @@ class Reka(AbstractProvider):
         model: str,
         messages: Messages,
         stream: bool = True,
-        proxy: str = None,
-        api_key: str = None,
-        image: ImageType = None,
+        proxy: Optional[str] = None,
+        api_key: Optional[str] = None,
+        image: Optional[ImageType] = None,
         **kwargs,
     ) -> CreateResult:
         cls.proxy = proxy

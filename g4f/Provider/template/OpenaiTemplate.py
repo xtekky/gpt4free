@@ -17,6 +17,7 @@ from ...config import SPACE_URL, AppConfig
 from ...version import get_user_agent
 from ...errors import MissingAuthError
 from ... import debug
+from typing import Optional
 
 
 class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin):
@@ -115,7 +116,7 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
         ) else False
 
     @classmethod
-    def _resolve_base_url(cls, api_key: str = None, base_url: str = None):
+    def _resolve_base_url(cls, api_key: Optional[str] = None, base_url: Optional[str] = None):
         """Pick the effective base URL, treating empty strings as unset.
 
         Returns ``(base_url, api_key)``; the API key is cleared when the
@@ -143,7 +144,7 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
 
     @classmethod
     def get_models(
-        cls, api_key: str = None, base_url: str = None, timeout: int = None
+        cls, api_key: Optional[str] = None, base_url: Optional[str] = None, timeout: Optional[int] = None
     ) -> list[str]:
         if not cls.models:
             try:
@@ -253,21 +254,21 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
         cls,
         model: str,
         messages: Messages,
-        proxy: str = None,
-        conversation: JsonConversation = None,
-        media: MediaListType = None,
-        api_key: str = None,
-        api_endpoint: str = None,
-        base_url: str = None,
-        temperature: float = None,
-        max_tokens: int = None,
-        top_p: float = None,
-        stop: Union[str, list[str]] = None,
-        stream: bool = None,
-        prompt: str = None,
-        user: str = None,
-        headers: dict = None,
-        impersonate: str = None,
+        proxy: Optional[str] = None,
+        conversation: Optional[JsonConversation] = None,
+        media: Optional[MediaListType] = None,
+        api_key: Optional[str] = None,
+        api_endpoint: Optional[str] = None,
+        base_url: Optional[str] = None,
+        temperature: Optional[float] = None,
+        max_tokens: Optional[int] = None,
+        top_p: Optional[float] = None,
+        stop: Optional[Union[str, list[str]]] = None,
+        stream: Optional[bool] = None,
+        prompt: Optional[str] = None,
+        user: Optional[str] = None,
+        headers: Optional[dict] = None,
+        impersonate: Optional[str] = None,
         download_media: bool = True,
         extra_parameters: list[str] = [
             "tools",
@@ -285,7 +286,7 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
             "search_settings",
             "prompt_cache_key",
         ],
-        extra_body: dict = None,
+        extra_body: Optional[dict] = None,
         yield_request: bool = True,
         **kwargs,
     ) -> AsyncResult:
@@ -435,7 +436,7 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
 
     @classmethod
     def get_headers(
-        cls, stream: bool, api_key: str = None, headers: dict = None
+        cls, stream: bool, api_key: Optional[str] = None, headers: Optional[dict] = None
     ) -> dict:
         return {
             "Accept": "text/event-stream" if stream else "application/json",

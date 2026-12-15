@@ -223,7 +223,7 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
         cls.delete_cache_file()
 
     @classmethod
-    async def on_auth_async(cls, proxy: str = None, **kwargs) -> AsyncIterator:
+    async def on_auth_async(cls, proxy: Optional[str] = None, **kwargs) -> AsyncIterator:
         auth = cls._explicit_auth(kwargs)
         if auth is not None:
             yield auth
@@ -343,8 +343,8 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
     def create_messages(
         cls,
         messages: Messages,
-        image_requests: ImageRequest = None,
-        system_hints: list = None,
+        image_requests: Optional[ImageRequest] = None,
+        system_hints: Optional[list] = None,
     ):
         """
         Create a list of messages for the user input
@@ -435,8 +435,8 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
         session: StreamSession,
         auth_result: AuthResult,
         element: Union[dict, str],
-        prompt: str = None,
-        conversation_id: str = None,
+        prompt: Optional[str] = None,
+        conversation_id: Optional[str] = None,
         status: Optional[str] = None,
     ) -> ImagePreview | ImageResponse | None:
         return await download_image(session, auth_result, element, prompt, conversation_id, status, cls.url)
@@ -549,15 +549,15 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
         model: str,
         messages: Messages,
         auth_result: AuthResult,
-        proxy: str = None,
+        proxy: Optional[str] = None,
         timeout: int = 360,
         auto_continue: bool = False,
         action: Optional[str] = None,
-        conversation: Conversation = None,
-        media: MediaListType = None,
+        conversation: Optional[Conversation] = None,
+        media: Optional[MediaListType] = None,
         return_conversation: bool = True,
         web_search: bool = False,
-        prompt: str = None,
+        prompt: Optional[str] = None,
         conversation_mode: Optional[dict] = None,
         temporary: Optional[bool] = None,
         conversation_id: Optional[str] = None,
@@ -1448,11 +1448,11 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
     @classmethod
     async def login_generator(
         cls,
-        proxy: str = None,
-        api_key: str = None,
-        proof_token: str = None,
-        cookies: Cookies = None,
-        headers: dict = None,
+        proxy: Optional[str] = None,
+        api_key: Optional[str] = None,
+        proof_token: Optional[str] = None,
+        cookies: Optional[Cookies] = None,
+        headers: Optional[dict] = None,
         **kwargs,
     ) -> AsyncIterator:
         if cls._expires is not None and (cls._expires - 60 * 10) < time.time():
@@ -1492,7 +1492,7 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
                 await cls.nodriver_auth(proxy)
 
     @classmethod
-    async def nodriver_auth(cls, proxy: str = None):
+    async def nodriver_auth(cls, proxy: Optional[str] = None):
         async with get_nodriver_session(proxy=proxy) as browser:
             page = await browser.get(cls.url)
             try:
@@ -1692,7 +1692,7 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
 
     @classmethod
     def _create_request_args(
-        cls, cookies: Cookies = None, headers: dict = None, user_agent: str = None
+        cls, cookies: Optional[Cookies] = None, headers: Optional[dict] = None, user_agent: Optional[str] = None
     ):
         cls._headers = {**cls.get_default_headers(), **{k.lower(): v for k, v in (headers or {}).items()}}
         if user_agent is not None:
@@ -1743,11 +1743,11 @@ class Conversation(JsonConversation):
 
     def __init__(
         self,
-        conversation_id: str = None,
-        message_id: str = None,
-        user_id: str = None,
-        finish_reason: str = None,
-        parent_message_id: str = None,
+        conversation_id: Optional[str] = None,
+        message_id: Optional[str] = None,
+        user_id: Optional[str] = None,
+        finish_reason: Optional[str] = None,
+        parent_message_id: Optional[str] = None,
         is_thinking: bool = False,
     ):
         self.conversation_id = conversation_id

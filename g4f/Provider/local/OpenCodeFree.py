@@ -142,7 +142,7 @@ class OpenCodeFree(AsyncGeneratorProvider, ProviderModelMixin):
         cls,
         model: str,
         messages: Messages,
-        media: MediaListType = None,
+        media: Optional[MediaListType] = None,
         timeout: int = 600,
         **kwargs,
     ) -> AsyncResult:

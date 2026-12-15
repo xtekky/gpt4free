@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from ..template import OpenaiTemplate
+from typing import Optional
 
 
 def _is_chat_completions(model: dict) -> bool:
@@ -42,7 +43,7 @@ class OpenCode(OpenaiTemplate):
     ]
 
     @classmethod
-    def get_models(cls, api_key: str = None, **kwargs):
+    def get_models(cls, api_key: Optional[str] = None, **kwargs):
         models = super().get_models(api_key=api_key, **kwargs)
         if isinstance(models, dict) and models and not getattr(cls, "_filtered", False):
             chat = {

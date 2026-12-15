@@ -3,11 +3,12 @@ from __future__ import annotations
 from ..models import ModelUtils, ImageModel, VisionModel
 from ..Provider import ProviderUtils
 from ..providers.types import ProviderType
+from typing import Optional
 
 
 class ClientModels:
     def __init__(
-        self, client, provider: ProviderType = None, media_provider: ProviderType = None
+        self, client, provider: Optional[ProviderType] = None, media_provider: Optional[ProviderType] = None
     ):
         self.client = client
         self.provider = provider
@@ -20,7 +21,7 @@ class ClientModels:
             return ProviderUtils.convert[name]
         return default
 
-    def get_all(self, api_key: str = None, **kwargs) -> list[str]:
+    def get_all(self, api_key: Optional[str] = None, **kwargs) -> list[str]:
         if self.provider is None:
             return []
         if api_key is None:
@@ -41,7 +42,7 @@ class ClientModels:
             return self.provider.vision_models
         return []
 
-    def get_media(self, api_key: str = None, **kwargs) -> list[str]:
+    def get_media(self, api_key: Optional[str] = None, **kwargs) -> list[str]:
         if self.media_provider is None:
             return []
         if api_key is None:

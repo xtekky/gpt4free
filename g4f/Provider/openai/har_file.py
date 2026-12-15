@@ -9,6 +9,7 @@ import uuid
 import random
 from urllib.parse import unquote
 from copy import deepcopy
+from typing import Optional
 
 try:
     from .crypt import decrypt, encrypt
@@ -152,7 +153,7 @@ def genArkReq(chatArk: arkReq) -> arkReq:
     return tmpArk
 
 
-async def sendRequest(tmpArk: arkReq, proxy: str = None) -> str:
+async def sendRequest(tmpArk: arkReq, proxy: Optional[str] = None) -> str:
     async with StreamSession(
         headers=tmpArk.arkHeader, cookies=tmpArk.arkCookies, proxies={"https": proxy}
     ) as session:

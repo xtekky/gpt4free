@@ -749,7 +749,7 @@ class AgentTools(AsyncGeneratorProvider):
             yield chunk
 
     @classmethod
-    async def _consume_session(cls, session: dict, timeout: float, initial_note: str = None) -> AsyncResult:
+    async def _consume_session(cls, session: dict, timeout: float, initial_note: Optional[str] = None) -> AsyncResult:
         """Consume a background session and stream its progress live.
 
         Replays tool calls executed in the background, then keeps consuming
@@ -848,8 +848,8 @@ class AgentTools(AsyncGeneratorProvider):
         model: str,
         messages: Messages,
         stream: bool = True,
-        media: MediaListType = None,
-        tools: list = None,
+        media: Optional[MediaListType] = None,
+        tools: Optional[list] = None,
         tool_choice: Optional[Union[str, dict]] = None,
         api_key: Optional[str] = None,
         provider: Optional[Union[ProviderType, str]] = None,

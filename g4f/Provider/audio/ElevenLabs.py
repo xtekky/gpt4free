@@ -11,6 +11,7 @@ from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
 from ..helper import get_last_message
 from ...cookies import get_cookies
 from ...requests import get_nodriver, get_cookie_params_from_dict
+from typing import Optional
 
 
 class ElevenLabs(AsyncGeneratorProvider, ProviderModelMixin):
@@ -48,9 +49,9 @@ class ElevenLabs(AsyncGeneratorProvider, ProviderModelMixin):
         cls,
         model: str,
         messages: Messages,
-        prompt: str = None,
+        prompt: Optional[str] = None,
         audio: dict = {},
-        proxy: str = None,
+        proxy: Optional[str] = None,
         **kwargs,
     ) -> AsyncResult:
         prompt = get_last_message(messages, prompt)

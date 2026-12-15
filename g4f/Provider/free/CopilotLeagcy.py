@@ -8,7 +8,7 @@ import base64
 import random
 import string
 import urllib.parse
-from typing import AsyncIterator
+from typing import Optional, AsyncIterator
 from urllib.parse import quote
 
 try:
@@ -106,7 +106,7 @@ class Copilot(AsyncAuthedProvider, ProviderModelMixin):
 
     @classmethod
     async def on_auth_async(
-        cls, cookies: dict = None, proxy: str = None, **kwargs
+        cls, cookies: Optional[dict] = None, proxy: Optional[str] = None, **kwargs
     ) -> AsyncIterator:
         if cookies is None:
             cookies = get_fake_cookie() or get_cookies(
@@ -142,11 +142,11 @@ class Copilot(AsyncAuthedProvider, ProviderModelMixin):
         model: str,
         messages: Messages,
         auth_result: AuthResult,
-        proxy: str = None,
+        proxy: Optional[str] = None,
         timeout: int = 30,
-        prompt: str = None,
-        media: MediaListType = None,
-        conversation: BaseConversation = None,
+        prompt: Optional[str] = None,
+        media: Optional[MediaListType] = None,
+        conversation: Optional[BaseConversation] = None,
         return_conversation: bool = True,
         **kwargs,
     ) -> AsyncResult:
@@ -425,7 +425,7 @@ class Copilot(AsyncAuthedProvider, ProviderModelMixin):
 
 
 async def get_access_token_and_cookies(
-    url: str, proxy: str = None, needs_auth: bool = False
+    url: str, proxy: Optional[str] = None, needs_auth: bool = False
 ):
     browser, stop_browser = await get_nodriver(proxy=proxy)
     try:

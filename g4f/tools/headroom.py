@@ -22,7 +22,7 @@ from ..typing import Messages
 from .. import debug
 
 _AVAILABLE: Optional[bool] = None
-_COMPRESS_FUNC = None  # type: Optional[Any]
+_COMPRESS_FUNC = None  # type: Any
 
 
 def _detect() -> Tuple[bool, Any]:

@@ -11,6 +11,7 @@ from ...providers.response import AudioResponse
 from ...requests.raise_for_status import raise_for_status
 from ...requests.aiohttp import get_connector
 from ...requests import DEFAULT_HEADERS
+from typing import Optional
 
 
 class OpenAIFM(AsyncGeneratorProvider, ProviderModelMixin):
@@ -123,8 +124,8 @@ Emotion: Restrained enthusiasm for discoveries and findings, conveying intellect
         cls,
         model: str,
         messages: Messages,
-        proxy: str = None,
-        prompt: str = None,
+        proxy: Optional[str] = None,
+        prompt: Optional[str] = None,
         audio: dict = {},
         download_media: bool = True,
         **kwargs,

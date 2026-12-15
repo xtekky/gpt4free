@@ -6,6 +6,7 @@ from ...typing import Messages, AsyncResult
 from ...errors import MissingAuthError
 from ...cookies import get_cookies, get_cookies_async
 from ..template import OpenaiTemplate
+from typing import Optional
 
 
 class Claude(OpenaiTemplate):
@@ -23,8 +24,8 @@ class Claude(OpenaiTemplate):
         cls,
         model: str,
         messages: Messages,
-        api_key: str = None,
-        cookies: list = None,
+        api_key: Optional[str] = None,
+        cookies: Optional[list] = None,
         base_url: str = base_url,
         **kwargs,
     ) -> AsyncResult:

@@ -47,7 +47,7 @@ class Anthropic(OpenaiTemplate):
     }
 
     @classmethod
-    def get_models(cls, api_key: str = None, **kwargs):
+    def get_models(cls, api_key: Optional[str] = None, **kwargs):
         if not cls.models:
             url = f"https://api.anthropic.com/v1/models"
             response = requests.get(
@@ -68,18 +68,18 @@ class Anthropic(OpenaiTemplate):
         cls,
         model: str,
         messages: Messages,
-        proxy: str = None,
+        proxy: Optional[str] = None,
         timeout: int = 120,
-        media: MediaListType = None,
-        api_key: str = None,
-        temperature: float = None,
+        media: Optional[MediaListType] = None,
+        api_key: Optional[str] = None,
+        temperature: Optional[float] = None,
         max_tokens: int = 4096,
-        top_k: int = None,
-        top_p: float = None,
-        stop: list[str] = None,
+        top_k: Optional[int] = None,
+        top_p: Optional[float] = None,
+        stop: Optional[list[str]] = None,
         stream: bool = False,
-        headers: dict = None,
-        impersonate: str = None,
+        headers: Optional[dict] = None,
+        impersonate: Optional[str] = None,
         tools: Optional[list] = None,
         beta_headers: Optional[list] = None,
         extra_body: dict = {},
@@ -240,8 +240,8 @@ class Anthropic(OpenaiTemplate):
     def get_headers(
         cls,
         stream: bool,
-        api_key: str = None,
-        headers: dict = None,
+        api_key: Optional[str] = None,
+        headers: Optional[dict] = None,
         beta_headers: Optional[list] = None,
     ) -> dict:
         result = {

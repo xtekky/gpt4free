@@ -15,6 +15,7 @@ from ....image.copy_images import save_response_media
 from ....image import use_aspect_ratio
 from .... import debug
 from .models import image_model_aliases
+from typing import Optional
 
 
 class HuggingFaceMedia(AsyncGeneratorProvider, ProviderModelMixin):
@@ -93,7 +94,7 @@ class HuggingFaceMedia(AsyncGeneratorProvider, ProviderModelMixin):
         return cls.models
 
     @classmethod
-    async def get_mapping(cls, model: str, api_key: str = None):
+    async def get_mapping(cls, model: str, api_key: Optional[str] = None):
         if model in cls.provider_mapping:
             return cls.provider_mapping[model]
         headers = {
@@ -122,17 +123,17 @@ class HuggingFaceMedia(AsyncGeneratorProvider, ProviderModelMixin):
         cls,
         model: str,
         messages: Messages,
-        api_key: str = None,
-        extra_body: dict = None,
-        prompt: str = None,
-        proxy: str = None,
+        api_key: Optional[str] = None,
+        extra_body: Optional[dict] = None,
+        prompt: Optional[str] = None,
+        proxy: Optional[str] = None,
         timeout: int = 0,
         # Video & Image Generation
         n: int = 1,
-        aspect_ratio: str = None,
+        aspect_ratio: Optional[str] = None,
         # Only for Image Generation
-        height: int = None,
-        width: int = None,
+        height: Optional[int] = None,
+        width: Optional[int] = None,
         # Video Generation
         resolution: str = "480p",
         **kwargs,
@@ -164,7 +165,7 @@ class HuggingFaceMedia(AsyncGeneratorProvider, ProviderModelMixin):
                 f"Model is not supported: {model} in: {cls.__name__}"
             )
 
-        async def generate(extra_body: dict, aspect_ratio: str = None):
+        async def generate(extra_body: dict, aspect_ratio: Optional[str] = None):
             last_response = None
             for provider_key, provider in provider_mapping.items():
                 if selected_provider is not None and selected_provider != provider_key:

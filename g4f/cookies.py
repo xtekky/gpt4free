@@ -174,7 +174,7 @@ async def get_cookies_async(
     )
 
 
-def set_cookies(domain_name: str, cookies: Cookies = None) -> None:
+def set_cookies(domain_name: str, cookies: Optional[Cookies] = None) -> None:
     """Set or remove cookies for a given domain in the cache."""
     if cookies:
         CookiesConfig.cookies[domain_name] = cookies

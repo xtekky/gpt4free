@@ -4,7 +4,7 @@ import uuid
 import re
 import hashlib
 from aiohttp import ClientSession, FormData
-from typing import AsyncGenerator
+from typing import Optional, AsyncGenerator
 
 from ...typing import AsyncResult, Messages
 from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
@@ -44,7 +44,7 @@ class DeepAI(AsyncGeneratorProvider, ProviderModelMixin):
         headers: dict,
         file_data: bytes,
         filename: str,
-        proxy: str = None,
+        proxy: Optional[str] = None,
     ) -> str:
         import mimetypes
 
@@ -96,8 +96,8 @@ class DeepAI(AsyncGeneratorProvider, ProviderModelMixin):
         cls,
         model: str,
         messages: Messages,
-        proxy: str = None,
-        api_key: str = None,
+        proxy: Optional[str] = None,
+        api_key: Optional[str] = None,
         **kwargs,
     ) -> AsyncGenerator:
         model = cls.get_model(model)

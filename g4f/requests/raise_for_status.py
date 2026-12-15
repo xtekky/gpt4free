@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from typing import Union
+from typing import Optional, Union
 from aiohttp import ClientResponse
 from requests import Response as RequestsResponse
 
@@ -37,7 +37,7 @@ def is_arena(text: str) -> bool:
 
 
 async def raise_for_status_async(
-    response: Union[StreamResponse, ClientResponse], message: str = None
+    response: Union[StreamResponse, ClientResponse], message: Optional[str] = None
 ):
     if response.ok:
         return
@@ -92,7 +92,7 @@ async def raise_for_status_async(
 
 def raise_for_status(
     response: Union[Response, StreamResponse, ClientResponse, RequestsResponse],
-    message: str = None,
+    message: Optional[str] = None,
 ):
     if hasattr(response, "status"):
         return raise_for_status_async(response, message)

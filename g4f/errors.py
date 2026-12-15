@@ -1,3 +1,5 @@
+from typing import Optional
+
 class G4FError(Exception):
     """Base exception for all g4f-related errors."""
 
@@ -95,8 +97,8 @@ class ResponseStatusError(ResponseError):
     ``Retry-After`` header), or None.
     """
 
-    def __init__(self, *args: object, retry_after: "float | None" = None,
-                 status_code: "int | None" = None) -> None:
+    def __init__(self, *args: object, retry_after: Optional["float | None"] = None,
+                 status_code: Optional["int | None"] = None) -> None:
         super().__init__(*args)
         self.retry_after = retry_after
         self.status_code = status_code

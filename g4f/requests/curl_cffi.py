@@ -1,4 +1,5 @@
 from __future__ import annotations
+from typing import Optional
 
 try:
     from curl_cffi.requests import AsyncSession, Response
@@ -143,7 +144,7 @@ if has_curl_cffi:
         """
 
         def __init__(
-            self, impersonate: str = None, ca_bundle: str = None, **kwargs
+            self, impersonate: Optional[str] = None, ca_bundle: Optional[str] = None, **kwargs
         ) -> None:
             if impersonate == "chrome":
                 impersonate = BrowserConfig.impersonate
@@ -215,7 +216,7 @@ if has_curl_cffi and has_curl_mime:
 
     class FormData(CurlMime):
         def add_field(
-            self, name, data=None, content_type: str = None, filename: str = None
+            self, name, data=None, content_type: Optional[str] = None, filename: Optional[str] = None
         ) -> None:
             self.addpart(name, content_type=content_type, filename=filename, data=data)
 

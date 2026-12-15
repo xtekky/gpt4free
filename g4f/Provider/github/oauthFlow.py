@@ -3,9 +3,10 @@ import webbrowser
 import time
 
 from .githubOAuth2 import GithubOAuth2Client, GITHUB_COPILOT_SCOPE
+from typing import Optional
 
 
-async def launch_browser_for_oauth(client_id: str = None):
+async def launch_browser_for_oauth(client_id: Optional[str] = None):
     """
     Perform GitHub OAuth device flow for authentication.
 

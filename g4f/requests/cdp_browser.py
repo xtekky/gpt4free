@@ -46,7 +46,7 @@ class _CdpNetwork:
         return {"method": "Network.getCookies", "params": params}
 
     @staticmethod
-    def delete_cookies(name: str = None, domain: str = None, path: str = None):
+    def delete_cookies(name: Optional[str] = None, domain: Optional[str] = None, path: Optional[str] = None):
         params = {}
         if name:
             params["name"] = name
@@ -57,7 +57,7 @@ class _CdpNetwork:
         return {"method": "Network.deleteCookies", "params": params}
 
     @staticmethod
-    def set_cookies(cookies: list = None):
+    def set_cookies(cookies: Optional[list] = None):
         return {"method": "Network.setCookies", "params": {"cookies": cookies or []}}
 
     # Event types used by providers as hashable identifiers
@@ -224,7 +224,7 @@ class CookieParam:
         return d
 
 
-def get_cookie_params_from_dict(cookies: dict, url: str = None, domain: str = None) -> list:
+def get_cookie_params_from_dict(cookies: dict, url: Optional[str] = None, domain: Optional[str] = None) -> list:
     """Build CookieParam list from a plain dict (replaces zendriver version)."""
     return [
         CookieParam(name=key, value=value, url=url, domain=domain)
@@ -239,7 +239,7 @@ def get_cookie_params_from_dict(cookies: dict, url: str = None, domain: str = No
 class CDPElement:
     """Wraps a DOM element located via CSS selector for interaction."""
 
-    def __init__(self, tab: "CDPTab", object_id: str, node_id: int = None):
+    def __init__(self, tab: "CDPTab", object_id: str, node_id: Optional[int] = None):
         self._tab = tab
         self._object_id = object_id
         self._node_id = node_id
@@ -607,8 +607,8 @@ class CDPBrowser:
     Chrome process.  Multiple tabs run in parallel without locking.
     """
 
-    def __init__(self, headless: Optional[bool] = None, proxy: str = None,
-                 user_data_dir: str = None, browser_args: Optional[List[str]] = None):
+    def __init__(self, headless: Optional[bool] = None, proxy: Optional[str] = None,
+                 user_data_dir: Optional[str] = None, browser_args: Optional[List[str]] = None):
         self.headless = headless
         self.proxy = proxy
         self.user_data_dir = user_data_dir

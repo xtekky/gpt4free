@@ -30,6 +30,7 @@ from .any_model_map import (
     parents,
     model_aliases,
 )
+from typing import Optional
 
 # Add providers to existing models on map
 PROVIDERS_LIST_2 = [
@@ -406,9 +407,9 @@ class DefaultProvider(AsyncGeneratorProvider, AnyModelProviderMixin):
         model: str,
         messages: Messages,
         stream: bool = True,
-        media: MediaListType = None,
+        media: Optional[MediaListType] = None,
         ignored: list[str] = [],
-        api_key: Union[str, dict[str, str]] = None,
+        api_key: Optional[Union[str, dict[str, str]]] = None,
         **kwargs,
     ) -> AsyncResult:
         providers = []

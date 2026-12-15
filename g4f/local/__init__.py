@@ -6,6 +6,7 @@ from ..locals.models import get_models
 from ..client.response import iter_response
 from ..client.helper import filter_none
 from ..client.types import IterResponse
+from typing import Optional
 
 
 class LocalClient:
@@ -26,9 +27,9 @@ class Completions:
         messages: Messages,
         model: str,
         stream: bool = False,
-        response_format: dict = None,
-        max_tokens: int = None,
-        stop: Union[list[str], str] = None,
+        response_format: Optional[dict] = None,
+        max_tokens: Optional[int] = None,
+        stop: Optional[Union[list[str], str]] = None,
         **kwargs,
     ) -> IterResponse:
         stop = [stop] if isinstance(stop, str) else stop

@@ -3,14 +3,15 @@ import hashlib
 import json
 import base64
 from datetime import datetime, timezone
+from typing import Optional
 
 
 def generate_proof_token(
     required: bool,
     seed: str = "",
     difficulty: str = "",
-    user_agent: str = None,
-    proof_token: str = None,
+    user_agent: Optional[str] = None,
+    proof_token: Optional[str] = None,
 ):
     if not required:
         return

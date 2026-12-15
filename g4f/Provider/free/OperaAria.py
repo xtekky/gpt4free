@@ -13,6 +13,7 @@ from ..helper import format_prompt
 from ...providers.response import JsonConversation, FinishReason, ImageResponse
 from ...image import is_data_an_media
 from ...tools.media import merge_media
+from typing import Optional
 
 
 class Conversation(JsonConversation):
@@ -25,7 +26,7 @@ class Conversation(JsonConversation):
     conversation_id: str = None
     is_first_request: bool = True
 
-    def __init__(self, refresh_token: str = None):
+    def __init__(self, refresh_token: Optional[str] = None):
         self.refresh_token = refresh_token
         self.encryption_key = base64.b64encode(os.urandom(32)).decode("utf-8")
         self.is_first_request = True
@@ -174,7 +175,7 @@ class OperaAria(AsyncGeneratorProvider, ProviderModelMixin):
     # ==================== V2 Media Upload ====================
 
     @classmethod
-    def _detect_mimetype(cls, data: bytes, filename: str = None) -> str:
+    def _detect_mimetype(cls, data: bytes, filename: Optional[str] = None) -> str:
         """Detect mimetype from bytes."""
         mimetype = is_data_an_media(data, filename)
         if mimetype:
@@ -195,7 +196,7 @@ class OperaAria(AsyncGeneratorProvider, ProviderModelMixin):
         session: ClientSession,
         access_token: str,
         media_bytes: bytes,
-        filename: str = None,
+        filename: Optional[str] = None,
     ) -> str:
         """Upload file via signed GCS URL (V2 only)."""
         mimetype = cls._detect_mimetype(media_bytes, filename)
@@ -428,12 +429,12 @@ class OperaAria(AsyncGeneratorProvider, ProviderModelMixin):
         cls,
         model: str,
         messages: Messages,
-        proxy: str = None,
-        refresh_token: str = None,
-        conversation: Conversation = None,
+        proxy: Optional[str] = None,
+        refresh_token: Optional[str] = None,
+        conversation: Optional[Conversation] = None,
         return_conversation: bool = False,
-        media: MediaListType = None,
-        prompt: str = None,
+        media: Optional[MediaListType] = None,
+        prompt: Optional[str] = None,
         **kwargs,
     ) -> AsyncResult:
         model = cls.get_model(model)

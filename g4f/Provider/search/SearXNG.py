@@ -10,6 +10,7 @@ from ...providers.response import FinishReason
 from ..helper import format_media_prompt
 from .DDGS import fetch_and_scrape
 from ... import debug
+from typing import Optional
 
 
 class SearXNG(AsyncGeneratorProvider):
@@ -21,10 +22,10 @@ class SearXNG(AsyncGeneratorProvider):
         cls,
         model: str,
         messages: Messages,
-        prompt: str = None,
-        proxy: str = None,
+        prompt: Optional[str] = None,
+        proxy: Optional[str] = None,
         timeout: int = 30,
-        language: str = None,
+        language: Optional[str] = None,
         max_results: int = 5,
         max_words: int = 2500,
         add_text: bool = True,

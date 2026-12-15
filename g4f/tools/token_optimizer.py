@@ -43,7 +43,7 @@ from .. import debug
 # ---------------------------------------------------------------------------
 
 _AVAILABLE: Optional[bool] = None
-_OPTIMIZE_FUNC = None  # type: Optional[Any]
+_OPTIMIZE_FUNC = None  # type: Any
 
 
 def _detect() -> Tuple[bool, Any]:

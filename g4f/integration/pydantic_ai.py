@@ -112,7 +112,7 @@ class AIModel(OpenAIChatModel):
         )
 
 
-def new_infer_model(model: Model | KnownModelName, api_key: str = None) -> Model:
+def new_infer_model(model: Model | KnownModelName, api_key: Optional[str] = None) -> Model:
     if isinstance(model, Model):
         return model
     if model.startswith("g4f:"):

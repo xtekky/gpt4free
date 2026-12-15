@@ -190,7 +190,7 @@ class Images:
     def generate(
         self,
         prompt: str,
-        model: str = None,
+        model: Optional[str] = None,
         provider: Optional[_ProviderType] = None,
         response_format: Optional[str] = None,
         proxy: Optional[str] = None,
@@ -291,7 +291,7 @@ class Images:
         model: str,
         prompt: str,
         prompt_prefix: str = "Generate a image: ",
-        api_key: str = None,
+        api_key: Optional[str] = None,
         **kwargs,
     ) -> _provider_response.MediaResponse:
         messages = [{"role": "user", "content": f"{prompt_prefix}{prompt}"}]
@@ -342,9 +342,9 @@ class Images:
     def create_variation(
         self,
         image: _ImageType,
-        image_name: str = None,
+        image_name: Optional[str] = None,
         prompt: str = "Create a variation of this image",
-        model: str = None,
+        model: Optional[str] = None,
         provider: Optional[_ProviderType] = None,
         response_format: Optional[str] = None,
         **kwargs,
@@ -365,7 +365,7 @@ class Images:
         self,
         *,
         image: _ImageType,
-        image_name: str = None,
+        image_name: Optional[str] = None,
         prompt: str = "Create a variation of this image",
         model: Optional[str] = None,
         provider: Optional[_ProviderType] = None,
@@ -424,7 +424,7 @@ class Images:
         provider: str,
         download_media: bool,
         response_format: Optional[str] = None,
-        proxy: str = None,
+        proxy: Optional[str] = None,
     ) -> _stubs.ImagesResponse:
         if response_format == "url":
             # Return original URLs without saving locally
@@ -633,8 +633,8 @@ class AsyncImages(Images):
     async def create_variation(
         self,
         image: _ImageType,
-        model: str = None,
-        provider: _ProviderType = None,
+        model: Optional[str] = None,
+        provider: Optional[_ProviderType] = None,
         response_format: Optional[str] = None,
         **kwargs,
     ) -> _stubs.ImagesResponse:

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import base64
-from typing import Iterator, Union
+from typing import Optional, Iterator, Union
 from urllib.parse import urlparse
 from pathlib import Path
 
@@ -94,7 +94,7 @@ def merge_media(media: list, messages: list) -> Iterator:
         yield from media
 
 
-def render_messages(messages: Messages, media: list = None) -> Iterator:
+def render_messages(messages: Messages, media: Optional[list] = None) -> Iterator:
     last_is_assistant = False
     for idx, message in enumerate(messages):
         # Remove duplicate assistant messages

@@ -138,7 +138,7 @@ class Video(AsyncGeneratorProvider, ProviderModelMixin):
 
     @classmethod
     async def create_async_generator(
-        cls, model: str, messages: Messages, prompt: str = None, **kwargs
+        cls, model: str, messages: Messages, prompt: Optional[str] = None, **kwargs
     ) -> AsyncResult:
         if not model:
             model = cls.default_model

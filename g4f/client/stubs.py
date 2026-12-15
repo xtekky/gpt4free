@@ -149,10 +149,10 @@ class ChatCompletionChunk(BaseModel):
         cls,
         content: str,
         finish_reason: str,
-        completion_id: str = None,
-        created: int = None,
-        usage: UsageModel = None,
-        conversation: dict = None,
+        completion_id: Optional[str] = None,
+        created: Optional[int] = None,
+        usage: Optional[UsageModel] = None,
+        conversation: Optional[dict] = None,
     ):
         return super().model_construct(
             id=f"chatcmpl-{completion_id}" if completion_id else None,
@@ -218,7 +218,7 @@ class ChatCompletionMessage(BaseModel):
 
     @classmethod
     def model_construct(
-        cls, content: str, reasoning: list[Reasoning] = None, tool_calls: list = None
+        cls, content: str, reasoning: Optional[list[Reasoning]] = None, tool_calls: Optional[list] = None
     ):
         audio = None
         if isinstance(content, AudioResponse):
@@ -284,12 +284,12 @@ class ChatCompletion(BaseModel):
         cls,
         content: str,
         finish_reason: str,
-        completion_id: str = None,
-        created: int = None,
-        tool_calls: list[ToolCallModel] = None,
-        usage: UsageModel = None,
-        conversation: dict = None,
-        reasoning: list[Reasoning] = None,
+        completion_id: Optional[str] = None,
+        created: Optional[int] = None,
+        tool_calls: Optional[list[ToolCallModel]] = None,
+        usage: Optional[UsageModel] = None,
+        conversation: Optional[dict] = None,
+        reasoning: Optional[list[Reasoning]] = None,
     ):
         return super().model_construct(
             id=f"chatcmpl-{completion_id}" if completion_id else None,
@@ -329,10 +329,10 @@ class ClientResponse(BaseModel):
     def model_construct(
         cls,
         content: str,
-        response_id: str = None,
-        created_at: int = None,
-        usage: UsageModel = None,
-        conversation: dict = None,
+        response_id: Optional[str] = None,
+        created_at: Optional[int] = None,
+        usage: Optional[UsageModel] = None,
+        conversation: Optional[dict] = None,
     ) -> ClientResponse:
         return super().model_construct(
             id=f"resp-{response_id}" if response_id else None,
@@ -404,7 +404,7 @@ class Image(BaseModel):
 
     @classmethod
     def model_construct(
-        cls, url: str = None, b64_json: str = None, revised_prompt: str = None
+        cls, url: Optional[str] = None, b64_json: Optional[str] = None, revised_prompt: Optional[str] = None
     ):
         return super().model_construct(
             **filter_none(url=url, b64_json=b64_json, revised_prompt=revised_prompt)
@@ -431,9 +431,9 @@ class ImagesResponse(BaseModel):
     def model_construct(
         cls,
         data: List[Image],
-        created: int = None,
-        model: str = None,
-        provider: str = None,
+        created: Optional[int] = None,
+        model: Optional[str] = None,
+        provider: Optional[str] = None,
     ):
         if created is None:
             created = int(time())

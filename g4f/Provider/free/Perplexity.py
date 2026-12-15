@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import uuid
 import json
-from typing import AsyncIterator
+from typing import Optional, AsyncIterator
 
 from ...typing import AsyncResult, Messages, Cookies
 from ...requests import StreamSession, raise_for_status, sse_stream
@@ -107,10 +107,10 @@ class Perplexity(AsyncGeneratorProvider, ProviderModelMixin):
         cls,
         model: str,
         messages: Messages,
-        cookies: Cookies = None,
-        proxy: str = None,
-        conversation: JsonConversation = None,
-        prompt: str = None,
+        cookies: Optional[Cookies] = None,
+        proxy: Optional[str] = None,
+        conversation: Optional[JsonConversation] = None,
+        prompt: Optional[str] = None,
         **kwargs,
     ) -> AsyncResult:
         """

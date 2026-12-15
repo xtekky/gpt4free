@@ -16,7 +16,7 @@ from hashlib import sha256
 from functools import lru_cache
 from flask import Flask, Response, redirect, request, jsonify, send_from_directory
 from werkzeug.exceptions import NotFound
-from typing import Generator
+from typing import Optional, Generator
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qsl, urlencode, urlunsplit
 
@@ -1122,7 +1122,7 @@ class Backend_Api(Api):
             return jsonify({"bucket_id": bucket_id, "files": filenames, "media": media})
 
         @app.route("/files/<bucket_id>/<file_type>/<filename>", methods=["GET"])
-        def get_media(bucket_id, file_type: str, filename, dirname: str = None):
+        def get_media(bucket_id, file_type: str, filename, dirname: Optional[str] = None):
             if file_type not in ["media", "thumbnail"]:
                 return jsonify({"error": {"message": "Invalid file type"}}), 400
             safe_filename = secure_filename(os.path.basename(filename))

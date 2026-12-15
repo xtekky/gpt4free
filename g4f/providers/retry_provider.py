@@ -18,6 +18,7 @@ from ..errors import (
     MissingAuthError,
     NoValidHarFileError,
 )
+from typing import Optional
 
 
 def _resolve_model(provider: Type[BaseProvider], model: str) -> str:
@@ -115,8 +116,8 @@ class RotatedProvider(BaseRetryProvider):
         model: str,
         messages: Messages,
         ignored: list[str] = [],
-        api_key: str = None,
-        conversation: JsonConversation = None,
+        api_key: Optional[str] = None,
+        conversation: Optional[JsonConversation] = None,
         **kwargs,
     ) -> AsyncResult:
         """
@@ -241,8 +242,8 @@ class IterListProvider(BaseRetryProvider):
         model: str,
         messages: Messages,
         ignored: list[str] = [],
-        api_key: str = None,
-        conversation: JsonConversation = None,
+        api_key: Optional[str] = None,
+        conversation: Optional[JsonConversation] = None,
         **kwargs,
     ) -> AsyncResult:
         exceptions = {}

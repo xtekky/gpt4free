@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from typing import Optional
 
 try:
     import yt_dlp
@@ -26,7 +27,7 @@ class YouTube(AsyncGeneratorProvider, ProviderModelMixin):
 
     @classmethod
     async def create_async_generator(
-        cls, model: str, messages: Messages, prompt: str = None, **kwargs
+        cls, model: str, messages: Messages, prompt: Optional[str] = None, **kwargs
     ) -> AsyncResult:
         prompt = format_media_prompt(messages, prompt)
         results = [

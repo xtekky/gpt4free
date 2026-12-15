@@ -9,6 +9,7 @@ import requests
 from ..template import OpenaiTemplate
 from ...tools.auth import AuthManager
 from ...typing import AsyncResult, Messages
+from typing import Optional
 
 # Tokens from Kilo's OAuth sign-in (the chat UI's Login button) are issued
 # for the AI Gateway only: their audience is ai-gateway.kilo.ai.
@@ -45,7 +46,7 @@ class KiloCode(OpenaiTemplate):
     _catalogue_lock = threading.Lock()
 
     @classmethod
-    def get_models(cls, api_key: str = None, base_url: str = None, timeout: int = None):
+    def get_models(cls, api_key: Optional[str] = None, base_url: Optional[str] = None, timeout: Optional[int] = None):
         api_key, _ = AuthManager.resolve_api_key(cls, api_key)
         base_url = (base_url or cls._base_url_for(api_key)).rstrip("/")
         with cls._catalogue_lock:
@@ -82,8 +83,8 @@ class KiloCode(OpenaiTemplate):
         cls,
         model: str,
         messages: Messages,
-        api_key: str = None,
-        base_url: str = None,
+        api_key: Optional[str] = None,
+        base_url: Optional[str] = None,
         **kwargs,
     ) -> AsyncResult:
         if base_url is None:

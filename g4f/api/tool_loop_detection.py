@@ -50,7 +50,7 @@ class ToolLoopError(Exception):
         self,
         message: str,
         *,
-        function_name: str = None,
+        function_name: Optional[str] = None,
         arguments: Any = None,
         repeats: int = 0,
     ):
