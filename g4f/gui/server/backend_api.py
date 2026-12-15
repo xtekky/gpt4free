@@ -16,7 +16,7 @@ from hashlib import sha256
 from functools import lru_cache
 from flask import Flask, Response, redirect, request, jsonify, send_from_directory
 from werkzeug.exceptions import NotFound
-from typing import Any, Optional, Generator
+from typing import Any, Optional, Generator, Iterator
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qsl, urlencode, urlunsplit
 
@@ -124,7 +124,7 @@ storage = FileStorage()
 
 
 @lru_cache(maxsize=1)
-def _get_webmcp_server():
+def _get_webmcp_server() -> Any:
     """Return the shared MCP server used by the WebMCP endpoint.
 
     Building a new ``MCPServer`` (and its full tool registry) for every
@@ -139,10 +139,10 @@ def _get_webmcp_server():
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
-def safe_iter_generator(generator: Generator[Any, Any, Any]) -> Generator[Any, Any, Any]:
+def safe_iter_generator(generator: Iterator[Any]) -> Generator[Any, Any, Any]:
     start = next(generator)
 
-    def iter_generator():
+    def iter_generator() -> Generator[Any, Any, Any]:
         yield start
         yield from generator
 
@@ -173,7 +173,7 @@ class Backend_Api(Api):
             app (Flask): Flask application instance to attach routes to.
         """
         self.app: Flask = app
-        self.chat_cache = {}
+        self.chat_cache: dict[str, Any] = {}
         self.client = Client()
 
         # Warm the shared MCP registry during startup so the first
@@ -222,7 +222,7 @@ class Backend_Api(Api):
             secret_validator = validate_secret
 
             @app.route("/backend-api/v2/public-key", methods=["GET"])
-            def get_public_key():
+            def get_public_key() -> Any:
                 if not has_crypto:
                     return (
                         jsonify(
@@ -247,7 +247,7 @@ class Backend_Api(Api):
                 return response
 
         @app.route("/pa/providers", methods=["GET"])
-        async def pa_providers():
+        async def pa_providers() -> Any:
             cache_key = f"{version_utils.current_version}/{int(time.time()/8600)}/pa_providers"
             saved = storage.get(cache_key)
             if saved is not None:
@@ -268,7 +268,7 @@ class Backend_Api(Api):
                 return jsonify({"error": {"message": "Failed to list providers"}}), 500
 
         @app.route("/backend-api/v2/webmcp/tools", methods=["GET", "POST"])
-        async def handle_webmcp_tools():
+        async def handle_webmcp_tools() -> Any:
             """WebMCP API endpoint for listing and executing backend tools."""
             try:
                 from g4f.mcp.server import MCPRequest
@@ -307,11 +307,11 @@ class Backend_Api(Api):
 
         @app.route("/backend-api/v2/models", methods=["GET"])
         @lru_cache(maxsize=1)
-        def jsonify_models():
+        def jsonify_models() -> Any:
             return jsonify(self.get_all_models())
 
         @app.route("/backend-api/v2/models/<provider>", methods=["GET"])
-        async def jsonify_provider_models(**kwargs: Any):
+        async def jsonify_provider_models(**kwargs: Any) -> Any:
             try:
                 response = await self.get_provider_models(**kwargs)
                 if response is None:
@@ -324,12 +324,12 @@ class Backend_Api(Api):
             return jsonify(response)
 
         @app.route("/backend-api/v2/providers", methods=["GET"])
-        def jsonify_providers(**kwargs: Any):
+        def jsonify_providers(**kwargs: Any) -> Any:
             response = self.get_providers(**kwargs)
             return jsonify(response)
 
         @app.route("/backend-api/v2/oauth/<provider>", methods=["GET", "POST"])
-        def oauth_login(provider: str):
+        def oauth_login(provider: str) -> Any:
             timeout = 300.0
             if request.method == "GET":
                 timeout = float(request.args.get("timeout") or timeout)
@@ -407,7 +407,7 @@ class Backend_Api(Api):
                 404,
             )
 
-        def handle_conversation():
+        def handle_conversation() -> Any:
             """
             Handles conversation requests and streams responses back.
 
@@ -497,11 +497,11 @@ class Backend_Api(Api):
             )
 
         @app.route("/backend-api/v2/conversation", methods=["POST"])
-        def _handle_conversation():
+        def _handle_conversation() -> Any:
             return handle_conversation()
 
         @app.route("/backend-api/v2/usage", methods=["POST"])
-        def add_usage():
+        def add_usage() -> Any:
             cache_dir = Path(get_cache_path(".usage"))
             cache_file = cache_dir / f"{datetime.date.today()}.jsonl"
             cache_dir.mkdir(parents=True, exist_ok=True)
@@ -511,7 +511,7 @@ class Backend_Api(Api):
             return {}
 
         @app.route("/backend-api/v2/usage/<date>", methods=["GET"])
-        def get_usage(date: str):
+        def get_usage(date: str) -> Any:
             if not _DATE_RE.match(date):
                 return (jsonify({"error": {"message": "Invalid date format"}}), 400)
             try:
@@ -534,7 +534,7 @@ class Backend_Api(Api):
                 )
 
         @app.route("/backend-api/v2/stats", methods=["GET"])
-        def get_stats():
+        def get_stats() -> Any:
             """Aggregate usage data across all stored days.
 
             Query params:
@@ -589,7 +589,7 @@ class Backend_Api(Api):
                 cache_file = cache_dir / f"{date.isoformat()}.jsonl"
                 if not cache_file.exists():
                     continue
-                day_stats = {
+                day_stats: dict[str, Any] = {
                     "date": date.isoformat(),
                     "requests": 0,
                     "prompt_tokens": 0,
@@ -714,7 +714,7 @@ class Backend_Api(Api):
         quota_cache = {}
 
         @app.route("/backend-api/v2/quota/<provider>", methods=["GET"])
-        async def get_quota(provider: str):
+        async def get_quota(provider: str) -> Any:
             try:
                 provider_handler = AbstractClientFactory.create_provider(None, provider)
             except ProviderNotFoundError as e:
@@ -744,7 +744,7 @@ class Backend_Api(Api):
                 return jsonify({"error": {"message": "Failed to retrieve quota"}}), 500
 
         @app.route("/backend-api/v2/health/<provider>", methods=["GET"])
-        async def get_health(provider: str):
+        async def get_health(provider: str) -> Any:
             try:
                 provider_handler = AbstractClientFactory.create_provider(None, provider)
             except (ProviderNotFoundError, ValueError) as e:
@@ -773,7 +773,7 @@ class Backend_Api(Api):
                 return jsonify({"error": {"message": "Failed to retrieve health"}}), 500
 
         @app.route("/backend-api/v2/log", methods=["GET", "POST"])
-        def handle_log():
+        def handle_log() -> Any:
             cache_dir = Path(get_cache_path(".logging"))
             if request.method == "POST":
                 cache_file = cache_dir / f"{datetime.date.today()}.jsonl"
@@ -805,7 +805,7 @@ class Backend_Api(Api):
             return jsonify({"logs": logs, "count": len(logs)})
 
         @app.route("/backend-api/v2/status", methods=["GET"])
-        def get_system_status():
+        def get_system_status() -> Any:
             try:
                 providers = self.get_providers()
                 working_providers = [p for p in providers if p.get("working")]
@@ -839,7 +839,7 @@ class Backend_Api(Api):
         }
 
         @app.route("/backend-api/v2/version", methods=["GET"])
-        def version():
+        def version() -> Any:
             resp = jsonify(self.get_version())
             if not request.args.get("cache"):
                 resp.set_cookie(
@@ -854,7 +854,7 @@ class Backend_Api(Api):
             return resp
 
         @app.route("/backend-api/v2/create", methods=["GET"])
-        def create():
+        def create() -> Any:
             try:
                 web_search = request.args.get("web_search")
                 if web_search:
@@ -883,7 +883,7 @@ class Backend_Api(Api):
                 if request.args.get("audio_provider") or request.args.get("audio"):
                     parameters["audio"] = {}
 
-                def cast_str(response):
+                def cast_str(response: Iterator[Any]) -> Any:
                     buffer = next(response)
                     while isinstance(buffer, (Reasoning, HiddenResponse, JsonResponse)):
                         buffer = next(response)
@@ -904,7 +904,7 @@ class Backend_Api(Api):
                     elif isinstance(buffer, AudioResponse):
                         return buffer.data
 
-                    def iter_response():
+                    def iter_response() -> Iterator[str]:
                         yield str(buffer)
                         for chunk in response:
                             if isinstance(chunk, FinishReason):
@@ -923,7 +923,7 @@ class Backend_Api(Api):
                     ).hexdigest()
                     cache_dir = Path(get_cache_path(".scrape_cache")) / "create"
                     cache_file = cache_dir / f"{cache_id}.txt"
-                    response = None
+                    response: Any = None
                     if cache_file.exists():
                         with cache_file.open("r") as f:
                             response = f.read()
@@ -990,11 +990,11 @@ class Backend_Api(Api):
                 return jsonify({"error": {"message": "An error occurred during request generation"}}), 500
 
         @app.route("/backend-api/v2/files/<bucket_id>/stream", methods=["GET"])
-        def stream_files(bucket_id: str, event_stream=True):
+        def stream_files(bucket_id: str, event_stream: bool = True) -> Any:
             return manage_files(bucket_id, event_stream)
 
         @app.route("/backend-api/v2/files/<bucket_id>", methods=["GET", "DELETE"])
-        def manage_files(bucket_id: str, event_stream=False):
+        def manage_files(bucket_id: str, event_stream: bool = False) -> Any:
             bucket_id = secure_filename(bucket_id)
             bucket_dir = get_bucket_dir(bucket_id)
 
@@ -1036,7 +1036,7 @@ class Backend_Api(Api):
             )
 
         @self.app.route("/backend-api/v2/files/<bucket_id>", methods=["POST"])
-        def upload_files(bucket_id: str):
+        def upload_files(bucket_id: str) -> Any:
             bucket_id = secure_filename(bucket_id)
             bucket_dir = get_bucket_dir(bucket_id)
             media_dir = os.path.join(bucket_dir, "media")
@@ -1122,28 +1122,28 @@ class Backend_Api(Api):
             return jsonify({"bucket_id": bucket_id, "files": filenames, "media": media})
 
         @app.route("/files/<bucket_id>/<file_type>/<filename>", methods=["GET"])
-        def get_media(bucket_id, file_type: str, filename, dirname: Optional[str] = None):
+        def get_media(bucket_id: str, file_type: str, filename: str, dirname: Optional[str] = None) -> Any:
             if file_type not in ["media", "thumbnail"]:
                 return jsonify({"error": {"message": "Invalid file type"}}), 400
             safe_filename = secure_filename(os.path.basename(filename))
             if not safe_filename:
                 return jsonify({"error": {"message": "Invalid file name"}}), 400
             if file_type == "thumbnail":
-                media_dir = get_bucket_dir(dirname, bucket_id, "thumbnail")
+                media_dir = get_bucket_dir(dirname or "", bucket_id, "thumbnail")
                 try:
                     return send_from_directory(os.path.abspath(media_dir), safe_filename)
                 except NotFound:
                     pass
-            media_dir = get_bucket_dir(dirname, bucket_id, "media")
+            media_dir = get_bucket_dir(dirname or "", bucket_id, "media")
             try:
                 return send_from_directory(os.path.abspath(media_dir), safe_filename)
             except NotFound:
                 raise
 
-        self.match_files = {}
+        self.match_files: dict[str, dict[str, int]] = {}
 
         @app.route("/search/<search>", methods=["GET"])
-        def find_media(search: str):
+        def find_media(search: str) -> Any:
             safe_search = [
                 secure_filename(chunk.lower()) for chunk in search.split("+")
             ]
@@ -1172,7 +1172,7 @@ class Backend_Api(Api):
             match_files = [
                 file
                 for file, count in self.match_files[search].items()
-                if count >= request.args.get("min", len(safe_search))
+                if count >= request.args.get("min", len(safe_search), type=int)
             ]
             if int(request.args.get("skip") or 0) >= len(match_files):
                 return jsonify({"error": {"message": "Not found"}}), 404
@@ -1186,7 +1186,7 @@ class Backend_Api(Api):
             )
 
         @self.app.route("/backend-api/v2/chat/<share_id>", methods=["GET"])
-        def get_chat(share_id: str) -> str:
+        def get_chat(share_id: str) -> Any:
             share_id = secure_filename(share_id)
             if self.chat_cache.get(share_id, 0) == int(
                 request.headers.get("if-none-match", -1)
@@ -1205,7 +1205,7 @@ class Backend_Api(Api):
                 return jsonify(chat_data), 200
 
         @self.app.route("/backend-api/v2/chat/<share_id>", methods=["POST"])
-        def upload_chat(share_id: str) -> dict[str, Any]:
+        def upload_chat(share_id: str) -> Any:
             chat_data = {**request.json}
             updated = chat_data.get("updated", 0)
             share_id = secure_filename(share_id)
@@ -1227,7 +1227,7 @@ class Backend_Api(Api):
             "/api/https://<path:url>",
             methods=sorted(_PROXY_ALLOWED_METHODS),
         )
-        def cors_proxy(url: str):
+        def cors_proxy(url: str) -> Any:
             url = f"https://{url}"
             if request.method == "OPTIONS":
                 response = app.response_class("", status=204)
@@ -1289,7 +1289,7 @@ class Backend_Api(Api):
                 if key.lower() not in _PROXY_DROP_RESPONSE_HEADERS
             }
 
-            def stream_and_close():
+            def stream_and_close() -> Iterator[bytes]:
                 try:
                     yield from response.iter_content(chunk_size=64 * 1024)
                 finally:
@@ -1303,7 +1303,7 @@ class Backend_Api(Api):
             response_obj.headers["Access-Control-Allow-Origin"] = "*"
             return response_obj
 
-    def handle_synthesize(self, provider: str):
+    def handle_synthesize(self, provider: str) -> Any:
         try:
             provider_handler = AbstractClientFactory.create_provider(None, provider)
         except ProviderNotFoundError as e:
@@ -1327,7 +1327,7 @@ class Backend_Api(Api):
         response.headers["Cache-Control"] = "max-age=604800"
         return response
 
-    def get_provider_models(self, provider: str):
+    def get_provider_models(self, provider: str) -> Any:  # type: ignore[override]  # reads credentials from the Flask request
         api_key = request.headers.get("x-api-key")
         base_url = request.headers.get("x-api-base") if provider == "Custom" else None
         ignored = request.headers.get(
@@ -1335,7 +1335,7 @@ class Backend_Api(Api):
         ).split()
         return super().get_provider_models(provider, api_key, base_url, ignored)
 
-    def _format_json(self, response_type: str, content=None, **kwargs: Any) -> str:
+    def _format_json(self, response_type: str, content: Any = None, **kwargs: Any) -> str:
         """
         Formats and returns a SSE (Server-Sent Events) formatted JSON response.
 

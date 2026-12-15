@@ -8,7 +8,7 @@ import time
 import asyncio
 import threading
 from pathlib import Path
-from typing import Any, Optional, Iterator
+from typing import Any, Coroutine, Optional, Iterator, Union, cast
 from flask import send_from_directory, request
 from inspect import signature
 import concurrent.futures
@@ -39,6 +39,8 @@ from ...config import AppConfig
 from ...version import utils as version_utils
 from ...Provider import ProviderLoader
 from ...providers.asyncio import run_async
+from ...providers.types import ProviderType
+from ...typing import Messages
 from ...files import secure_filename
 from ... import Provider
 from ... import debug
@@ -52,7 +54,7 @@ PROVIDERS_CACHE_TTL = 5 * 60
 _providers_cache_writable = True
 
 
-def _normalize_version(version):
+def _normalize_version(version: Any) -> Any:
     """Return a version string without a leading ``v`` (e.g. ``v8.8.3`` -> ``8.8.3``)."""
     if isinstance(version, str) and version.startswith("v"):
         return version[1:]
@@ -65,22 +67,22 @@ class Api:
     # In-memory caches: the GUI requests provider/model lists several times
     # while initializing /chat/, so avoid re-reading the disk cache or
     # rebuilding the same lists on every request.
-    _providers_memory_cache = None
-    _providers_memory_key = None
+    _providers_memory_cache: Optional[list[dict[str, Any]]] = None
+    _providers_memory_key: Optional[tuple[str, ...]] = None
     _providers_memory_at = 0.0
-    _models_memory_cache = None
+    _models_memory_cache: Optional[dict[str, list[Any]]] = None
     _models_memory_at = 0.0
     PROVIDERS_MEMORY_TTL = 30.0
     MODELS_MEMORY_TTL = 5 * 60
 
     @staticmethod
     async def get_provider_models(
-        provider: str, api_key: Optional["str | None"] = None, base_url: Optional["str | None"] = None, ignored: Optional["list | None"] = None
-    ):
+        provider: str, api_key: Optional["str | None"] = None, base_url: Optional["str | None"] = None, ignored: Optional["list[str] | None"] = None
+    ) -> Any:
         def get_model_data(
             provider: type[ProviderModelMixin], model: str | dict[str, Any], default: bool = False
         ) -> dict[str, Any]:
-            model_id = model.get("id") if isinstance(model, dict) else model
+            model_id: Any = model.get("id") if isinstance(model, dict) else model
             tags = get_model_tags(provider, model_id, model)
             model_data = {
                 key: value
@@ -97,18 +99,21 @@ class Api:
                 **model_data,
                 "tags": tags,
             }
+        provider_name = provider
+        provider_cls: Any = provider
         try:
-            provider = ProviderLoader.from_name(provider)
-            if issubclass(provider, ProviderModelMixin):
-                has_grouped_models = hasattr(provider, "get_grouped_models")
-                method = (
-                    provider.get_grouped_models
+            provider_cls = ProviderLoader.from_name(provider_name)
+            if isinstance(provider_cls, type) and issubclass(provider_cls, ProviderModelMixin):
+                has_grouped_models = hasattr(provider_cls, "get_grouped_models")
+                method: Any = (
+                    getattr(provider_cls, "get_grouped_models")
                     if has_grouped_models
-                    else provider.get_models
+                    else provider_cls.get_models
                 )
-                if "api_key" in signature(provider.get_models).parameters:
+                models: Any
+                if "api_key" in signature(provider_cls.get_models).parameters:
                     models = method(api_key=api_key, base_url=base_url)
-                elif "ignored" in signature(provider.get_models).parameters:
+                elif "ignored" in signature(provider_cls.get_models).parameters:
                     models = method(ignored=ignored)
                 else:
                     models = method()
@@ -119,7 +124,7 @@ class Api:
                         {
                             "group": model.get("group"),
                             "models": [
-                                get_model_data(provider, name)
+                                get_model_data(provider_cls, name)
                                 for name in (
                                     model.get("models", {}).values()
                                     if isinstance(model.get("models"), dict)
@@ -134,20 +139,20 @@ class Api:
                 if isinstance(models, dict):
                     models = [{"id": key, **value} for key, value in models.items()]
                 return [
-                    get_model_data(provider, model)
+                    get_model_data(provider_cls, model)
                     for model in models
                 ]
-            elif hasattr(provider, "models"):
-                return provider.models
+            elif hasattr(provider_cls, "models"):
+                return getattr(provider_cls, "models")
         except ImportError as e:
-            debug.log(f"Error getting provider models for {provider}:", e)
-        if provider in model_map:
-            return [get_model_data(AnyProvider, provider, True)]
+            debug.log(f"Error getting provider models for {provider_cls}:", e)
+        if provider_cls in model_map:
+            return [get_model_data(AnyProvider, provider_cls, True)]
 
         return []
 
     @staticmethod
-    def _provider_info(provider) -> dict[str, Any]:
+    def _provider_info(provider: Any) -> dict[str, Any]:
         return {
             "name": provider.__name__,
             "label": getattr(provider, "label", provider.__name__),
@@ -254,7 +259,7 @@ class Api:
                 if time.time() - cache_file.stat().st_mtime > PROVIDERS_CACHE_TTL:
                     return None
             with open(cache_file, "r", encoding="utf-8") as f:
-                return json.load(f)
+                return cast("list[Any] | None", json.load(f))
         except (OSError, json.JSONDecodeError) as e:
             logger.warning(f"Failed to read providers cache: {e}")
             return None
@@ -284,14 +289,14 @@ class Api:
         storage_key = f"{version_utils.current_version}/all_models"
         saved = storage.get(storage_key)
         if saved is not None:
-            return saved
+            return cast("dict[str, list[Any]]", saved)
         with self.models_lock:
 
-            def safe_get_provider_models(provider) -> tuple[str, list[str]]:
+            def safe_get_provider_models(provider: Any) -> tuple[str, list[str]]:
                 try:
-                    models = provider.get_models(timeout=10)
+                    models: Any = provider.get_models(timeout=10)
                     if inspect.isawaitable(models):
-                        models = run_async(models)
+                        models = run_async(cast("Coroutine[Any, Any, Any]", models))
                     return provider.__name__, list(models)
                 except MissingAuthError as e:
                     return provider.__name__, []
@@ -304,7 +309,7 @@ class Api:
                 for p in Provider.__providers__
                 if p.working and hasattr(p, "get_models")
             ]
-            results = {}
+            results: dict[str, list[Any]] = {}
 
             with concurrent.futures.ThreadPoolExecutor(max_workers=20) as executor:
                 futures = {
@@ -337,14 +342,14 @@ class Api:
             "latest_version": _normalize_version(latest_version),
         }
 
-    def serve_images(self, name):
+    def serve_images(self, name: str) -> Any:
         ensure_media_dir()
         filename = secure_filename(os.path.basename(name))
         if not filename:
             return "Not found", 404
         return send_from_directory(os.path.abspath(get_media_dir()), filename)
 
-    def _prepare_conversation_kwargs(self, json_data: dict[str, Any]):
+    def _prepare_conversation_kwargs(self, json_data: dict[str, Any]) -> dict[str, Any]:
         kwargs = {**json_data}
         model = kwargs.pop("model", None)
         provider = kwargs.pop("provider", None)
@@ -370,12 +375,12 @@ class Api:
     def _create_response_stream(
         self,
         kwargs: dict[str, Any],
-        provider: str,
+        provider: Optional[ProviderType],
         download_media: bool = True,
         tempfiles: list[str] | None = None,
     ) -> Iterator[Any]:
         tempfiles = tempfiles or []
-        def decorated_log(*values: str, file=None) -> None:
+        def decorated_log(*values: Any, file: Any = None) -> None:
             debug.logs.append(" ".join([str(value) for value in values]))
             if debug.logging:
                 debug.log_handler(*values, file=file)
@@ -384,8 +389,10 @@ class Api:
         proxy = os.environ.get("G4F_PROXY")
         try:
             model = kwargs.get("model")
-            provider_handler = provider or AnyProvider
-            provider = provider_handler.__name__ if provider_handler else provider
+            provider_handler: ProviderType = provider or AnyProvider
+            provider_name: Optional[str] = (
+                getattr(provider_handler, "__name__") if provider_handler else None
+            )
             if "user" in kwargs:
                 debug.error("User:", kwargs.get("user", "Unknown"))
                 debug.error("Referrer:", kwargs.get("referer", ""))
@@ -416,15 +423,15 @@ class Api:
                 if isinstance(chunk, ProviderInfo):
                     model = getattr(chunk, "model", None) or model
                     # ProviderInfo exposes the provider as "name".
-                    provider = getattr(chunk, "name", None) or getattr(chunk, "provider", None) or provider
+                    provider_name = getattr(chunk, "name", None) or getattr(chunk, "provider", None) or provider_name
                     yield self.handle_provider(chunk, model)
                 elif isinstance(chunk, JsonConversation):
-                    if provider is not None:
+                    if provider_name is not None:
                         yield self._format_json(
                             "conversation",
                             chunk.get_dict()
-                            if provider == "AnyProvider"
-                            else {provider: chunk.get_dict()},
+                            if provider_name == "AnyProvider"
+                            else {provider_name: chunk.get_dict()},
                         )
                 elif isinstance(chunk, Exception):
                     logger.exception(chunk)
@@ -440,15 +447,15 @@ class Api:
                         "preview", chunk.to_string(), urls=chunk.urls, alt=chunk.alt
                     )
                 elif isinstance(chunk, MediaResponse):
-                    media = chunk
+                    media: Any = chunk
                     if download_media or chunk.get("cookies") or chunk.get("headers"):
                         chunk.alt = format_media_prompt(
-                            kwargs.get("messages"), chunk.alt
+                            cast(Messages, kwargs.get("messages")), chunk.alt
                         )
                         width, height = get_width_height(
                             chunk.get("width"), chunk.get("height")
                         )
-                        tags = [
+                        tags: list[Any] = [
                             model,
                             kwargs.get("aspect_ratio"),
                             kwargs.get("resolution"),
@@ -468,7 +475,7 @@ class Api:
                                 else False,
                             )
                         )
-                        options = {}
+                        options: dict[str, Any] = {}
                         target_paths, urls = get_target_paths_and_urls(media)
                         if target_paths:
                             if has_pillow:
@@ -497,7 +504,7 @@ class Api:
                     yield self._format_json("finish", chunk.get_dict())
                 elif isinstance(chunk, Usage):
                     yield self._format_json(
-                        "usage", chunk.get_dict(), model=model, provider=provider
+                        "usage", chunk.get_dict(), model=model, provider=provider_name
                     )
                 elif isinstance(chunk, Reasoning):
                     yield self._format_json("reasoning", **chunk.get_dict())
@@ -516,7 +523,7 @@ class Api:
                 elif isinstance(chunk, ToolCalls):
                     yield self._format_json("tool_calls", chunk.list)
                 elif isinstance(chunk, RawResponse):
-                    yield self._format_json(chunk.type, **chunk.get_dict())
+                    yield self._format_json(getattr(chunk, "type"), **chunk.get_dict())
                 elif isinstance(chunk, JsonRequest):
                     yield self._format_json("request", chunk.get_dict())
                 elif isinstance(chunk, JsonResponse):
@@ -552,18 +559,18 @@ class Api:
                 except Exception as e:
                     logger.exception(e)
 
-    def _yield_logs(self):
+    def _yield_logs(self) -> Iterator[Any]:
         if debug.logs:
             for log in debug.logs:
                 yield self._format_json("log", log)
             debug.logs = []
 
-    def _format_json(self, response_type: str, content=None, **kwargs: Any):
+    def _format_json(self, response_type: str, content: Any = None, **kwargs: Any) -> Any:
         if content is not None and isinstance(response_type, str):
             return {"type": response_type, response_type: content, **kwargs}
         return {"type": response_type, **kwargs}
 
-    def handle_provider(self, provider_handler, model):
+    def handle_provider(self, provider_handler: Any, model: Any) -> Any:
         if not getattr(provider_handler, "model", False):
             return self._format_json(
                 "provider", {**provider_handler.get_dict(), "model": model}
@@ -571,15 +578,15 @@ class Api:
         return self._format_json("provider", provider_handler.get_dict())
 
 
-def get_error_message(exception: Exception) -> str:
+def get_error_message(exception: BaseException) -> str:
     return f"{type(exception).__name__}: {exception}"
 
 
 def get_target_paths_and_urls(
     media: list[Union[str, tuple[str, str]]]
 ) -> tuple[list[str], list[str]]:
-    target_paths = []
-    urls = []
+    target_paths: list[str] = []
+    urls: list[str] = []
     for item in media:
         if isinstance(item, tuple):
             item, target_path = item

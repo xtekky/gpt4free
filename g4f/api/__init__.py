@@ -70,14 +70,18 @@ try:
 except ImportError:
     has_pillow = False
 from types import SimpleNamespace
-from typing import Union, Optional, List
+from typing import TYPE_CHECKING, Annotated, Any, AsyncIterator, Awaitable, Callable, Union, Optional, List, cast
 
-try:
-    from typing import Annotated
-except ImportError:
+if TYPE_CHECKING:
+    from g4f.mcp.server import MCPRequest, MCPServer
 
-    class Annotated:
-        pass
+    # Route handlers return either a Response or plain JSON data.
+    RouteResult = Any
+else:
+    # FastAPI reads a route's return annotation as its response_model unless it
+    # is a Response subclass. Annotating with Response keeps the routes' old
+    # behaviour (no response_model) while mypy sees Any.
+    RouteResult = Response
 
 
 from g4f.requests import has_cdp
@@ -204,17 +208,17 @@ _SENSITIVE_HEADERS = {
     "x-api-key",
 }
 
-_request_log: deque = deque(maxlen=_MAX_LOG_ENTRIES)
+_request_log: deque[dict[str, Any]] = deque(maxlen=_MAX_LOG_ENTRIES)
 _log_id_counter: int = 0
 
 
-def _sanitize_headers(headers: dict) -> dict:
+def _sanitize_headers(headers: dict[str, Any]) -> dict[str, Any]:
     return {
         k: ("***" if k.lower() in _SENSITIVE_HEADERS else v) for k, v in headers.items()
     }
 
 
-def _record_outgoing_request(entry: dict) -> None:
+def _record_outgoing_request(entry: dict[str, Any]) -> None:
     """Add an outgoing provider request to the /api/logs store.
 
     Outgoing requests are tracked by ``g4f.requests.tracking`` and never
@@ -224,7 +228,7 @@ def _record_outgoing_request(entry: dict) -> None:
     url = str(entry.get("url") or "")
     parsed = urlsplit(url)
     _log_id_counter += 1
-    log_entry = {
+    log_entry: dict[str, Any] = {
         "id": _log_id_counter,
         "timestamp": entry.get("timestamp")
         or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -295,7 +299,7 @@ def _decode_content_encoding(body_bytes: bytes, content_encoding: str) -> bytes:
     return data
 
 
-def _try_parse_body(body_bytes: bytes, content_type: str, content_encoding: str = ""):
+def _try_parse_body(body_bytes: bytes, content_type: str, content_encoding: str = "") -> Any:
     if not body_bytes:
         return None
     body_bytes = _decode_content_encoding(body_bytes, content_encoding)
@@ -341,10 +345,10 @@ def _get_har_log_dir() -> str:
     os.makedirs(path, exist_ok=True)
     return path
 
-def _headers_to_har(headers: dict) -> list:
+def _headers_to_har(headers: dict[str, Any]) -> list[dict[str, Any]]:
     return [{"name": name, "value": value} for name, value in headers.items()]
 
-def _body_to_text(body) -> str:
+def _body_to_text(body: Any) -> str:
     if body is None:
         return ""
     if isinstance(body, (dict, list)):
@@ -380,10 +384,10 @@ def _sse_body_has_error(raw: bytes) -> bool:
     return False
 
 def _save_har_entry(
-    entry: dict,
+    entry: dict[str, Any],
     url: str,
-    request_body=None,
-    response_body=None,
+    request_body: Any = None,
+    response_body: Any = None,
 ) -> Optional[str]:
     """Save a request/response pair as a HAR file.
 
@@ -456,7 +460,7 @@ def _save_har_entry(
         debug.log("Failed to save HAR request log:", e)
         return None
 
-def _save_request_har(request: Request, entry: dict) -> Optional[str]:
+def _save_request_har(request: Request, entry: dict[str, Any]) -> Optional[str]:
     """Save an incoming API request/response pair as a HAR file."""
     return _save_har_entry(
         entry,
@@ -465,7 +469,7 @@ def _save_request_har(request: Request, entry: dict) -> Optional[str]:
         entry.get("response_body"),
     )
 
-def _read_har_request_body(path: str):
+def _read_har_request_body(path: str) -> Any:
     """Read the first request body from a HAR file inside the log root."""
     if not path:
         return None
@@ -648,7 +652,7 @@ load();if(document.getElementById(\'auto\').checked)timer=setTimeout(load,3000);
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Read cookie files if not ignored
     if not AppConfig.ignore_cookie_files:
         read_cookie_files()
@@ -697,7 +701,7 @@ PROXY_ALLOWED_HOSTS = {
 }
 
 
-def create_app():
+def create_app() -> FastAPI:
     app = FastAPI(
         lifespan=lifespan,
         docs_url="/api-docs",
@@ -775,7 +779,9 @@ def create_app():
     ]
 
     @app.middleware("http")
-    async def log_requests(request: Request, call_next):
+    async def log_requests(
+        request: Request, call_next: Callable[[Request], Awaitable[Any]]
+    ) -> Any:
         global _log_id_counter
         path = request.url.path
         if (
@@ -809,7 +815,7 @@ def create_app():
 
         resp_content_type = response.headers.get("content-type", "")
         is_streaming = "text/event-stream" in resp_content_type
-        log_entry: dict = {}
+        log_entry: dict[str, Any] = {}
         resp_body = None
 
         resp_headers_log = _sanitize_headers(dict(response.headers))
@@ -840,7 +846,7 @@ def create_app():
                 sse_chunks: list[bytes] = []
                 orig_iterator = response.body_iterator
 
-                async def tee_iterator():
+                async def tee_iterator() -> AsyncIterator[Any]:
                     async for chunk in orig_iterator:
                         if isinstance(chunk, bytes):
                             sse_chunks.append(chunk)
@@ -980,13 +986,13 @@ def create_app():
     return app
 
 
-def create_app_debug():
+def create_app_debug() -> FastAPI:
     g4f.debug.logging = True
     AppConfig.dev = True
     return create_app()
 
 
-def create_app_with_gui_and_debug():
+def create_app_with_gui_and_debug() -> FastAPI:
     g4f.debug.logging = True
     AppConfig.dev = True
     AppConfig.gui = True
@@ -994,7 +1000,7 @@ def create_app_with_gui_and_debug():
     return create_app()
 
 
-def create_app_with_demo_and_debug():
+def create_app_with_demo_and_debug() -> FastAPI:
     g4f.debug.logging = True
     AppConfig.dev = True
     AppConfig.gui = True
@@ -1009,9 +1015,9 @@ class ErrorResponse(Response):
     def from_exception(
         cls,
         exception: Exception,
-        config: Union[ChatCompletionsConfig, ImageGenerationConfig] = None,
+        config: Optional[Union[ChatCompletionsConfig, ImageGenerationConfig]] = None,
         status_code: int = HTTP_500_INTERNAL_SERVER_ERROR,
-    ):
+    ) -> ErrorResponse:
         _log_exception(exception)
         # Pass the upstream's Retry-After on, so clients back off too.
         retry_after = retry_after_header(exception)
@@ -1023,18 +1029,18 @@ class ErrorResponse(Response):
         cls,
         message: str,
         status_code: int = HTTP_500_INTERNAL_SERVER_ERROR,
-        headers: dict = None,
-    ):
+        headers: Optional[dict[str, str]] = None,
+    ) -> ErrorResponse:
         if not isinstance(message, str):
             message = "An error occurred"
         return cls(format_exception(message), status_code, headers=headers)
 
-    def render(self, content) -> bytes:
+    def render(self, content: Any) -> bytes:
         return str(content).encode(errors="ignore")
 
 
 def update_headers(
-    request: Request, user: str = None, remove_authorization_header: bool = False
+    request: Request, user: Optional[str] = None, remove_authorization_header: bool = False
 ) -> Request:
     new_headers = request.headers.mutablecopy()
     if user:
@@ -1061,12 +1067,12 @@ def get_registered_model_tags(model_id: str) -> list[str]:
     ]
 
 
-def _api_key_from_headers(headers) -> Optional[str]:
+def _api_key_from_headers(headers: Any) -> Optional[str]:
     """Extract a candidate G4F API key from request headers."""
-    api_key = headers.get("g4f-api-key")
+    api_key: Optional[str] = headers.get("g4f-api-key")
     if api_key:
         return api_key
-    authorization = headers.get("authorization", "")
+    authorization: str = headers.get("authorization", "")
     scheme, _, credentials = authorization.partition(" ")
     credentials = credentials.strip()
     if not credentials:
@@ -1097,10 +1103,10 @@ class ApiKeyWebSocketMiddleware:
     router (remote desktop, noVNC, OpenCode, ...) could bypass authentication.
     """
 
-    def __init__(self, app) -> None:
+    def __init__(self, app: Any) -> None:
         self.app = app
 
-    async def __call__(self, scope, receive, send) -> None:
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         if scope["type"] == "websocket" and AppConfig.g4f_api_key:
             headers = {
                 key.decode("latin-1").lower(): value.decode("latin-1")
@@ -1120,12 +1126,12 @@ class Api:
         self.client = AsyncClient()
         self.get_g4f_api_key = APIKeyHeader(name="g4f-api-key")
         self.conversations: dict[str, dict[str, BaseConversation]] = {}
-        self._models_cache: dict | None = None
+        self._models_cache: dict[str, Any] | None = None
         self._models_cache_time: float = 0.0
         self._screenshot_sem = asyncio.Semaphore(1)
-        self._mcp_server = None
+        self._mcp_server: Optional[MCPServer] = None
 
-    def get_mcp_server(self):
+    def get_mcp_server(self) -> MCPServer:
         """Lazily create the shared MCP server used by the /mcp route.
 
         Demo mode always enables safe mode. Otherwise ``--mcp-safe-mode``
@@ -1153,14 +1159,14 @@ class Api:
         if api_key and secrets.compare_digest(
             credentials.password.encode(), api_key.encode()
         ):
-            return credentials.username
+            return str(credentials.username)
         raise HTTPException(
             status_code=HTTP_401_UNAUTHORIZED,
             detail="Incorrect username or password",
             headers={"WWW-Authenticate": "Basic"},
         )
 
-    def register_authorization(self):
+    def register_authorization(self) -> None:
         if AppConfig.g4f_api_key:
             print(
                 "Register authentication key:",
@@ -1168,7 +1174,9 @@ class Api:
             )
 
         @self.app.middleware("http")
-        async def authorization(request: Request, call_next):
+        async def authorization(
+            request: Request, call_next: Callable[[Request], Awaitable[Any]]
+        ) -> Any:
             user = request.headers.get("x-user")
             if user and user.startswith("XX:") and request.headers.get("cf-ipcountry"):
                 user = f"{request.headers.get('cf-ipcountry')}:{user[3:]}"
@@ -1210,11 +1218,11 @@ class Api:
 
         self.app.add_middleware(ApiKeyWebSocketMiddleware)
 
-    def register_validation_exception_handler(self):
+    def register_validation_exception_handler(self) -> None:
         @self.app.exception_handler(RequestValidationError)
         async def validation_exception_handler(
             request: Request, exc: RequestValidationError
-        ):
+        ) -> JSONResponse:
             details = exc.errors()
             modified_details = []
             for error in details:
@@ -1233,7 +1241,7 @@ class Api:
                 content=jsonable_encoder({"detail": modified_details}),
             )
 
-    def register_routes(self):
+    def register_routes(self) -> None:
         # Browsing APIs, live feeds, triggers and notifications.
         from .browsing import register_browsing_routes
 
@@ -1242,12 +1250,12 @@ class Api:
         if not AppConfig.gui:
 
             @self.app.get("/")
-            async def read_root():
+            async def read_root() -> RouteResult:
                 return RedirectResponse("/v1", 302)
 
         @self.app.get("/v1")
         @self.app.get("/v1/", include_in_schema=False)
-        async def read_root_v1():
+        async def read_root_v1() -> RouteResult:
             # Registered with and without the slash: with the GUI mounted,
             # FastAPI's slash redirect never runs and /v1/ fell through to
             # the GUI's 404 page.
@@ -1259,7 +1267,7 @@ class Api:
                 HTTP_200_OK: {"model": List[ModelResponseModel]},
             },
         )
-        async def models():
+        async def models() -> RouteResult:
             now = time.time()
             if self._models_cache is not None and (now - self._models_cache_time) < 300:
                 return self._models_cache
@@ -1269,7 +1277,7 @@ class Api:
             try:
                 from g4f.Provider import ProviderLoader
                 from g4f.providers.provider_router import ProviderRouter
-                G4FSpace = ProviderLoader.from_name("G4FSpace")
+                G4FSpace: Any = ProviderLoader.from_name("G4FSpace")
                 # Load G4FSpace models from cache or network, with provider info
                 space_models = list(await ProviderRouter.get_provider_models(G4FSpace))
                 if space_models:
@@ -1304,24 +1312,24 @@ class Api:
                 HTTP_200_OK: {"model": List[ModelResponseModel]},
             },
         )
-        async def models(
+        async def provider_models(
             provider: str,
             credentials: Annotated[
                 HTTPAuthorizationCredentials, Depends(Api.security)
             ] = None,
-        ):
+        ) -> RouteResult:
             try:
-                provider = AbstractClientFactory.create_provider(None, provider)
+                provider_cls = AbstractClientFactory.create_provider(None, provider)
             except ProviderNotFoundError:
                 return ErrorResponse.from_message(f"Provider not found: {provider}", 404)
             from g4f.providers.provider_router import ProviderRouter
 
             provider_api_key = credentials.credentials if credentials and len(credentials.credentials) > 7 else None
-            models = await ProviderRouter.get_provider_models(provider, provider_api_key, refresh=True)
+            provider_models = await ProviderRouter.get_provider_models(provider_cls, provider_api_key, refresh=True)
 
-            def format_model(model) -> dict:
-                model_id = model.get("id") if isinstance(model, dict) else model
-                tags = get_model_tags(provider, model_id, model)
+            def format_model(model: Any) -> dict[str, Any]:
+                model_id: Any = model.get("id") if isinstance(model, dict) else model
+                tags = get_model_tags(provider_cls, model_id, model)
                 model_data = {
                     key: value
                     for key, value in (model.items() if isinstance(model, dict) else [])
@@ -1331,9 +1339,9 @@ class Api:
                     "id": model_id,
                     "object": "model",
                     "created": 0,
-                    "owned_by": provider.__name__,
+                    "owned_by": provider_cls.__name__,
                     "type": "image" if "image" in tags else "chat",
-                    "count": (getattr(provider, "models_count", None) or {}).get(
+                    "count": (getattr(provider_cls, "models_count", None) or {}).get(
                         model_id, 0
                     ),
                     **model_data,
@@ -1345,7 +1353,7 @@ class Api:
                 "data": [
                     format_model(model)
                     for model in (
-                        models.values() if isinstance(models, dict) else models
+                        provider_models.values() if isinstance(provider_models, dict) else provider_models
                     )
                 ],
             }
@@ -1357,20 +1365,20 @@ class Api:
             credentials: Annotated[
                 HTTPAuthorizationCredentials, Depends(Api.security)
             ] = None,
-        ):
+        ) -> RouteResult:
             try:
-                provider = AbstractClientFactory.create_provider(None, provider)
+                provider_cls: Any = AbstractClientFactory.create_provider(None, provider)
             except ProviderNotFoundError:
                 return ErrorResponse.from_message(f"Provider not found: {provider}", 404)
-            if not hasattr(provider, "get_quota"):
+            if not hasattr(provider_cls, "get_quota"):
                 return ErrorResponse.from_message(
                     "Provider doesn't support get_quota", HTTP_500_INTERNAL_SERVER_ERROR
                 )
             try:
                 if credentials is not None and credentials.credentials != "secret":
-                    usage = await provider.get_quota(api_key=credentials.credentials)
+                    usage = await provider_cls.get_quota(api_key=credentials.credentials)
                 else:
-                    usage = await provider.get_quota()
+                    usage = await provider_cls.get_quota()
                 return usage
             except MissingAuthError:
                 return ErrorResponse.from_message(
@@ -1389,20 +1397,20 @@ class Api:
             credentials: Annotated[
                 HTTPAuthorizationCredentials, Depends(Api.security)
             ] = None,
-        ):
+        ) -> RouteResult:
             try:
-                provider = AbstractClientFactory.create_provider(None, provider)
+                provider_cls: Any = AbstractClientFactory.create_provider(None, provider)
             except (ProviderNotFoundError, ValueError):
                 return ErrorResponse.from_message(f"Provider not found: {provider}", 404)
-            if not hasattr(provider, "get_health"):
+            if not hasattr(provider_cls, "get_health"):
                 return ErrorResponse.from_message(
                     "Provider doesn't support get_health", HTTP_500_INTERNAL_SERVER_ERROR
                 )
             try:
                 if credentials is not None and credentials.credentials != "secret":
-                    usage = await provider.get_health(api_key=credentials.credentials)
+                    usage = await provider_cls.get_health(api_key=credentials.credentials)
                 else:
-                    usage = await provider.get_health()
+                    usage = await provider_cls.get_health()
                 return usage
             except MissingAuthError:
                 return ErrorResponse.from_message(
@@ -1420,6 +1428,7 @@ class Api:
 
         @self.app.get(
             "/v1/models/{model_name}",
+            response_model=ModelResponseModel,
             responses={
                 HTTP_200_OK: {"model": ModelResponseModel},
                 HTTP_404_NOT_FOUND: {"model": ErrorResponseModel},
@@ -1427,12 +1436,13 @@ class Api:
         )
         @self.app.post(
             "/v1/models/{model_name}",
+            response_model=ModelResponseModel,
             responses={
                 HTTP_200_OK: {"model": ModelResponseModel},
                 HTTP_404_NOT_FOUND: {"model": ErrorResponseModel},
             },
         )
-        async def model_info(model_name: str) -> ModelResponseModel:
+        async def model_info(model_name: str) -> RouteResult:
             if model_name in g4f.models.ModelUtils.convert:
                 model_info = g4f.models.ModelUtils.convert[model_name]
                 return JSONResponse(
@@ -1452,7 +1462,7 @@ class Api:
                 "The model does not exist.", HTTP_404_NOT_FOUND
             )
 
-        responses = {
+        responses: dict[Union[int, str], dict[str, Any]] = {
             HTTP_200_OK: {"model": ChatCompletion},
             HTTP_401_UNAUTHORIZED: {"model": ErrorResponseModel},
             HTTP_404_NOT_FOUND: {"model": ErrorResponseModel},
@@ -1476,7 +1486,7 @@ class Api:
             provider: str | None = None,
             conversation_id: str | None = None,
             x_user: Annotated[str | None, Header()] | None = None,
-        ):
+        ) -> RouteResult:
             if mode == "raw":
                 config.raw = True
             elif mode == "custom":
@@ -1486,19 +1496,22 @@ class Api:
             if isinstance(config.provider, str) and config.provider.endswith("/v1"):
                 # Harness base URLs like /api/{provider}/v1 + /chat/completions
                 config.provider = config.provider[:-3] or None
-            config.model, config.provider = resolve_model(config.model, config.provider)
+            resolved_model, config.provider = resolve_model(config.model, config.provider)
+            # A str model always resolves to a str.
+            config.model = cast(str, resolved_model)
             if config.provider is None:
                 config.provider = AppConfig.provider
+            provider_arg: Any
             if isinstance(config.provider, type):
                 # AppConfig.provider may hold a provider class; the config
                 # field is a str, so store its name (the class itself is
                 # passed to create_provider below via the local variable).
-                provider = config.provider
-                config.provider = provider.__name__
+                provider_arg = config.provider
+                config.provider = provider_arg.__name__
             else:
-                provider = config.provider
+                provider_arg = config.provider
             try:
-                provider = AbstractClientFactory.create_provider(None, provider)
+                provider_cls = AbstractClientFactory.create_provider(None, provider_arg)
             except ProviderNotFoundError:
                 return ErrorResponse.from_message(f"Provider not found: {config.provider}", 404)
             try:
@@ -1512,7 +1525,7 @@ class Api:
                 if credentials is not None and len(credentials.credentials) > 8:
                     config.api_key = credentials.credentials
 
-                conversation = config.conversation
+                conversation: Any = config.conversation
                 if conversation:
                     conversation = JsonConversation(**conversation)
                 elif config.conversation_id is not None and config.provider is not None:
@@ -1564,7 +1577,7 @@ class Api:
                 )
 
                 # Create the completion response
-                response = self.client.chat.completions.create(
+                response: Any = self.client.chat.completions.create(
                     **filter_none(
                         **{
                             "model": AppConfig.model,
@@ -1576,7 +1589,7 @@ class Api:
                                 else config.dict(exclude_none=True)
                             ),
                             **{
-                                "provider": provider,
+                                "provider": provider_cls,
                                 "conversation_id": None,
                                 "conversation": conversation,
                                 "user": x_user,
@@ -1590,7 +1603,7 @@ class Api:
                     result = await response
                     try:
                         from g4f.providers.provider_router import ProviderRouter
-                        ProviderRouter.record_used(config.model or AppConfig.model, getattr(provider, "__name__", str(provider)))
+                        ProviderRouter.record_used(config.model or AppConfig.model or "", getattr(provider_cls, "__name__", str(provider_cls)))
                     except Exception:
                         pass
                     trace.record_output(result)
@@ -1606,7 +1619,7 @@ class Api:
                 first_chunk = await response.__anext__()
                 trace.record_output(first_chunk)
 
-                async def streaming():
+                async def streaming() -> AsyncIterator[str]:
                     yield f"data: {first_chunk.model_dump_json() if hasattr(first_chunk, 'model_dump_json') else first_chunk.json()}\n\n"
                     try:
                         async for chunk in response:
@@ -1699,19 +1712,20 @@ class Api:
         async def generate_image(
             request: Request,
             config: ImageGenerationConfig,
-            provider: str = None,
+            provider: str = None,  # type: ignore[assignment]  # FastAPI reads this default at runtime
             credentials: Annotated[
                 HTTPAuthorizationCredentials, Depends(Api.security)
             ] = None,
-        ):
-            if provider is None:
-                provider = config.provider
-            if provider is None:
-                provider = AppConfig.provider
+        ) -> RouteResult:
+            provider_arg: Any = provider
+            if provider_arg is None:
+                provider_arg = config.provider
+            if provider_arg is None:
+                provider_arg = AppConfig.provider
             try:
-                provider = AbstractClientFactory.create_provider(None, provider)
+                provider_cls = AbstractClientFactory.create_provider(None, provider_arg)
             except ProviderNotFoundError:
-                return ErrorResponse.from_message(f"Provider not found: {provider}", 404)
+                return ErrorResponse.from_message(f"Provider not found: {provider_arg}", 404)
             if (
                 config.api_key is None
                 and credentials is not None
@@ -1723,10 +1737,10 @@ class Api:
                     **config.model_dump(exclude_none=True)
                     if hasattr(config, "model_dump")
                     else config.dict(exclude_none=True),
-                    provider=provider,
+                    provider=provider_cls,
                 )
                 for image in response.data:
-                    if hasattr(image, "url") and image.url.startswith("/"):
+                    if hasattr(image, "url") and image.url and image.url.startswith("/"):
                         image.url = f"{request.base_url}{image.url.lstrip('/')}"
                 return response
             except (ModelNotFoundError, ProviderNotFoundError) as e:
@@ -1744,7 +1758,7 @@ class Api:
         @self.app.get("/screenshot", responses=responses)
         async def image_from_url(
             url: str,
-        ):
+        ) -> RouteResult:
             if not is_safe_url(url):
                 return ErrorResponse.from_message(
                     f"Blocked unsafe or private URL: {url}",
@@ -1763,6 +1777,9 @@ class Api:
                     try:
                         debug.log(f"Capturing screenshot for URL: {url}")
                         screenshot_path = await session.capture_screenshot(url, 1 if "q=" in url and "q=Hello" not in url else 3)
+                        if screenshot_path is None:
+                            # Handled below like any other capture failure.
+                            raise RuntimeError("Screenshot capture failed")
                         return FileResponse(
                             screenshot_path,
                             media_type="image/webp",
@@ -1777,9 +1794,9 @@ class Api:
                     )
         
         @self.app.get("/screenshot/{name:path}", responses=responses)
-        async def image_from_url(
+        async def image_from_screenshots(
             name: str,
-        ):
+        ) -> RouteResult:
             safe_name = secure_filename(name)
             screenshots_dir = os.path.join(get_media_dir(), "screenshots")
             for root, _, files in os.walk(screenshots_dir):
@@ -1801,7 +1818,7 @@ class Api:
                 HTTP_200_OK: {"model": List[ProviderResponseModel]},
             },
         )
-        async def providers():
+        async def providers() -> RouteResult:
             return [
                 {
                     "id": provider.__name__,
@@ -1821,26 +1838,26 @@ class Api:
                 HTTP_404_NOT_FOUND: {"model": ErrorResponseModel},
             },
         )
-        async def providers_info(provider: str):
+        async def providers_info(provider: str) -> RouteResult:
             try:
-                provider = AbstractClientFactory.create_provider(None, provider)
+                provider_cls: Any = AbstractClientFactory.create_provider(None, provider)
             except ProviderNotFoundError:
                 return ErrorResponse.from_message(f"Provider not found: {provider}", 404)
 
             return {
-                "id": provider.__name__,
+                "id": provider_cls.__name__,
                 "object": "provider",
                 "created": 0,
-                "url": provider.url,
-                "label": getattr(provider, "label", None),
-                "image_models": getattr(provider, "image_models", []) or [],
+                "url": provider_cls.url,
+                "label": getattr(provider_cls, "label", None),
+                "image_models": getattr(provider_cls, "image_models", []) or [],
                 "vision_models": [
                     model
-                    for model in [getattr(provider, "default_vision_model", None)]
+                    for model in [getattr(provider_cls, "default_vision_model", None)]
                     if model
                 ],
-                "params": [*provider.get_parameters()]
-                if hasattr(provider, "get_parameters")
+                "params": [*provider_cls.get_parameters()]
+                if hasattr(provider_cls, "get_parameters")
                 else [],
             }
 
@@ -1854,7 +1871,7 @@ class Api:
                 HTTP_200_OK: {},
             },
         )
-        async def pa_providers_list():
+        async def pa_providers_list() -> RouteResult:
             """List all PA providers loaded from the workspace.
 
             Filenames are never exposed; each provider is identified by a
@@ -1871,7 +1888,7 @@ class Api:
                 HTTP_404_NOT_FOUND: {"model": ErrorResponseModel},
             },
         )
-        async def pa_providers_detail(provider_id: str):
+        async def pa_providers_detail(provider_id: str) -> RouteResult:
             """Get details for a single PA provider by its opaque ID."""
             from g4f.mcp.pa_provider import get_pa_registry
 
@@ -1918,7 +1935,7 @@ class Api:
                 HTTP_404_NOT_FOUND: {"model": ErrorResponseModel},
             },
         )
-        async def pa_serve_workspace_file(file_path: str, request: Request):
+        async def pa_serve_workspace_file(file_path: str, request: Request) -> RouteResult:
             """Securely serve a workspace file for browser rendering.
 
             Only files within the workspace directory (``~/.g4f/workspace`` by
@@ -2051,7 +2068,7 @@ class Api:
                 HTTP_401_UNAUTHORIZED: {"model": ErrorResponseModel},
             },
         )
-        async def list_secret_conversations_endpoint(request: Request):
+        async def list_secret_conversations_endpoint(request: Request) -> RouteResult:
             """List all secret conversations for the authenticated user."""
             from g4f.mcp.pa_provider import list_secret_conversations
 
@@ -2070,7 +2087,7 @@ class Api:
                 HTTP_401_UNAUTHORIZED: {"model": ErrorResponseModel},
             },
         )
-        async def save_secret_conversation_endpoint(request: Request):
+        async def save_secret_conversation_endpoint(request: Request) -> RouteResult:
             """Save a conversation to the user's secret workspace."""
             from g4f.mcp.pa_provider import save_secret_conversation
 
@@ -2095,7 +2112,7 @@ class Api:
                 HTTP_401_UNAUTHORIZED: {"model": ErrorResponseModel},
             },
         )
-        async def sync_secret_conversations_endpoint(request: Request):
+        async def sync_secret_conversations_endpoint(request: Request) -> RouteResult:
             """Sync (upload) multiple conversations to the user's secret workspace."""
             from g4f.mcp.pa_provider import save_secret_conversation
 
@@ -2131,7 +2148,7 @@ class Api:
         )
         async def get_secret_conversation_endpoint(
             conversation_id: str, request: Request
-        ):
+        ) -> RouteResult:
             """Retrieve a single secret conversation by ID.
 
             End-to-end clients send ``x-raw-blob: true`` to receive the stored
@@ -2179,7 +2196,7 @@ class Api:
         )
         async def delete_secret_conversation_endpoint(
             conversation_id: str, request: Request
-        ):
+        ) -> RouteResult:
             """Delete a secret conversation by ID."""
             from g4f.mcp.pa_provider import delete_secret_conversation
 
@@ -2206,7 +2223,7 @@ class Api:
                 HTTP_401_UNAUTHORIZED: {"model": ErrorResponseModel},
             },
         )
-        async def create_secret_request_endpoint(request: Request):
+        async def create_secret_request_endpoint(request: Request) -> RouteResult:
             """Create a pending secret-sharing request from a new device."""
             from g4f.mcp.pa_provider import create_secret_request
 
@@ -2231,7 +2248,7 @@ class Api:
                 HTTP_401_UNAUTHORIZED: {"model": ErrorResponseModel},
             },
         )
-        async def list_secret_requests_endpoint(request: Request):
+        async def list_secret_requests_endpoint(request: Request) -> RouteResult:
             """List pending secret-sharing requests for the online device."""
             from g4f.mcp.pa_provider import list_secret_requests
 
@@ -2251,7 +2268,7 @@ class Api:
                 HTTP_404_NOT_FOUND: {"model": ErrorResponseModel},
             },
         )
-        async def confirm_secret_request_endpoint(request: Request):
+        async def confirm_secret_request_endpoint(request: Request) -> RouteResult:
             """Confirm a secret request by sending the workspace secret."""
             from g4f.mcp.pa_provider import confirm_secret_request
 
@@ -2286,7 +2303,7 @@ class Api:
         )
         async def poll_secret_request_endpoint(
             request_id: str, request: Request
-        ):
+        ) -> RouteResult:
             """Poll a secret request to check if it has been confirmed."""
             from g4f.mcp.pa_provider import poll_secret_request
 
@@ -2308,7 +2325,7 @@ class Api:
         )
         async def delete_secret_request_endpoint(
             request_id: str, request: Request
-        ):
+        ) -> RouteResult:
             """Cancel / delete a secret-sharing request."""
             from g4f.mcp.pa_provider import delete_secret_request
 
@@ -2343,21 +2360,22 @@ class Api:
             model: Annotated[Optional[str], Form()] = None,
             provider: Annotated[Optional[str], Form()] = None,
             prompt: Annotated[Optional[str], Form()] = "Transcribe this audio",
-        ):
+        ) -> RouteResult:
             if path_provider is not None:
                 provider = path_provider
             if provider is None:
                 provider = "MarkItDown"
             try:
-                provider = AbstractClientFactory.create_provider(None, provider)
+                provider_cls = AbstractClientFactory.create_provider(None, provider)
             except ProviderNotFoundError:
                 return ErrorResponse.from_message(f"Provider not found: {provider}", 404)
-            kwargs = {"modalities": ["text"]}
+            kwargs: dict[str, Any] = {"modalities": ["text"]}
             try:
+                # A str prompt is sent as a single user message.
                 response = await self.client.chat.completions.create(
-                    messages=prompt,
-                    model=model,
-                    provider=provider,
+                    messages=cast(Any, prompt),
+                    model=cast(str, model),
+                    provider=provider_cls,
                     media=[[file.file, file.filename]],
                     **kwargs,
                 )
@@ -2392,10 +2410,10 @@ class Api:
             HTTP_404_NOT_FOUND: {"model": ErrorResponseModel},
             HTTP_500_INTERNAL_SERVER_ERROR: {"model": ErrorResponseModel},
         })
-        async def convert_url(
+        async def convert_url_to_text(
             request: Request,
             url: str
-        ):
+        ) -> RouteResult:
             """Convert a URL to Markdown using MarkItDown.
 
             The full URL (including scheme) is passed in the path, e.g.:
@@ -2450,7 +2468,7 @@ class Api:
             credentials: Annotated[
                 HTTPAuthorizationCredentials, Depends(Api.security)
             ] = None,
-        ):
+        ) -> RouteResult:
             """Convert a URL to Markdown using MarkItDown.
 
             The full URL (including scheme) is passed in the path, e.g.:
@@ -2515,18 +2533,19 @@ class Api:
             credentials: Annotated[
                 HTTPAuthorizationCredentials, Depends(Api.security)
             ] = None,
-        ):
+        ) -> RouteResult:
             api_key = None
             if credentials is not None and credentials.credentials != "secret":
                 api_key = credentials.credentials
-            if provider is None:
-                provider = config.provider
-            if provider is None:
-                provider = AppConfig.media_provider
+            provider_arg: Any = provider
+            if provider_arg is None:
+                provider_arg = config.provider
+            if provider_arg is None:
+                provider_arg = AppConfig.media_provider
             try:
-                provider = AbstractClientFactory.create_provider(None, provider)
+                provider_cls = AbstractClientFactory.create_provider(None, provider_arg)
             except ProviderNotFoundError:
-                return ErrorResponse.from_message(f"Provider not found: {provider}", 404)
+                return ErrorResponse.from_message(f"Provider not found: {provider_arg}", 404)
             try:
                 audio = filter_none(
                     voice=config.voice,
@@ -2540,8 +2559,8 @@ class Api:
                             "content": f"{config.instrcutions} Text: {config.input}",
                         }
                     ],
-                    model=config.model,
-                    provider=provider,
+                    model=cast(str, config.model),
+                    provider=provider_cls,
                     prompt=config.input,
                     api_key=api_key,
                     download_media=config.download_media,
@@ -2550,23 +2569,23 @@ class Api:
                     ),
                 )
                 if response.choices[0].message.audio is not None:
-                    response = base64.b64decode(response.choices[0].message.audio.data)
+                    audio_bytes = base64.b64decode(response.choices[0].message.audio.data)
                     return Response(
-                        response,
-                        media_type=f"audio/{config.response_format.replace('mp3', 'mpeg')}",
+                        audio_bytes,
+                        media_type=f"audio/{(config.response_format or '').replace('mp3', 'mpeg')}",
                     )
                 elif isinstance(response.choices[0].message.content, AudioResponse):
-                    response = response.choices[0].message.content.data
-                    response = response.replace("/media", get_media_dir())
+                    audio_path = str(response.choices[0].message.content.data)
+                    audio_path = audio_path.replace("/media", get_media_dir())
 
-                    def delete_file():
+                    def delete_file() -> None:
                         try:
-                            os.remove(response)
+                            os.remove(audio_path)
                         except Exception as e:
                             _log_exception(e)
 
                     return FileResponse(
-                        response, background=BackgroundTask(delete_file)
+                        audio_path, background=BackgroundTask(delete_file)
                     )
             except (ModelNotFoundError, ProviderNotFoundError) as e:
                 _log_exception(e)
@@ -2592,7 +2611,7 @@ class Api:
             credentials: Annotated[
                 HTTPAuthorizationCredentials, Depends(Api.security)
             ] = None,
-        ):
+        ) -> RouteResult:
             # Security: without an API key the middleware allows all origins,
             # so restrict cookie uploads to loopback clients to prevent
             # remote credential pollution of the shared cookie store.
@@ -2646,8 +2665,8 @@ class Api:
                 HTTP_404_NOT_FOUND: {},
             },
         )
-        async def get_media(filename, request: Request, thumbnail: bool = False):
-            def get_timestamp(str):
+        async def get_media(filename: str, request: Request, thumbnail: bool = False) -> RouteResult:
+            def get_timestamp(str: str) -> int:
                 m = re.match("^[0-9]+", str)
                 if m:
                     return int(m.group(0))
@@ -2751,7 +2770,7 @@ class Api:
             if not os.path.isfile(result) or not result.startswith(media_dir + os.sep):
                 return ErrorResponse.from_message("File not found", HTTP_404_NOT_FOUND)
 
-            async def stream():
+            async def stream() -> AsyncIterator[bytes]:
                 with open(result, "rb") as file:
                     while True:
                         if request is not None and await request.is_disconnected():
@@ -2770,15 +2789,15 @@ class Api:
                 HTTP_404_NOT_FOUND: {},
             },
         )
-        async def get_media_thumbnail(filename: str, request: Request):
+        async def get_media_thumbnail(filename: str, request: Request) -> RouteResult:
             return await get_media(filename, request, True)
 
         @self.app.get("/logs", response_class=HTMLResponse)
-        async def logs_inspector():
+        async def logs_inspector() -> RouteResult:
             return HTMLResponse(_LOGS_HTML)
 
         @self.app.get("/api/logs")
-        async def get_logs(limit: int = 500, offset: int = 0):
+        async def get_logs(limit: int = 500, offset: int = 0) -> RouteResult:
             entries = list(_request_log)
             total = len(entries)
             start = max(0, total - limit - offset)
@@ -2795,7 +2814,7 @@ class Api:
             )
 
         @self.app.get("/api/logs/{entry_id}/request-body")
-        async def get_log_request_body(entry_id: int):
+        async def get_log_request_body(entry_id: int) -> RouteResult:
             entry = next(
                 (e for e in reversed(_request_log) if e.get("id") == entry_id),
                 None,
@@ -2812,7 +2831,7 @@ class Api:
             )
 
         @self.app.delete("/api/logs")
-        async def clear_logs():
+        async def clear_logs() -> RouteResult:
             _request_log.clear()
             return JSONResponse({"status": "cleared"})
 
@@ -2821,7 +2840,7 @@ class Api:
         # detection (g4f.mcp.sandbox) decides safe mode and whether the
         # shell/terminal command execution tool is activated.
         @self.app.get("/mcp")
-        async def mcp_info():
+        async def mcp_info() -> RouteResult:
             server = self.get_mcp_server()
             return JSONResponse(
                 {
@@ -2837,7 +2856,7 @@ class Api:
                 headers={"Cache-Control": "no-store"},
             )
 
-        def mcp_request_from_data(request: Request | WebSocket, data: dict) -> "MCPRequest":
+        def mcp_request_from_data(request: Request | WebSocket, data: dict[str, Any]) -> MCPRequest:
             from g4f.mcp.server import MCPRequest
 
             return MCPRequest(
@@ -2853,7 +2872,7 @@ class Api:
             )
 
         @self.app.post("/mcp")
-        async def mcp_handle(request: Request):
+        async def mcp_handle(request: Request) -> RouteResult:
             from g4f.mcp.server import parse_error_response, response_to_dict
 
             server = self.get_mcp_server()
@@ -2882,7 +2901,7 @@ class Api:
             )
 
         @self.app.websocket("/mcp")
-        async def mcp_websocket(websocket: WebSocket):
+        async def mcp_websocket(websocket: WebSocket) -> None:
             from g4f.mcp.server import parse_error_response, response_to_dict
 
             server = self.get_mcp_server()
@@ -2932,7 +2951,7 @@ class Api:
                 pass
 
         @self.app.websocket("/mcp/ws")
-        async def mcp_websocket_alias(websocket: WebSocket):
+        async def mcp_websocket_alias(websocket: WebSocket) -> None:
             await mcp_websocket(websocket)
 
         # CORS proxy: forwards requests to /api/https://<target-url> through the
@@ -2943,7 +2962,7 @@ class Api:
             methods=sorted(_PROXY_ALLOWED_METHODS),
             include_in_schema=False,
         )
-        async def cors_proxy(path: str, request: Request):
+        async def cors_proxy(path: str, request: Request) -> RouteResult:
             import aiohttp
 
             path = f"https://{path}"
@@ -3018,7 +3037,7 @@ class Api:
                 if key.lower() not in _PROXY_DROP_RESPONSE_HEADERS
             }
 
-            async def stream_and_close():
+            async def stream_and_close() -> AsyncIterator[bytes]:
                 try:
                     async for chunk in response.content.iter_any():
                         yield chunk
@@ -3032,7 +3051,7 @@ class Api:
                 headers=response_headers,
             )
 
-def get_exception_message(e):
+def get_exception_message(e: Union[BaseException, str]) -> str:
     if not AppConfig.dev:
         if isinstance(e, ModelNotFoundError):
             message = "ModelNotFoundError: Model not found"
@@ -3049,7 +3068,7 @@ def get_exception_message(e):
 
 def format_exception(
     e: Union[Exception, str],
-    config: Union[ChatCompletionsConfig, ImageGenerationConfig] = None,
+    config: Optional[Union[ChatCompletionsConfig, ImageGenerationConfig]] = None,
     image: bool = False,
 ) -> str:
     provider = AppConfig.media_provider if image else AppConfig.provider
@@ -3086,11 +3105,11 @@ def _server_origin(request: Request | WebSocket) -> str:
 
 def run_api(
     host: str = "0.0.0.0",
-    port: int = None,
-    bind: str = None,
+    port: Optional[Union[int, str]] = None,
+    bind: Optional[str] = None,
     debug: bool = False,
-    use_colors: bool = None,
-    **kwargs,
+    use_colors: Optional[bool] = None,
+    **kwargs: Any,
 ) -> None:
     print(
         f"Starting server... [g4f v-{g4f.version.utils.current_version}]"
@@ -3124,7 +3143,7 @@ def run_api(
     else:
         method = "create_app_debug" if debug else "create_app"
 
-    uvicorn_options = {
+    uvicorn_options: dict[str, Any] = {
         "timeout_keep_alive": 65,
         "backlog": 2048,
         # Avoid hanging forever on shutdown when a long-running request (e.g.
