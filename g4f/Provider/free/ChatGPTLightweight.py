@@ -33,8 +33,8 @@ class Conversation(JsonConversation):
     def __init__(self, model: str) -> None:
         self.model = model
         self.oai_did = str(uuid.uuid4())
-        self.conversation_id: str = None
-        self.message_id: str = None
+        self.conversation_id: Optional[str] = None
+        self.message_id: Optional[str] = None
 
 
 _RE_CONVERSATION_ID = re.compile(r'data-conversation-id="([\w-]+)"')
@@ -184,7 +184,7 @@ class ChatGPTLightweight(AsyncGeneratorProvider, ProviderModelMixin):
             feature_probe = "cookieEnabled−true"
             early_intent = "__webMobileConversationAnnouncements"
             event_probe = "onclick"
-            perf_now = random.randint(800, 3000)
+            perf_now: float = random.randint(800, 3000)
         else:
             # Context: the octane home bundle that mints the proof token
             # (captured).
@@ -294,7 +294,7 @@ class ChatGPTLightweight(AsyncGeneratorProvider, ProviderModelMixin):
             return cls._auth_state
 
         cookies = {}
-        headers = {}
+        headers: dict[str, Any] = {}
         try:
             cookies.update(get_cookies("chatgpt.com", raise_requirements_error=False))
         except Exception:
@@ -390,7 +390,7 @@ class ChatGPTLightweight(AsyncGeneratorProvider, ProviderModelMixin):
                 # Fall back to whatever the current page holds.
                 cookies = await session.get_cookies()
             # Copy headers from requests the browser itself sent to chatgpt.com.
-            headers = {}
+            headers: dict[str, Any] = {}
             for params in session.network_requests:
                 request = params.get("request", {})
                 if "https://chatgpt.com/unauth-mweb/conversation/" not in request.get("url", ""):
@@ -462,7 +462,7 @@ class ChatGPTLightweight(AsyncGeneratorProvider, ProviderModelMixin):
         conversation: Conversation,
         proxy: Optional[str] = None,
         timeout: int = 120,
-    ) -> str:
+    ) -> Optional[str]:
         if cls._auth_state is None:
             # Harvest fresh cookies and headers from a real browser before
             # falling back to cached HAR captures: a cf_clearance minted for
@@ -651,7 +651,7 @@ class ChatGPTLightweight(AsyncGeneratorProvider, ProviderModelMixin):
         return cls._parse_dpu(text, conversation)
 
     @classmethod
-    def _parse_dpu(cls, text: str, conversation: Conversation) -> str:
+    def _parse_dpu(cls, text: str, conversation: Conversation) -> Optional[str]:
         """Extract the assistant reply from the DPU partial document.
 
         Returns None when the upstream verification gate rejected the chat

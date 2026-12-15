@@ -16,7 +16,7 @@ from ....image.copy_images import save_response_media
 from ....image import use_aspect_ratio
 from .... import debug
 from .models import image_model_aliases
-from typing import Any, Optional
+from typing import Any, Optional, Union
 
 
 class HuggingFaceMedia(AsyncGeneratorProvider, ProviderModelMixin):
@@ -25,7 +25,7 @@ class HuggingFaceMedia(AsyncGeneratorProvider, ProviderModelMixin):
     url = "https://huggingface.co"
     working = True
     needs_auth = True
-    model_aliases = image_model_aliases
+    model_aliases: Optional[dict[str, Union[str, list[str]]]] = dict(image_model_aliases)
 
     tasks = ["text-to-image", "text-to-video"]
     provider_mapping: dict[str, dict[str, Any]] = {}

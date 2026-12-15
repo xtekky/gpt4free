@@ -450,7 +450,7 @@ def generate_answer(seed, diff, config):
     )
 
 
-def get_requirements_token(config):
+def get_requirements_token(config: Any) -> str:
     require, solved = generate_answer(format(random.random()), "0fffff", config)
 
     if solved:

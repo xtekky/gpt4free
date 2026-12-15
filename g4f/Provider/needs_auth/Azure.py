@@ -14,13 +14,14 @@ from typing import Any, Optional
 
 
 class Azure(OpenaiTemplate):
+    login_url = "https://discord.gg/qXA4Wf4Fsm"
     label = "Azure ☁️"
     url = "https://ai.azure.com"
     base_url = "https://g4f.space/api/azure"
     working = False
     active_by_default = False
     routes: dict[str, str] = {}
-    audio_models = ["gpt-4o-mini-audio-preview"]
+    audio_models = ["gpt-4o-mini-audio-preview"]  # type: ignore[assignment]  # a list of models
     vision_models = ["gpt-4.1", "o4-mini", "model-router", "flux.1-kontext-pro"]
     image_models = ["flux-1.1-pro", "flux.1-kontext-pro"]
     model_aliases = {"flux-kontext": "flux.1-kontext-pro"}
@@ -68,9 +69,9 @@ class Azure(OpenaiTemplate):
         **kwargs: Any,
     ) -> AsyncResult:
         if not model:
-            model = os.environ.get("AZURE_DEFAULT_MODEL", cls.default_model)
-        if model in cls.model_aliases:
-            model = cls.model_aliases[model]
+            model = os.environ.get("AZURE_DEFAULT_MODEL", cls.default_model) or ""
+        if model in (cls.model_aliases or {}):
+            model = cls.get_model(model)
         if not api_endpoint:
             if not cls.routes:
                 cls.get_models()
@@ -103,7 +104,7 @@ class Azure(OpenaiTemplate):
                 output_format = "png"
                 for i in range(len(media)):
                     if media[i][1] is None and isinstance(media[i][0], str):
-                        media[i] = media[i][0], os.path.basename(media[i][0])
+                        media[i] = media[i][0], os.path.basename(str(media[i][0]))
                     media[i] = (to_bytes(media[i][0]), media[i][1])
                 for image, image_name in media:
                     form.add_field(f"image", image, filename=image_name)
@@ -137,7 +138,8 @@ class Azure(OpenaiTemplate):
             for key, value in cls.model_extra_body[model].items():
                 kwargs.setdefault(key, value)
             stream = False
-        if cls.failed.get(model + api_key, 0) >= 3:
+        failure_key = model + (api_key or "")
+        if cls.failed.get(failure_key, 0) >= 3:
             raise MissingAuthError(f"API key has failed too many times.")
         try:
             async for chunk in super().create_async_generator(
@@ -151,7 +153,7 @@ class Azure(OpenaiTemplate):
             ):
                 yield chunk
         except MissingAuthError as e:
-            cls.failed[model + api_key] = cls.failed.get(model + api_key, 0) + 1
+            cls.failed[failure_key] = cls.failed.get(failure_key, 0) + 1
             raise MissingAuthError(
                 f"{e}. Ask for help in the {cls.login_url} Discord server."
             ) from e

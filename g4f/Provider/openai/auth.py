@@ -8,10 +8,11 @@ import time
 
 from ...errors import MissingAuthError
 from ...providers.response import AuthResult
-from typing import Any
+from ...typing import AsyncResult, Messages
+from typing import Any, Optional
 
 
-def parse_access_token(value):
+def parse_access_token(value: Any) -> tuple[str, float]:
     """Read a JWT's expiry; server-side authentication validates its signature."""
     if not isinstance(value, str):
         raise MissingAuthError('ChatGPT access token is required')
@@ -35,7 +36,7 @@ def parse_access_token(value):
 
 class AccessTokenAuthMixin:
     @classmethod
-    def _explicit_auth(cls, kwargs):
+    def _explicit_auth(cls, kwargs: dict[str, Any]) -> Optional[AuthResult]:
         value = kwargs.get('api_key')
         if value is None:
             return None
@@ -43,7 +44,7 @@ class AccessTokenAuthMixin:
         return AuthResult(
             api_key=token, expires=expires,
             cookies=dict(kwargs.get('cookies') or {}),
-            headers={**cls.get_default_headers(),
+            headers={**getattr(cls, 'get_default_headers')(),
                      **{k.lower(): v for k, v in (kwargs.get('headers') or {}).items()},
                      'authorization': f'Bearer {token}'},
             proof_token=kwargs.get('proof_token'),
@@ -52,15 +53,15 @@ class AccessTokenAuthMixin:
         )
 
     @classmethod
-    async def create_async_generator(cls, model, messages, **kwargs: Any):
+    async def create_async_generator(cls, model: str, messages: Messages, **kwargs: Any) -> AsyncResult:
         auth = cls._explicit_auth(kwargs)
         if auth is None:
-            async for chunk in super().create_async_generator(model, messages, **kwargs):
+            async for chunk in getattr(super(), "create_async_generator")(model, messages, **kwargs):
                 yield chunk
             return
         # Caller-supplied credentials are used only for this request.
-        response = cls.create_authed(model, messages, auth_result=auth, **kwargs)
-        timeout = kwargs.get('stream_timeout') if cls.use_stream_timeout else kwargs.get('timeout')
+        response = getattr(cls, 'create_authed')(model, messages, auth_result=auth, **kwargs)
+        timeout = kwargs.get('stream_timeout') if getattr(cls, 'use_stream_timeout', False) else kwargs.get('timeout')
         try:
             while True:
                 try:

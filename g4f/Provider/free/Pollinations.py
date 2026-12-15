@@ -266,7 +266,7 @@ class Pollinations(AsyncGeneratorProvider, ProviderModelMixin):
         return cls.models
 
     @classmethod
-    def get_grouped_models(cls, **kwargs: Any) -> dict[str, list[str]]:
+    def get_grouped_models(cls, **kwargs: Any) -> list[dict[str, Any]]:
         cls.get_models(**kwargs)
         return [
             {"group": "Text Generation", "models": cls.text_models},
@@ -386,20 +386,20 @@ class Pollinations(AsyncGeneratorProvider, ProviderModelMixin):
         model: str,
         alias: str,
         prompt: str,
-        media: MediaListType,
-        proxy: str,
-        aspect_ratio: str,
-        width: int,
-        height: int,
+        media: Optional[MediaListType],
+        proxy: Optional[str],
+        aspect_ratio: Optional[str],
+        width: Optional[int],
+        height: Optional[int],
         seed: Optional[int],
-        cache: bool,
+        cache: Optional[bool],
         nologo: bool,
         private: bool,
-        enhance: bool,
+        enhance: Optional[bool],
         safe: bool,
         transparent: bool,
         n: int,
-        api_key: str,
+        api_key: Optional[str],
         timeout: int = 0,
     ) -> AsyncResult:
         if enhance is None:

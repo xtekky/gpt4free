@@ -19,11 +19,11 @@ from typing import Any, Optional
 class Conversation(JsonConversation):
     """Manages session state for Opera Aria."""
 
-    access_token: str = None
-    refresh_token: str = None
-    encryption_key: str = None
+    access_token: Optional[str] = None
+    refresh_token: Optional[str] = None
+    encryption_key: Optional[str] = None
     expires_at: float = 0
-    conversation_id: str = None
+    conversation_id: Optional[str] = None
     is_first_request: bool = True
 
     def __init__(self, refresh_token: Optional[str] = None) -> None:
@@ -135,7 +135,7 @@ class OperaAria(AsyncGeneratorProvider, ProviderModelMixin):
             },
         ) as response:
             response.raise_for_status()
-            return (await response.json())["refresh_token"]
+            return str((await response.json())["refresh_token"])
 
     @classmethod
     async def get_access_token(
@@ -170,7 +170,7 @@ class OperaAria(AsyncGeneratorProvider, ProviderModelMixin):
             conversation.update_token(
                 result["access_token"], result.get("expires_in", 3600)
             )
-            return result["access_token"]
+            return str(result["access_token"])
 
     # ==================== V2 Media Upload ====================
 
@@ -178,7 +178,7 @@ class OperaAria(AsyncGeneratorProvider, ProviderModelMixin):
     def _detect_mimetype(cls, data: bytes, filename: Optional[str] = None) -> str:
         """Detect mimetype from bytes."""
         mimetype = is_data_an_media(data, filename)
-        if mimetype:
+        if mimetype and isinstance(mimetype, str):
             return mimetype
         if data[:4] == b"\x89PNG":
             return "image/png"
@@ -249,7 +249,7 @@ class OperaAria(AsyncGeneratorProvider, ProviderModelMixin):
                 result = await response.json()
                 status = result.get("upload_status")
                 if status == "finished":
-                    return file_id
+                    return str(file_id)
                 if status in ("failed", "error"):
                     raise Exception(f"Upload failed: {result}")
             await asyncio.sleep(min(1 + attempt * 0.3, 2))
@@ -455,7 +455,7 @@ class OperaAria(AsyncGeneratorProvider, ProviderModelMixin):
                 media or any(isinstance(m, dict) and m.get("media") for m in messages)
             ):
                 attachments = await cls._process_media(
-                    session, access_token, media, messages
+                    session, access_token, media or [], messages
                 )
 
             headers = cls._build_headers(access_token, version)
@@ -508,7 +508,7 @@ class OperaAria(AsyncGeneratorProvider, ProviderModelMixin):
 
                 # Yield generated images with original prompt as alt
                 if image_urls:
-                    yield ImageResponse(image_urls, original_prompt)
+                    yield ImageResponse(image_urls, str(original_prompt or ""))
 
                 conversation.is_first_request = False
 

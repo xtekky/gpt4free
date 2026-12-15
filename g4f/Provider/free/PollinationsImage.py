@@ -17,14 +17,14 @@ class PollinationsImage(Pollinations):
     audio_models = {}
 
     @classmethod
-    def get_models(cls, **kwargs: Any):
+    def get_models(cls, **kwargs: Any) -> Any:
         Pollinations.get_models()
         cls.image_models = {"Auto-Select": "auto", **Pollinations.image_models}
-        cls.models = cls.image_models
+        cls.models = cls.image_models  # type: ignore[assignment]  # image models keyed by name
         return cls.models
 
     @classmethod
-    def get_grouped_models(cls, **kwargs: Any) -> dict[str, list[str]]:
+    def get_grouped_models(cls, **kwargs: Any) -> list[dict[str, Any]]:
         cls.get_models()
         return [
             {"group": "Image Generation", "models": cls.image_models},
@@ -55,8 +55,7 @@ class PollinationsImage(Pollinations):
         # Calling model updates before creating a generator
         cls.get_models()
         alias = cls.swap_model_aliases.get(model, model)
-        if model in cls.model_aliases:
-            model = cls.model_aliases[model]
+        model = cls.get_model(model) if model in (cls.model_aliases or {}) else model
         async for chunk in cls._generate_image(
             model=model,
             alias=alias,

@@ -13,7 +13,7 @@ from ..helper import format_media_prompt
 from .DDGS import DDGS, SearchResults, SearchResultEntry
 from .SearXNG import SearXNG
 from ... import debug
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 
 async def search(
@@ -52,7 +52,7 @@ async def search(
             used_words=used_words,
         )
 
-    return await anext(
+    return cast(SearchResults, await anext(
         DDGS.create_async_generator(
             provider,
             [],
@@ -64,7 +64,7 @@ async def search(
             region=region,
             backend=backend,
         )
-    )
+    ))
 
 
 class CachedSearch(AsyncGeneratorProvider, AuthFileMixin):
@@ -79,14 +79,14 @@ class CachedSearch(AsyncGeneratorProvider, AuthFileMixin):
         Combines search results with the user prompt, using caching for improved efficiency.
         """
         prompt = format_media_prompt(messages, prompt)
-        search_parameters = [
+        allowed_parameters = [
             "max_results",
             "max_words",
             "add_text",
             "timeout",
             "region",
         ]
-        search_parameters = {k: v for k, v in kwargs.items() if k in search_parameters}
+        search_parameters = {k: v for k, v in kwargs.items() if k in allowed_parameters}
         json_bytes = json.dumps(
             {"model": model, "query": prompt, **search_parameters}, sort_keys=True
         ).encode(errors="ignore")
@@ -113,4 +113,4 @@ class CachedSearch(AsyncGeneratorProvider, AuthFileMixin):
                 with cache_file.open("w") as f:
                     f.write(json.dumps(search_results.get_dict()))
 
-        yield search_results
+        yield search_results  # type: ignore[misc]  # not a ResponseType

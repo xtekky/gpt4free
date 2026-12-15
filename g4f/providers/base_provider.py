@@ -405,7 +405,7 @@ class AsyncGeneratorProvider(AbstractProvider):
 class ProviderModelMixin:
     default_model: Optional[str] = None
     models: list[str] = []
-    model_aliases: Optional[dict[str, str]] = None
+    model_aliases: Optional[dict[str, Union[str, list[str]]]] = None
     models_count: dict[str, Any] = {}
     image_models: list[Any] = []
     vision_models: list[Any] = []

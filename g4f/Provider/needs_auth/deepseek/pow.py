@@ -23,11 +23,11 @@ class DeepSeekHash:
     """Custom SHA3 hash solver using WebAssembly."""
 
     def __init__(self) -> None:
-        self.instance = None
-        self.memory = None
-        self.store = None
+        self.instance: Any = None
+        self.memory: Any = None
+        self.store: Any = None
 
-    def init(self, wasm_path: str):
+    def init(self, wasm_path: str) -> "DeepSeekHash":
         if not has_wasmtime_and_numpy:
             raise ImportError("wasmtime and numpy are required for PoW solving")
 

@@ -15,7 +15,8 @@ class Reka(AbstractProvider):
     needs_auth = True
     supports_stream = True
     default_vision_model = "reka"
-    cookies = {}
+    cookies: dict[str, str] = {}
+    proxy: Optional[str] = None
 
     @classmethod
     def create_completion(
@@ -38,7 +39,7 @@ class Reka(AbstractProvider):
                 raise ValueError(
                     f"No appSession found in cookies for {cls.domain}, log in or provide bearer_auth"
                 )
-            api_key = cls.get_access_token(cls)
+            api_key = cls.get_access_token()
 
         conversation = []
         for message in messages:
@@ -50,7 +51,7 @@ class Reka(AbstractProvider):
             )
 
         if image:
-            image_url = cls.upload_image(cls, api_key, image)
+            image_url = cls.upload_image(api_key, image)
             conversation[-1]["image_url"] = image_url
             conversation[-1]["media_type"] = "image"
 
@@ -98,7 +99,8 @@ class Reka(AbstractProvider):
 
                 tokens = token_data
 
-    def upload_image(cls, access_token, image: ImageType) -> str:
+    @classmethod
+    def upload_image(cls, access_token: str, image: ImageType) -> str:
         boundary_token = os.urandom(8).hex()
 
         headers = {
@@ -133,9 +135,10 @@ class Reka(AbstractProvider):
             data=data.encode("latin-1"),
         )
 
-        return response.json()["media_url"]
+        return str(response.json()["media_url"])
 
-    def get_access_token(cls):
+    @classmethod
+    def get_access_token(cls) -> str:
         headers = {
             "accept": "*/*",
             "accept-language": "en,fr-FR;q=0.9,fr;q=0.8,es-ES;q=0.7,es;q=0.6,en-US;q=0.5,am;q=0.4,de;q=0.3",
@@ -158,7 +161,7 @@ class Reka(AbstractProvider):
                 proxies=cls.proxy,
             )
 
-            return response.json()["accessToken"]
+            return str(response.json()["accessToken"])
 
         except Exception as e:
             raise ValueError(

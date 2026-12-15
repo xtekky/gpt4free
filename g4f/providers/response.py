@@ -4,7 +4,7 @@ import re
 import base64
 import html
 import json
-from typing import Any, Dict, List, Optional, TypeVar, Union
+from typing import Any, Dict, List, Optional, TypeVar, Union, TYPE_CHECKING
 from abc import abstractmethod
 from urllib.parse import quote, unquote
 
@@ -301,7 +301,10 @@ class Usage(JsonMixin, HiddenResponse):
 
 
 class AuthResult(JsonMixin, HiddenResponse):
-    pass
+    # Providers store arbitrary fields on it (set from keyword arguments).
+    if TYPE_CHECKING:
+        def __getattr__(self, name: str) -> Any: ...
+        def __setattr__(self, name: str, value: Any) -> None: ...
 
 
 class TitleGeneration(HiddenResponse):
@@ -481,7 +484,10 @@ class BaseConversation(ResponseType):
 
 
 class JsonConversation(BaseConversation, JsonMixin):
-    pass
+    # Providers store arbitrary fields on it (set from keyword arguments).
+    if TYPE_CHECKING:
+        def __getattr__(self, name: str) -> Any: ...
+        def __setattr__(self, name: str, value: Any) -> None: ...
 
 
 class SynthesizeData(HiddenResponse, JsonMixin):

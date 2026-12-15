@@ -41,7 +41,7 @@ class BlackForestLabs_Flux1Dev(AsyncGeneratorProvider, ProviderModelMixin):
         session: StreamSession,
         conversation: JsonConversation,
         data: Optional[list[Any]] = None,
-    ):
+    ) -> Any:
         headers = {
             "accept": "application/json",
             "content-type": "application/json",
@@ -95,13 +95,13 @@ class BlackForestLabs_Flux1Dev(AsyncGeneratorProvider, ProviderModelMixin):
     ) -> AsyncResult:
         async with StreamSession(impersonate="chrome", proxy=proxy) as session:
             prompt = format_media_prompt(messages, prompt)
-            data = use_aspect_ratio({"width": width, "height": height}, aspect_ratio)
+            size = use_aspect_ratio({"width": width, "height": height}, aspect_ratio)
             data = [
                 prompt,
                 seed,
                 randomize_seed,
-                data.get("width"),
-                data.get("height"),
+                size.get("width"),
+                size.get("height"),
                 guidance_scale,
                 num_inference_steps,
             ]

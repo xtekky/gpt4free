@@ -5,7 +5,7 @@ import base64
 import os
 from urllib.parse import urlencode, quote
 
-from ...typing import AsyncResult, Messages, ImageType
+from ...typing import AsyncResult, Messages, ImageType, MediaListType
 from ...requests import StreamSession, raise_for_status
 from ...providers.response import (
     ProviderInfo,
@@ -36,10 +36,10 @@ DEEP_RESEARCH_TIMEOUT = 600
 class Conversation(JsonConversation):
     """Manages session state for Brave Search Ask."""
 
-    conversation_id: str = None
-    symmetric_key: str = None
-    nonce: str = None
-    sig: str = None
+    conversation_id: Optional[str] = None
+    symmetric_key: Optional[str] = None
+    nonce: Optional[str] = None
+    sig: Optional[str] = None
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
@@ -91,7 +91,7 @@ class BraveSearch(AsyncGeneratorProvider, ProviderModelMixin):
         - remaining elements are values referenced by those indices
         - The "token" field contains a nested schema with q/nonce/sig indices
         """
-        result = {}
+        result: dict[str, Any] = {}
 
         if raw_json.get("type") != "data" or "nodes" not in raw_json:
             return result
@@ -128,7 +128,7 @@ class BraveSearch(AsyncGeneratorProvider, ProviderModelMixin):
         return result
 
     @classmethod
-    def _process_research_event(cls, event: dict[str, Any]):
+    def _process_research_event(cls, event: dict[str, Any]) -> Optional[Reasoning]:
         """
         Process a Deep Research 'research' event and return
         a Reasoning object for status display, or None.
@@ -207,13 +207,14 @@ class BraveSearch(AsyncGeneratorProvider, ProviderModelMixin):
         if not prompt:
             for message in reversed(messages):
                 if message["role"] == "user":
-                    prompt = message["content"]
-                    if isinstance(prompt, list):
+                    content: Any = message["content"]
+                    prompt = content
+                    if isinstance(content, list):
                         prompt = (
                             "\n".join(
                                 [
                                     item.get("text", "")
-                                    for item in prompt
+                                    for item in content
                                     if isinstance(item, dict)
                                 ]
                             )

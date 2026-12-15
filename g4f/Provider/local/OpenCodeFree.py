@@ -32,7 +32,7 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Optional, NoReturn
 
 from ...typing import AsyncResult, Messages, MediaListType
 from ...errors import MissingRequirementsError, RateLimitError, ResponseError
@@ -167,7 +167,8 @@ class OpenCodeFree(AsyncGeneratorProvider, ProviderModelMixin):
             ]
             for index, (data, filename) in enumerate(media or []):
                 data = to_bytes(data)
-                extension = (is_data_an_media(data, filename) or "image/png").split("/")[-1]
+                media_type = is_data_an_media(data, filename)
+                extension = (media_type if isinstance(media_type, str) else "image/png").split("/")[-1]
                 path = Path(workdir) / f"attachment-{index}.{extension}"
                 path.write_bytes(data)
                 args += ["--file", str(path)]
@@ -180,6 +181,7 @@ class OpenCodeFree(AsyncGeneratorProvider, ProviderModelMixin):
                 env=_cli_env(),
                 limit=64 * 1024 * 1024,
             )
+            assert proc.stdin is not None  # stdin=PIPE
             try:
                 proc.stdin.write(prompt.encode())
                 await proc.stdin.drain()
@@ -197,6 +199,7 @@ class OpenCodeFree(AsyncGeneratorProvider, ProviderModelMixin):
         usage = {"input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0}
         finish = None
         got_text = False
+        assert proc.stdout is not None and proc.stderr is not None  # PIPE
         while True:
             line = await asyncio.wait_for(proc.stdout.readline(), timeout)
             if not line:
@@ -231,10 +234,10 @@ class OpenCodeFree(AsyncGeneratorProvider, ProviderModelMixin):
                 completion_tokens=usage["output_tokens"] + usage["reasoning_tokens"],
                 completion_tokens_details={"reasoning_tokens": usage["reasoning_tokens"]},
             )
-        yield FinishReason(FINISH_REASONS.get(finish, "stop"))
+        yield FinishReason(FINISH_REASONS.get(finish or "", "stop"))
 
     @staticmethod
-    def _raise(error: dict[str, Any]):
+    def _raise(error: dict[str, Any]) -> NoReturn:
         message = error.get("message") or json.dumps(error)
         if error.get("status") == 429 or "limit" in str(error.get("type", "")):
             retry_after = error.get("retryAfterMs")

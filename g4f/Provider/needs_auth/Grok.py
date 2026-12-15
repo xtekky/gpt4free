@@ -184,7 +184,7 @@ class Grok(AsyncAuthedProvider, ProviderModelMixin):
                 "x_grok": x_grok,
             },
         }
-        message = {"event": event}
+        message: dict[str, Any] = {"event": event}
         if conversation is not None and conversation.conversation_id:
             # Resume an existing conversation (matches the captured client trace)
             conversation_id = conversation.conversation_id

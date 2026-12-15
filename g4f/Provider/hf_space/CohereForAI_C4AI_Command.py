@@ -96,7 +96,7 @@ class CohereForAI_C4AI_Command(AsyncGeneratorProvider, ProviderModelMixin):
         ) as session:
             system_prompt = "\n".join(
                 [
-                    message["content"]
+                    str(message["content"])
                     for message in messages
                     if message["role"] == "system"
                 ]

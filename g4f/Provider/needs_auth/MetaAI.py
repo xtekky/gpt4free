@@ -40,8 +40,8 @@ class MetaAI(AsyncGeneratorProvider, ProviderModelMixin):
         self.session = ClientSession(
             connector=get_connector(connector, proxy), headers=DEFAULT_HEADERS
         )
-        self.cookies: Cookies = None
-        self.access_token: str = None
+        self.cookies: Optional[Cookies] = None
+        self.access_token: Optional[str] = None
 
     @classmethod
     async def create_async_generator(
@@ -91,14 +91,14 @@ class MetaAI(AsyncGeneratorProvider, ProviderModelMixin):
         if self.access_token is None:
             url = "https://www.meta.ai/api/graphql/"
             payload = {"lsd": self.lsd, "fb_dtsg": self.dtsg}
-            headers = {"x-fb-lsd": self.lsd}
+            headers: dict[str, Any] = {"x-fb-lsd": self.lsd}
         else:
             url = "https://graph.meta.ai/graphql?locale=user"
             payload = {"access_token": self.access_token}
             headers = {}
         headers = {
             "content-type": "application/x-www-form-urlencoded",
-            "cookie": format_cookies(self.cookies),
+            "cookie": format_cookies(self.cookies or {}),
             "origin": "https://www.meta.ai",
             "referer": "https://www.meta.ai/",
             "x-asbd-id": "129477",
@@ -184,9 +184,9 @@ class MetaAI(AsyncGeneratorProvider, ProviderModelMixin):
             if fetch_id is not None:
                 sources = await self.fetch_sources(fetch_id)
                 if sources is not None:
-                    yield sources
+                    yield sources  # type: ignore[misc]  # streamed as text
 
-    async def update_cookies(self, cookies: Optional[Cookies] = None):
+    async def update_cookies(self, cookies: Optional[Cookies] = None) -> None:
         async with self.session.get(
             "https://www.meta.ai/", cookies=cookies
         ) as response:
@@ -195,11 +195,12 @@ class MetaAI(AsyncGeneratorProvider, ProviderModelMixin):
             if "AbraGeoBlockedError" in text:
                 raise AbraGeoBlockedError("Meta AI isn't available yet in your country")
             if cookies is None:
-                cookies = {
+                values = {
                     "_js_datr": self.extract_value(text, "_js_datr"),
                     "abra_csrf": self.extract_value(text, "abra_csrf"),
                     "datr": self.extract_value(text, "datr"),
                 }
+                cookies = {key: value for key, value in values.items() if value is not None}
             self.lsd = self.extract_value(
                 text, start_str='"LSD",[],{"token":"', end_str='"}'
             )
@@ -208,11 +209,11 @@ class MetaAI(AsyncGeneratorProvider, ProviderModelMixin):
             )
             self.cookies = cookies
 
-    async def fetch_sources(self, fetch_id: str) -> Sources:
+    async def fetch_sources(self, fetch_id: str) -> Optional[Sources]:
         if self.access_token is None:
             url = "https://www.meta.ai/api/graphql/"
             payload = {"lsd": self.lsd, "fb_dtsg": self.dtsg}
-            headers = {"x-fb-lsd": self.lsd}
+            headers: dict[str, Any] = {"x-fb-lsd": self.lsd}
         else:
             url = "https://graph.meta.ai/graphql?locale=user"
             payload = {"access_token": self.access_token}
@@ -246,9 +247,12 @@ class MetaAI(AsyncGeneratorProvider, ProviderModelMixin):
                         return Sources(searchResults["references"])
             except (KeyError, TypeError, json.JSONDecodeError):
                 raise RuntimeError(f"Response: {text}")
+        return None
 
     @staticmethod
-    def extract_value(text: str, key: Optional[str] = None, start_str=None, end_str='",') -> str:
+    def extract_value(
+        text: str, key: Optional[str] = None, start_str: Optional[str] = None, end_str: str = '",'
+    ) -> Optional[str]:
         if start_str is None:
             start_str = f'{key}":{{"value":"'
         start = text.find(start_str)
@@ -257,6 +261,7 @@ class MetaAI(AsyncGeneratorProvider, ProviderModelMixin):
             end = text.find(end_str, start)
             if end >= 0:
                 return text[start:end]
+        return None
 
 
 def generate_offline_threading_id() -> str:

@@ -149,9 +149,9 @@ Examples:
     # Logout command
     subparsers.add_parser("logout", help="Remove saved credentials")
 
-    args = parser.parse_args(args)
+    options = parser.parse_args(args)
 
-    if args.command == "login":
+    if options.command == "login":
         try:
             await QwenCode.login()
         except KeyboardInterrupt:
@@ -161,12 +161,13 @@ Examples:
             print(f"\n❌ Login failed: {e}")
             sys.exit(1)
 
-    elif args.command == "status":
+    elif options.command == "status":
         print("\nQwenCode Authentication Status")
         print("=" * 40)
 
         if QwenCode.has_credentials():
             creds_path = QwenCode.get_credentials_path()
+            assert creds_path is not None  # has_credentials() checked it
             print(f"✓ Credentials found at: {creds_path}")
 
             try:
@@ -193,7 +194,7 @@ Examples:
 
         print()
 
-    elif args.command == "logout":
+    elif options.command == "logout":
         print("\nQwenCode Logout")
         print("=" * 40)
 

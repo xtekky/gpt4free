@@ -30,3 +30,15 @@ class TestCohereModels(unittest.TestCase):
             self.assertEqual(Cohere.vision_models, ["command-a"])
         load.assert_called_once()
         self.assertEqual(get.call_args.kwargs["headers"], {"Authorization": "Bearer stored"})
+
+
+class TestAzureMissingKey(unittest.IsolatedAsyncioTestCase):
+    async def test_missing_key_names_the_support_server(self):
+        from g4f.Provider.needs_auth.Azure import Azure
+
+        with patch.object(Azure, "routes", {"gpt-x": "https://example.invalid/chat"}), \
+             patch.object(Azure, "api_keys", {"other-model": "key"}):
+            with self.assertRaises(ValueError) as caught:
+                async for _ in Azure.create_async_generator("gpt-x", [{"role": "user", "content": "hi"}]):
+                    pass
+        self.assertIn("discord.gg", str(caught.exception))

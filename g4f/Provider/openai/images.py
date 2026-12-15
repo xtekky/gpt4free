@@ -1,3 +1,4 @@
+from typing import Any, Optional, AsyncIterator
 """Resolve image assets from the requested turn of a ChatGPT conversation."""
 
 import asyncio
@@ -7,7 +8,10 @@ from ...providers.response import ImagePreview, ImageResponse
 from ...requests.raise_for_status import raise_for_status
 
 
-async def download_image(session, auth, element, prompt, conversation_id, status, base_url='https://chatgpt.com'):
+async def download_image(
+    session: Any, auth: Any, element: Any, prompt: Optional[str], conversation_id: Optional[str],
+    status: Optional[str], base_url: str = 'https://chatgpt.com',
+) -> Optional[ImageResponse]:
     if prompt is None and isinstance(element, dict):
         prompt = element.get('metadata', {}).get('dalle', {}).get('prompt')
     pointer = element.get('asset_pointer') if isinstance(element, dict) else element
@@ -36,10 +40,11 @@ async def download_image(session, auth, element, prompt, conversation_id, status
     return result_type([url], prompt or '', {'status': status, 'headers': auth.headers})
 
 
-def turn_messages(record, user_message_id):
+def turn_messages(record: dict[str, Any], user_message_id: Optional[str]) -> list[dict[str, Any]]:
     mapping = record.get('mapping') or {}
     node_id = record.get('current_node')
-    messages, seen = [], set()
+    messages: list[dict[str, Any]] = []
+    seen: set[str] = set()
     while node_id and node_id not in seen and len(seen) < len(mapping):
         seen.add(node_id)
         node = mapping.get(node_id) or {}
@@ -52,21 +57,24 @@ def turn_messages(record, user_message_id):
     return []  # Never use an image from another turn or branch.
 
 
-async def poll_images(session, auth, conversation_id, user_message_id, prompt='', timeout=180,
-                      poll_interval=2, base_url='https://chatgpt.com'):
+async def poll_images(session: Any, auth: Any, conversation_id: Optional[str], user_message_id: Optional[str],
+                      prompt: Optional[str] = '', timeout: float = 180,
+                      poll_interval: float = 2, base_url: str = 'https://chatgpt.com') -> AsyncIterator[ImageResponse]:
     if not conversation_id or not user_message_id:
         raise ResponseError('ChatGPT returned no conversation or message id for image generation')
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout
 
-    async def read_conversation():
+    async def read_conversation() -> dict[str, Any]:
         async with session.get(f'{base_url}/backend-api/conversation/{conversation_id}', headers=auth.headers) as response:
             await raise_for_status(response)
-            return await response.json()
+            record: dict[str, Any] = await response.json()
+            return record
 
     while loop.time() < deadline:
         record = await asyncio.wait_for(read_conversation(), timeout=max(0, deadline - loop.time()))
-        images, seen = [], set()
+        images: list[ImageResponse] = []
+        seen: set[Any] = set()
         messages = turn_messages(record, user_message_id)
         for message in messages:
             if message.get('author', {}).get('role') not in ('assistant', 'tool'):
