@@ -62,6 +62,7 @@ class ProviderLoader:
         "HuggingSpace",
         "Arena",
         "Local",
+        "LlamaCpp",
         "MarkItDown",
         "MetaAI",
         "MetaAIAccount",

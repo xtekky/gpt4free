@@ -35,6 +35,8 @@ from .test_retry_after import *
 from .test_cache_tools_opencode import *
 from .test_browser_lifetime import *
 from .test_provider_login import *
+from .test_github_copilot_responses import *
+from .test_local_llamacpp import *
 try:
     from .test_api_auth import *
 except ImportError:
