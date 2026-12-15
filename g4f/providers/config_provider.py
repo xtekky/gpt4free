@@ -57,7 +57,7 @@ import re
 import time
 import operator
 from dataclasses import dataclass, field
-from typing import Any, Optional, Dict, List, Tuple
+from typing import Any, Callable, Optional, Dict, List, Tuple
 
 try:
     import yaml
@@ -175,7 +175,7 @@ class ErrorCounter:
 # Condition evaluation
 # ---------------------------------------------------------------------------
 
-_OPS: Dict[str, "Callable"] = {
+_OPS: Dict[str, Callable[[Any, Any], Any]] = {
     ">": operator.gt,
     "<": operator.lt,
     ">=": operator.ge,
@@ -196,8 +196,11 @@ _TOKEN_RE = re.compile(
 )
 
 
-def _tokenize(expr: str) -> List[Tuple[str, str]]:
-    tokens = []
+_Tokens = List[Tuple[Optional[str], str]]
+
+
+def _tokenize(expr: str) -> _Tokens:
+    tokens: _Tokens = []
     for m in _TOKEN_RE.finditer(expr.strip()):
         kind = m.lastgroup
         tokens.append((kind, m.group()))
@@ -205,13 +208,13 @@ def _tokenize(expr: str) -> List[Tuple[str, str]]:
 
 
 def _parse_expr(
-    tokens: List[Tuple[str, str]], pos: int, variables: Dict[str, float]
-) -> Tuple[bool, int]:
+    tokens: _Tokens, pos: int, variables: Dict[str, Any]
+) -> Tuple[Any, int]:
     """Recursive-descent parser for ``and``/``or``/``not``/comparisons."""
     return _parse_or(tokens, pos, variables)
 
 
-def _parse_or(tokens, pos, variables):
+def _parse_or(tokens: _Tokens, pos: int, variables: Dict[str, Any]) -> Tuple[Any, int]:
     left, pos = _parse_and(tokens, pos, variables)
     while pos < len(tokens) and tokens[pos] == ("kw", "or"):
         pos += 1
@@ -220,7 +223,7 @@ def _parse_or(tokens, pos, variables):
     return left, pos
 
 
-def _parse_and(tokens, pos, variables):
+def _parse_and(tokens: _Tokens, pos: int, variables: Dict[str, Any]) -> Tuple[Any, int]:
     left, pos = _parse_not(tokens, pos, variables)
     while pos < len(tokens) and tokens[pos] == ("kw", "and"):
         pos += 1
@@ -229,7 +232,7 @@ def _parse_and(tokens, pos, variables):
     return left, pos
 
 
-def _parse_not(tokens, pos, variables):
+def _parse_not(tokens: _Tokens, pos: int, variables: Dict[str, Any]) -> Tuple[Any, int]:
     if pos < len(tokens) and tokens[pos] == ("kw", "not"):
         pos += 1
         val, pos = _parse_not(tokens, pos, variables)
@@ -237,7 +240,7 @@ def _parse_not(tokens, pos, variables):
     return _parse_comparison(tokens, pos, variables)
 
 
-def _parse_comparison(tokens, pos, variables):
+def _parse_comparison(tokens: _Tokens, pos: int, variables: Dict[str, Any]) -> Tuple[Any, int]:
     if pos < len(tokens) and tokens[pos][0] == "lp":
         pos += 1  # consume '('
         val, pos = _parse_or(tokens, pos, variables)
@@ -257,7 +260,7 @@ def _parse_comparison(tokens, pos, variables):
     return bool(left_val), pos
 
 
-def _parse_atom(tokens, pos, variables):
+def _parse_atom(tokens: _Tokens, pos: int, variables: Dict[str, Any]) -> Tuple[Any, int]:
     if pos >= len(tokens):
         raise ValueError("Unexpected end of condition expression")
 
@@ -322,7 +325,7 @@ def evaluate_condition(
     Raises :class:`ValueError` on parse errors.
     """
     quota_dict = quota if isinstance(quota, dict) else {}
-    variables: Dict[str, object] = {
+    variables: Dict[str, Any] = {
         # Full quota dict – supports quota.balance, quota.credits.remaining, etc.
         "quota": quota_dict,
         # Convenience shorthand: "balance" → quota["balance"] (PollinationsAI compat)
@@ -333,7 +336,7 @@ def evaluate_condition(
     if not tokens:
         return True
     result, _ = _parse_expr(tokens, 0, variables)
-    return result
+    return bool(result)
 
 
 # ---------------------------------------------------------------------------
@@ -348,7 +351,7 @@ class ProviderRouteConfig:
     provider: str
     """Provider class name (e.g. ``"OpenaiAccount"``)."""
 
-    model: str = ""
+    model: Optional[str] = ""
     """Model name passed to the provider.  Defaults to the route model name."""
 
     condition: Optional[str] = None
@@ -458,7 +461,7 @@ class RouterConfig:
 # ---------------------------------------------------------------------------
 
 
-def _resolve_provider(provider_name: str):
+def _resolve_provider(provider_name: str) -> Any:
     """Resolve a provider name string to a provider class."""
     from ..Provider import ProviderLoader
 
@@ -470,7 +473,7 @@ def _resolve_provider(provider_name: str):
     raise ValueError(f"Provider not found: {provider_name!r}")
 
 
-async def _get_quota_cached(provider) -> Optional[dict[str, Any]]:
+async def _get_quota_cached(provider: Any) -> Optional[dict[str, Any]]:
     """Return quota info for *provider*, using the cache when possible."""
     name = getattr(provider, "__name__", str(provider))
     cached = QuotaCache.get(name)
@@ -479,7 +482,7 @@ async def _get_quota_cached(provider) -> Optional[dict[str, Any]]:
     if not hasattr(provider, "get_quota"):
         return None
     try:
-        quota = await provider.get_quota()
+        quota: Optional[dict[str, Any]] = await provider.get_quota()
         if quota is not None:
             QuotaCache.set(name, quota)
         return quota
@@ -490,7 +493,7 @@ async def _get_quota_cached(provider) -> Optional[dict[str, Any]]:
 
 def _check_condition(
     route_cfg: ProviderRouteConfig,
-    provider,
+    provider: Any,
     quota: Optional[dict[str, Any]],
 ) -> bool:
     """Return ``True`` if the provider satisfies the route condition."""
@@ -522,8 +525,9 @@ class ConfigModelProvider(AsyncGeneratorProvider):
         self._route_config = route_config
         self.__name__ = f"ConfigRouter[{route_config.name}]"
 
-    # Make it usable as an instance (not just a class)
-    async def create_async_generator(
+    # Make it usable as an instance (not just a class); the base declares a
+    # classmethod, hence the ignore.
+    async def create_async_generator(  # type: ignore[override]
         self,
         model: str,
         messages: Messages,

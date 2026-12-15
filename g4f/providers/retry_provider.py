@@ -18,10 +18,10 @@ from ..errors import (
     MissingAuthError,
     NoValidHarFileError,
 )
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 
-def _resolve_model(provider: Type[BaseProvider], model: str) -> str:
+def _resolve_model(provider: Any, model: str) -> Optional[str]:
     alias = model or getattr(provider, "default_model", None)
     # Only consult the alias map for an explicitly requested model.  Looking
     # up an empty model would replace a provider's default_model with "" and
@@ -33,13 +33,13 @@ def _resolve_model(provider: Type[BaseProvider], model: str) -> str:
         alias = aliases.get(model, model)
     if isinstance(alias, list):
         alias = random.choice(alias)
-    return alias
+    return cast(Optional[str], alias)
 
 
 def _prepare_provider_kwargs(
-    provider: Type[BaseProvider],
-    api_key,
-    conversation: JsonConversation,
+    provider: Any,
+    api_key: Any,
+    conversation: Optional[JsonConversation],
     kwargs: dict[str, Any],
 ) -> dict[str, Any]:
     extra_body = kwargs.copy()
@@ -65,7 +65,7 @@ class RotatedProvider(BaseRetryProvider):
     """
 
     def __init__(
-        self, providers: List[Type[BaseProvider]], shuffle: bool = True
+        self, providers: List[Any], shuffle: bool = True
     ) -> None:
         """
         Initialize the RotatedProvider.
@@ -94,9 +94,9 @@ class RotatedProvider(BaseRetryProvider):
         self.providers = available + cooling_down
 
         self.current_index = 0
-        self.last_provider: Type[BaseProvider] = None
+        self.last_provider: Optional[Any] = None
 
-    def _get_current_provider(self) -> Type[BaseProvider]:
+    def _get_current_provider(self) -> Any:
         """Gets the provider at the current index."""
         p = self.providers[self.current_index]
         if isinstance(p, str):
@@ -222,7 +222,7 @@ class ProviderCircuitBreaker:
 
 class IterListProvider(BaseRetryProvider):
     def __init__(
-        self, providers: List[Type[BaseProvider]] = [], shuffle: bool = True
+        self, providers: List[Any] = [], shuffle: bool = True
     ) -> None:
         """
         Initialize the BaseRetryProvider.
@@ -235,7 +235,7 @@ class IterListProvider(BaseRetryProvider):
         self.providers = providers
         self.shuffle = shuffle
         self.working = True
-        self.last_provider: Type[BaseProvider] = None
+        self.last_provider: Optional[Any] = None
 
     async def create_async_generator(
         self,
@@ -282,8 +282,8 @@ class IterListProvider(BaseRetryProvider):
 
         raise_exceptions(exceptions)
 
-    def get_providers(self, ignored: list[str] = []) -> list[ProviderType]:
-        resolved_providers = []
+    def get_providers(self, ignored: list[str] = []) -> list[Any]:
+        resolved_providers: list[Any] = []
         from ..Provider import __getattr__
 
         for p in self.providers:
@@ -313,7 +313,7 @@ class IterListProvider(BaseRetryProvider):
 class RetryProvider(IterListProvider):
     def __init__(
         self,
-        providers: List[Type[BaseProvider]],
+        providers: List[Any],
         shuffle: bool = True,
         single_provider_retry: bool = False,
         max_retries: int = 3,
@@ -331,9 +331,15 @@ class RetryProvider(IterListProvider):
         self.max_retries = max_retries
 
     async def create_async_generator(
-        self, model: str, messages: Messages, **kwargs: Any
+        self,
+        model: str,
+        messages: Messages,
+        ignored: list[str] = [],
+        api_key: Optional[str] = None,
+        conversation: Optional[JsonConversation] = None,
+        **kwargs: Any,
     ) -> AsyncResult:
-        exceptions = {}
+        exceptions: dict[str, Exception] = {}
         started = False
 
         if self.single_provider_retry:
@@ -348,7 +354,12 @@ class RetryProvider(IterListProvider):
                         f"Using {provider.__name__} provider (attempt {attempt + 1})"
                     )
                     method = get_async_provider_method(provider)
-                    response = method(model=model, messages=messages, **kwargs)
+                    extra_body = dict(kwargs)
+                    if api_key is not None:
+                        extra_body["api_key"] = api_key
+                    if conversation is not None:
+                        extra_body["conversation"] = conversation
+                    response = method(model=model, messages=messages, **extra_body)
                     async for chunk in response:
                         yield chunk
                         if is_content(chunk):
@@ -362,7 +373,8 @@ class RetryProvider(IterListProvider):
             raise_exceptions(exceptions)
         else:
             async for chunk in super().create_async_generator(
-                model, messages, **kwargs
+                model, messages, ignored=ignored, api_key=api_key,
+                conversation=conversation, **kwargs
             ):
                 yield chunk
 
