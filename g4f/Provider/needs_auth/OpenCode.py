@@ -8,7 +8,7 @@ def _is_chat_completions(model: dict[str, Any]) -> bool:
     api = model.get("api")
     if isinstance(api, dict) and api:
         return "chat-completions" in api
-    return model.get("recommended_api", "chat-completions") == "chat-completions"
+    return bool(model.get("recommended_api", "chat-completions") == "chat-completions")
 
 
 def _is_free(model: dict[str, Any]) -> bool:
@@ -43,7 +43,7 @@ class OpenCode(OpenaiTemplate):
     ]
 
     @classmethod
-    def get_models(cls, api_key: Optional[str] = None, **kwargs: Any):
+    def get_models(cls, api_key: Optional[str] = None, **kwargs: Any) -> list[str]:
         models = super().get_models(api_key=api_key, **kwargs)
         if isinstance(models, dict) and models and not getattr(cls, "_filtered", False):
             chat = {

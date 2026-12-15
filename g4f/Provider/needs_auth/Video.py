@@ -37,6 +37,7 @@ class RequestConfig:
             found_urls = await cls.search_flim(prompt)
             if found_urls:
                 return VideoResponse(found_urls, prompt)
+        return None
 
     @classmethod
     async def translate_prompt(cls, prompt: str) -> str:
@@ -102,7 +103,7 @@ class RequestConfig:
             "order_by": "",
             "number_per_pages": 100,
         }
-        urls = []
+        urls: list[str] = []
         try:
             async with ClientSession(headers=FLIM_HEADERS) as session:
                 async with session.post(

@@ -5,7 +5,7 @@ from datetime import datetime, timezone, timedelta
 from ...requests import StreamSession
 from ...providers.response import JsonConversation
 from ...cookies import get_cookies, Cookies
-from typing import Optional
+from typing import Optional, Any
 
 
 async def get_zerogpu_token(
@@ -13,7 +13,7 @@ async def get_zerogpu_token(
     session: StreamSession,
     conversation: JsonConversation,
     cookies: Optional[Cookies] = None,
-):
+) -> tuple[Any, str]:
     zerogpu_uuid = (
         None if conversation is None else getattr(conversation, "zerogpu_uuid", None)
     )

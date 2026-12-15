@@ -269,4 +269,4 @@ class DDGS(AsyncGeneratorProvider):
             used_words = max_words - left_words
             formatted_results.append(entry)
 
-        yield SearchResults(formatted_results, used_words)
+        yield SearchResults(formatted_results, used_words)  # type: ignore[misc]  # not a ResponseType

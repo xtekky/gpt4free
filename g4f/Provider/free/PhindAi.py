@@ -71,5 +71,5 @@ class PhindAi(AsyncProvider, ProviderModelMixin):
                 if not data.get("success"):
                     raise RuntimeError(f"PhindAi API returned success=False: {data}")
 
-                response_text = data.get("data", {}).get("response", "")
+                response_text: str = data.get("data", {}).get("response", "")
                 return response_text

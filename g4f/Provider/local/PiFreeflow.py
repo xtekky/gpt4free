@@ -6,6 +6,7 @@ from typing import Any, Optional
 from urllib.parse import urlsplit
 
 from ..template import OpenaiTemplate
+from ...typing import AsyncResult, Messages
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = "28180"
@@ -113,11 +114,11 @@ class PiFreeflow(OpenaiTemplate):
     async def create_async_generator(
         cls,
         model: str,
-        messages,
+        messages: Messages,
         api_key: Optional[str] = None,
         base_url: Optional[str] = None,
         **kwargs: Any,
-    ):
+    ) -> AsyncResult:
         if api_key is None:
             api_key = get_api_key()
         if base_url is None:

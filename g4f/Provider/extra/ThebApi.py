@@ -43,7 +43,7 @@ class ThebApi(OpenaiTemplate):
         **kwargs: Any,
     ) -> AsyncResult:
         system_message = "\n".join(
-            [message["content"] for message in messages if message["role"] == "system"]
+            [str(message["content"]) for message in messages if message["role"] == "system"]
         )
         messages = [message for message in messages if message["role"] != "system"]
         data = {

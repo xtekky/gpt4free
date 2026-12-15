@@ -51,7 +51,7 @@ class gTTS(AsyncGeneratorProvider, ProviderModelMixin):
 
     default_model = "en-US"
     models = list(models.keys())
-    audio_models = models
+    audio_models = models  # type: ignore[assignment]  # a list of voices
 
     @classmethod
     async def create_async_generator(

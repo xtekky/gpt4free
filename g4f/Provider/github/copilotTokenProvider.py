@@ -28,7 +28,7 @@ class CopilotTokenProvider:
         self.github_client = github_client or GithubOAuth2Client()
         self.shared_manager = SharedTokenManager.getInstance()
         self._copilot_token = None
-        self._copilot_token_expires_at = 0
+        self._copilot_token_expires_at: float = 0
 
     async def get_copilot_token(self) -> Optional[str]:
         """

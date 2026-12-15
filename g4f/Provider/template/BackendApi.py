@@ -13,7 +13,7 @@ from typing import Any, Optional
 
 class BackendApi(AsyncGeneratorProvider, ProviderModelMixin):
     ssl = None
-    headers = {}
+    headers: dict[str, str] = {}
 
     @classmethod
     async def create_async_generator(

@@ -6,16 +6,16 @@ import json
 from urllib.parse import quote
 
 from ....providers.response import JsonMixin
-from typing import Any
+from typing import Any, Optional, Callable, Awaitable
 
 API_PATH = "/v4/api/chat/msg"
 
 
 class CallbackResults(JsonMixin):
     def __init__(self) -> None:
-        self.token: str = None
-        self.path_and_query: str = None
-        self.timestamp: int = None
+        self.token: Optional[str] = None
+        self.path_and_query: Optional[str] = None
+        self.timestamp: Optional[int] = None
 
 
 def hash_function(base_string: str) -> str:
@@ -25,7 +25,7 @@ def hash_function(base_string: str) -> str:
     return hashlib.md5(base_string.encode()).hexdigest()
 
 
-def generate_yy_header(has_search_params_path: str, body_to_yy: dict[str, Any], time: int) -> str:
+def generate_yy_header(has_search_params_path: str, body_to_yy: str, time: int) -> str:
     """
     Python equivalent of the generateYYHeader function.
     """
@@ -42,7 +42,7 @@ def generate_yy_header(has_search_params_path: str, body_to_yy: dict[str, Any], 
     return hash_function(combined_string)
 
 
-def get_body_to_yy(l):
+def get_body_to_yy(l: dict[str, Any]) -> str:
     L = l["msgContent"].replace("\r\n", "").replace("\n", "").replace("\r", "")
     M = hash_function(l["characterID"]) + hash_function(L) + hash_function(l["chatID"])
     M += hash_function("")  # Mimics hashFunction(undefined) in JS
@@ -51,12 +51,12 @@ def get_body_to_yy(l):
     return M
 
 
-def get_body_json(s):
+def get_body_json(s: Any) -> str:
     return json.dumps(s, ensure_ascii=True, sort_keys=True)
 
 
-async def get_browser_callback(auth_result: CallbackResults):
-    async def callback(page: Tab) -> None:
+async def get_browser_callback(auth_result: CallbackResults) -> Callable[[Any], Awaitable[None]]:
+    async def callback(page: Any) -> None:
         while not auth_result.token:
             auth_result.token = await page.evaluate("localStorage.getItem('_token')")
             if not auth_result.token:

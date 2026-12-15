@@ -143,7 +143,7 @@ class Cloudflare(AsyncGeneratorProvider, ProviderModelMixin):
                 await asyncio.sleep(1)
 
             # Setup event queue for console logs
-            q = asyncio.Queue()
+            q: asyncio.Queue[Any] = asyncio.Queue()
             session.add_event_handler("Runtime.consoleAPICalled", q)
 
             # Render messages to the format expected by Cloudflare UI

@@ -35,7 +35,7 @@ class EdgeTTS(AsyncGeneratorProvider, ProviderModelMixin):
             voices = run_async(VoicesManager.create())
             cls.default_model = voices.find(Locale=cls.default_locale)[0]["Name"]
             cls.models = [voice["Name"] for voice in voices.voices]
-            cls.audio_models = cls.models
+            cls.audio_models = cls.models  # type: ignore[assignment]  # a list of voices
         return cls.models
 
     @classmethod
@@ -57,7 +57,7 @@ class EdgeTTS(AsyncGeneratorProvider, ProviderModelMixin):
             if "locale" in audio:
                 voices = voices.find(Locale=audio["locale"])
             elif audio.get("language", cls.default_language) != cls.default_language:
-                if "-" in audio.get("language"):
+                if "-" in str(audio.get("language")):
                     voices = voices.find(Locale=audio.get("language"))
                 else:
                     voices = voices.find(Language=audio.get("language"))

@@ -107,7 +107,7 @@ class CopilotApp(AsyncGeneratorProvider, ProviderModelMixin):
                     }
                     await ws.send_json(send_payload)
 
-                    sources = {}
+                    sources: dict[str, Any] = {}
                     async for msg in ws:
                         if msg.type == aiohttp.WSMsgType.TEXT:
                             data = json.loads(msg.data)
@@ -117,12 +117,12 @@ class CopilotApp(AsyncGeneratorProvider, ProviderModelMixin):
                             elif event == "citation":
                                 sources[data.get("url")] = data
                                 yield SourceLink(
-                                    list(sources.keys()).index(data.get("url")),
+                                    str(list(sources.keys()).index(data.get("url"))),
                                     data.get("url"),
                                 )
                             elif event == "done":
                                 if sources:
-                                    yield Sources(sources.values())
+                                    yield Sources(list(sources.values()))
                                 cls.live += 1
                                 break
                         elif msg.type == aiohttp.WSMsgType.ERROR:

@@ -17,7 +17,7 @@ OAUTH_ISSUER = "https://uts.kiloapps.io"
 OAUTH_BASE_URL = "https://ai-gateway.kilo.ai/api/v1"
 
 
-def is_oauth_token(api_key) -> bool:
+def is_oauth_token(api_key: Any) -> bool:
     """True for an access token issued by Kilo's OAuth server (a JWT)."""
     if not isinstance(api_key, str) or api_key.count(".") != 2:
         return False
@@ -38,15 +38,15 @@ class KiloCode(OpenaiTemplate):
     default_model = "kilo-auto/free"
     default_vision_model = "openrouter/free"
     models_cache_by_auth = True
-    models = {}
+    models: dict[str, Any] = {}  # type: ignore[assignment]  # model details keyed by id
     vision_models = []
     image_models = []
     models_count = {}
-    _catalogues = {}
+    _catalogues: dict[str, Any] = {}
     _catalogue_lock = threading.Lock()
 
     @classmethod
-    def get_models(cls, api_key: Optional[str] = None, base_url: Optional[str] = None, timeout: Optional[int] = None, **kwargs: Any):
+    def get_models(cls, api_key: Optional[str] = None, base_url: Optional[str] = None, timeout: Optional[int] = None, **kwargs: Any) -> Any:
         api_key, _ = AuthManager.resolve_api_key(cls, api_key)
         base_url = (base_url or cls._base_url_for(api_key)).rstrip("/")
         with cls._catalogue_lock:
@@ -75,7 +75,7 @@ class KiloCode(OpenaiTemplate):
         }
 
     @classmethod
-    def _base_url_for(cls, api_key) -> str:
+    def _base_url_for(cls, api_key: Any) -> str:
         return OAUTH_BASE_URL if is_oauth_token(api_key) else cls.base_url
 
     @classmethod

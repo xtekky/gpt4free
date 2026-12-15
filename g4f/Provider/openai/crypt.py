@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Optional
+
 import json
 import base64
 import hashlib
@@ -15,7 +17,7 @@ def pad(data: str) -> bytes:
     return data_bytes + bytes([padding] * padding)
 
 
-def encrypt(data, key):
+def encrypt(data: str, key: str) -> str:
     salt = ""
     salted = ""
     dx = bytes()
@@ -29,7 +31,7 @@ def encrypt(data, key):
         salted += dx.hex()
 
     # Pad the data before encryption
-    data = pad(data)
+    padded = pad(data)
 
     aes = AES.new(
         bytes.fromhex(salted[:64]), AES.MODE_CBC, bytes.fromhex(salted[64:96])
@@ -37,7 +39,7 @@ def encrypt(data, key):
 
     return json.dumps(
         {
-            "ct": base64.b64encode(aes.encrypt(data)).decode(),
+            "ct": base64.b64encode(aes.encrypt(padded)).decode(),
             "iv": salted[64:96],
             "s": salt.encode().hex(),
         }
@@ -50,7 +52,7 @@ def unpad(data: bytes) -> bytes:
     return data[:-padding_value]
 
 
-def decrypt(data: str, key: str):
+def decrypt(data: str, key: str) -> Optional[str]:
     # Parse JSON data
     parsed_data = json.loads(base64.b64decode(data))
     ct = base64.b64decode(parsed_data["ct"])
@@ -65,6 +67,7 @@ def decrypt(data: str, key: str):
 
     aes = AES.new(bytes.fromhex(salted[:64]), AES.MODE_CBC, iv)
 
-    data = aes.decrypt(ct)
-    if data.startswith(b'[{"key":'):
-        return unpad(data).decode()
+    plain = aes.decrypt(ct)
+    if plain.startswith(b'[{"key":'):
+        return unpad(plain).decode()
+    return None

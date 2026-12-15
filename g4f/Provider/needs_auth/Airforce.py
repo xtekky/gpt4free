@@ -18,7 +18,7 @@ class Airforce(OpenaiTemplate):
 
     @classmethod
     async def create_async_generator(
-        cls, model: str, messages: Optional[Messages] = None, **kwargs: Any
+        cls, model: str, messages: Messages, **kwargs: Any
     ) -> AsyncResult:
         ratelimit_message = "Ratelimit Exceeded!"
         buffer = ""

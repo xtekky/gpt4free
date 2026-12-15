@@ -27,7 +27,7 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
     api_endpoint: Optional[str] = None
     supports_message_history = True
     supports_system_message = True
-    default_model = ""
+    default_model: Optional[str] = ""
     fallback_models: list[str] = []
     sort_models = True
     models_needs_auth = False

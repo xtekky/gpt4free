@@ -43,9 +43,10 @@ class YouTube(AsyncGeneratorProvider, ProviderModelMixin):
             video_url = result["url"]
             has_video = False
             for message in messages:
-                if isinstance(message.get("content"), str):
-                    if video_url in message["content"] and (
-                        model == "search" or model in message["content"]
+                content = message.get("content")
+                if isinstance(content, str):
+                    if video_url in content and (
+                        model == "search" or model in content
                     ):
                         has_video = True
                         break
@@ -158,9 +159,9 @@ class YouTubeProvider:
 
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             result = ydl.download([video_url])
-            return ydl.prepare_filename(
+            return str(ydl.prepare_filename(
                 ydl.extract_info(video_url, download=True)
-            ).replace(".webm", ".mp3" if model == "mp3" else ".webm")
+            )).replace(".webm", ".mp3" if model == "mp3" else ".webm")
             # You can get actual file path via ydl.prepare_filename
         # This is a simplified return - usually, you would parse the output or check the directory
         return output_dir

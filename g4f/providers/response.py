@@ -172,7 +172,9 @@ class JsonMixin:
 
 
 class RawResponse(ResponseType, JsonMixin):
-    pass
+    def __str__(self) -> str:
+        """Raw backend data carries no text."""
+        return ""
 
 
 class ObjectMixin:

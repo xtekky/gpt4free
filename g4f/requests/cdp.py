@@ -1396,7 +1396,7 @@ class CDPSession:
         """Return True if the WebSocket is still connected and not closing."""
         return not self._closing and not self._connection_lost and self.ws is not None and not self.ws.closed
 
-    async def start(self):
+    async def start(self) -> Any:
         try:
             result = await self._start()
         except BaseException:

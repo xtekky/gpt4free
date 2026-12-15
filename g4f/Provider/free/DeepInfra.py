@@ -6,6 +6,7 @@ import requests
 from ...requests.cdp import CDPSession
 from ... import debug
 from ..template import OpenaiTemplate
+from ...typing import AsyncResult, Messages
 from typing import Any, Optional
 
 
@@ -125,7 +126,7 @@ async def _get_turnstile_token_async(model: str) -> str:
                 token = await session.evaluate_js(token_js)
                 if token:
                     debug.log(f"[DeepInfra] Token generated on check {i+1}!")
-                    return token
+                    return str(token)
             except (ConnectionError, RuntimeError) as e:
                 if not session.is_alive:
                     debug.log(f"[DeepInfra] Browser session lost during token poll: {e}")
@@ -155,17 +156,17 @@ class DeepInfra(OpenaiTemplate):
     default_model = "zai-org/GLM-5.2"
 
     @classmethod
-    async def get_quota(cls, **kwargs: Any):
+    async def get_quota(cls, **kwargs: Any) -> dict[str, Any]:
         return {}
 
     @classmethod
-    def get_models(cls, **kwargs: Any):
+    def get_models(cls, **kwargs: Any) -> Any:
         if not cls.models:
             url = "https://api.deepinfra.com/models/featured"
             response = requests.get(url, timeout=kwargs.get("timeout", 15))
             models = response.json()
 
-            cls.models = {
+            cls.models = {  # type: ignore[assignment]  # model details keyed by id
                 model["model_name"]: {"id": model["model_name"], **model}
                 for model in models
                 if model.get("type") == "text-generation"
@@ -183,8 +184,13 @@ class DeepInfra(OpenaiTemplate):
 
     @classmethod
     async def create_async_generator(
-        cls, model, messages, api_key=None, headers=None, **kwargs: Any
-    ):
+        cls,
+        model: str,
+        messages: Messages,
+        api_key: Optional[str] = None,
+        headers: Optional[dict[str, str]] = None,
+        **kwargs: Any,
+    ) -> AsyncResult:
         if not api_key or not cls.is_provider_api_key(api_key):
             api_key = None # Ensure no API key is sent for web-page requests
             # Generate a Turnstile token for each request (required without an API key)

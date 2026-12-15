@@ -11,7 +11,7 @@ from typing import Any, Optional
 
 
 class Conversation(JsonConversation):
-    userId: str = None
+    userId: Optional[str] = None
     message_history: Messages = []
 
     def __init__(self, model: str) -> None:
@@ -62,7 +62,7 @@ class Yqcloud(AsyncGeneratorProvider, ProviderModelMixin):
         system_message = ""
         current_messages = conversation.message_history
         if current_messages and current_messages[0]["role"] == "system":
-            system_message = current_messages[0]["content"]
+            system_message = str(current_messages[0]["content"] or "")
             current_messages = current_messages[1:]
 
         async with ClientSession(headers=headers) as session:

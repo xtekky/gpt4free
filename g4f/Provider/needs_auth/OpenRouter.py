@@ -24,7 +24,7 @@ class OpenRouterFree(OpenaiTemplate):
     active_by_default = True
 
     @classmethod
-    def get_models(cls, api_key: Optional[str] = None, **kwargs: Any):
+    def get_models(cls, api_key: Optional[str] = None, **kwargs: Any) -> list[str]:
         models = super().get_models(api_key=api_key, **kwargs)
         models = [
             model

@@ -65,7 +65,7 @@ class ChatGptOss(AsyncGeneratorProvider, ProviderModelMixin):
             elif role == "assistant":
                 prompt_parts.append(f"Assistant: {content}")
             else:
-                prompt_parts.append(content)
+                prompt_parts.append(content or "")
 
         # Use only the last user message if there's no history context
         if len(messages) == 1:

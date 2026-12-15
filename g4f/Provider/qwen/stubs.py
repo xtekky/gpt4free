@@ -1,16 +1,16 @@
 from typing import Any, Dict, Optional, Union
 
 
-class ErrorDataDict(Dict):
+class ErrorDataDict(Dict[str, Any]):
     pass
 
 
-class QwenCredentials(Dict):
+class QwenCredentials(Dict[str, Any]):
     pass
 
 
 class IQwenOAuth2Client:
-    def setCredentials(self, credentials: QwenCredentials):
+    def setCredentials(self, credentials: QwenCredentials) -> None:
         raise NotImplementedError
 
     def getCredentials(self) -> QwenCredentials:

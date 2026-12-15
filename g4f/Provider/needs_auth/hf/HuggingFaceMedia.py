@@ -6,6 +6,7 @@ import random
 import requests
 
 from ....providers.types import Messages
+from ....typing import AsyncResult
 from ....requests import StreamSession, raise_for_status
 from ....errors import ModelNotFoundError, MissingAuthError
 from ....providers.helper import format_media_prompt
@@ -57,7 +58,7 @@ class HuggingFaceMedia(AsyncGeneratorProvider, ProviderModelMixin):
                     new_models.append(model)
                     for provider_data in provider_keys:
                         new_models.append(f"{model}:{provider_data.get('provider')}")
-                cls.task_mapping = {
+                tasks_by_model: dict[str, list[str]] = {
                     model["id"]: [
                         provider.get("task")
                         for provider in model.get("inferenceProviderMapping")
@@ -65,7 +66,7 @@ class HuggingFaceMedia(AsyncGeneratorProvider, ProviderModelMixin):
                     for model in models
                 }
                 cls.task_mapping = {
-                    model: task[0] for model, task in cls.task_mapping.items() if task
+                    model: task[0] for model, task in tasks_by_model.items() if task
                 }
                 prepend_models = []
                 for model, provider_keys in providers.items():
@@ -94,7 +95,7 @@ class HuggingFaceMedia(AsyncGeneratorProvider, ProviderModelMixin):
         return cls.models
 
     @classmethod
-    async def get_mapping(cls, model: str, api_key: Optional[str] = None):
+    async def get_mapping(cls, model: str, api_key: Optional[str] = None) -> dict[str, Any]:
         if model in cls.provider_mapping:
             return cls.provider_mapping[model]
         headers = {
@@ -137,7 +138,7 @@ class HuggingFaceMedia(AsyncGeneratorProvider, ProviderModelMixin):
         # Video Generation
         resolution: str = "480p",
         **kwargs: Any,
-    ):
+    ) -> AsyncResult:
         if not api_key:
             raise MissingAuthError('Add a "api_key"')
         if extra_body is None:
@@ -165,7 +166,7 @@ class HuggingFaceMedia(AsyncGeneratorProvider, ProviderModelMixin):
                 f"Model is not supported: {model} in: {cls.__name__}"
             )
 
-        async def generate(extra_body: dict[str, Any], aspect_ratio: Optional[str] = None):
+        async def generate(extra_body: dict[str, Any], aspect_ratio: Optional[str] = None) -> Any:
             last_response = None
             for provider_key, provider in provider_mapping.items():
                 if selected_provider is not None and selected_provider != provider_key:

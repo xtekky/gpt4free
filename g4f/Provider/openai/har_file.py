@@ -50,7 +50,7 @@ class arkReq:
         self.userAgent = userAgent
 
 
-def get_har_files():
+def get_har_files() -> list[str]:
     if not os.access(get_cookies_dir(), os.R_OK):
         raise NoValidHarFileError("har_and_cookies dir is not readable")
     harPath = []

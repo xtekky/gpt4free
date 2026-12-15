@@ -99,7 +99,7 @@ class GithubOAuth2Client(IGithubOAuth2Client):
                 },
                 data=object_to_urlencoded(body_data),
             ) as resp:
-                resp_json = await resp.json()
+                resp_json: Dict[str, Any] = await resp.json()
 
                 if resp.status != 200:
                     raise Exception(
@@ -138,7 +138,7 @@ class GithubOAuth2Client(IGithubOAuth2Client):
                 },
                 data=object_to_urlencoded(body_data),
             ) as resp:
-                resp_json = await resp.json()
+                resp_json: Dict[str, Any] = await resp.json()
 
                 # Check for OAuth RFC 8628 responses
                 if "error" in resp_json:
@@ -164,4 +164,4 @@ class GithubOAuth2Client(IGithubOAuth2Client):
         if expiry_date is None:
             # GitHub tokens don't expire unless explicitly set
             return True
-        return time.time() * 1000 < expiry_date - TOKEN_REFRESH_BUFFER_MS
+        return bool(time.time() * 1000 < expiry_date - TOKEN_REFRESH_BUFFER_MS)

@@ -36,7 +36,7 @@ def generate_code_challenge(code_verifier: str) -> str:
     return base64.urlsafe_b64encode(digest).decode().rstrip("=")
 
 
-def generatePKCEPair():
+def generatePKCEPair() -> dict[str, str]:
     code_verifier = generate_code_verifier()
     code_challenge = generate_code_challenge(code_verifier)
     return {"code_verifier": code_verifier, "code_challenge": code_challenge}
@@ -113,7 +113,7 @@ class QwenOAuth2Client(IQwenOAuth2Client):
                 },
                 data=object_to_urlencoded(body_data),
             ) as resp:
-                resp_json = await resp.json()
+                resp_json: Dict[str, Any] = await resp.json()
                 if resp.status != 200:
                     raise Exception(
                         f"Device authorization failed {resp.status}: {resp_json}"
@@ -140,7 +140,7 @@ class QwenOAuth2Client(IQwenOAuth2Client):
                 },
                 data=object_to_urlencoded(body_data),
             ) as resp:
-                resp_json = await resp.json()
+                resp_json: Dict[str, Any] = await resp.json()
                 if resp.status != 200:
                     # Check for OAuth RFC 8628 responses
                     if resp.status == 400:
@@ -169,7 +169,7 @@ class QwenOAuth2Client(IQwenOAuth2Client):
                 },
                 data=object_to_urlencoded(body_data),
             ) as resp:
-                resp_json = await resp.json()
+                resp_json: Dict[str, Any] = await resp.json()
                 if resp.status != 200:
                     if resp.status == 400:
                         # Handle token expiration
@@ -181,4 +181,4 @@ class QwenOAuth2Client(IQwenOAuth2Client):
     def isTokenValid(self, credentials: QwenCredentials) -> bool:
         if not credentials.get("expiry_date"):
             return False
-        return time.time() * 1000 < credentials["expiry_date"] - TOKEN_REFRESH_BUFFER_MS
+        return bool(time.time() * 1000 < credentials["expiry_date"] - TOKEN_REFRESH_BUFFER_MS)

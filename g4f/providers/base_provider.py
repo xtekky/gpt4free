@@ -320,7 +320,7 @@ class AsyncGeneratorProvider(AbstractProvider):
     quota_url: Optional[str] = None
     health_url: Optional[str] = None
     quota_lock = threading.Lock()
-    default_reasoning_effort = "none"
+    default_reasoning_effort: Union[str, bool, None] = "none"
 
     @classmethod
     async def get_quota(cls, *, api_key: Optional[str] = None, **kwargs: Any) -> dict[str, Any]:

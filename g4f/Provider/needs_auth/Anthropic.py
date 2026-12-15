@@ -3,7 +3,7 @@ from __future__ import annotations
 import requests
 import json
 import base64
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 from ..helper import filter_none
 from ...typing import AsyncResult, Messages, MediaListType
@@ -47,7 +47,7 @@ class Anthropic(OpenaiTemplate):
     }
 
     @classmethod
-    def get_models(cls, api_key: Optional[str] = None, **kwargs: Any):
+    def get_models(cls, api_key: Optional[str] = None, **kwargs: Any) -> list[str]:
         if not cls.models:
             url = f"https://api.anthropic.com/v1/models"
             response = requests.get(
@@ -93,26 +93,26 @@ class Anthropic(OpenaiTemplate):
         if media is not None:
             insert_images = []
             for image, _ in media:
-                data = to_bytes(image)
+                image_data = to_bytes(image)
                 insert_images.append(
                     {
                         "type": "image",
                         "source": {
                             "type": "base64",
-                            "media_type": is_accepted_format(data),
-                            "data": base64.b64encode(data).decode(),
+                            "media_type": is_accepted_format(image_data),
+                            "data": base64.b64encode(image_data).decode(),
                         },
                     }
                 )
-            messages[-1]["content"] = [
+            messages[-1]["content"] = cast(Any, [
                 *insert_images,
                 {"type": "text", "text": messages[-1]["content"]},
-            ]
+            ])
 
         # Extract system messages
-        system = "\n".join(
+        system: Optional[str] = "\n".join(
             [
-                message["content"]
+                str(message["content"])
                 for message in messages
                 if message.get("role") == "system"
             ]

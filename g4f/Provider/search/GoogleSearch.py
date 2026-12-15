@@ -66,8 +66,9 @@ class GoogleSearch(AsyncGeneratorProvider, ProviderModelMixin):
         finally:
             await session.close()
 
+    @staticmethod
     async def _read_search_results(session: CDPSession) -> list[Any]:
-        return await session.evaluate_js("""
+        results: list[Any] = await session.evaluate_js("""
             (() => {
                 const results = [];
                 const seen = new Set();
@@ -120,3 +121,4 @@ class GoogleSearch(AsyncGeneratorProvider, ProviderModelMixin):
                 return results;
             })()
             """)
+        return results

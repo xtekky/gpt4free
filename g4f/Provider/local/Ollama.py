@@ -164,7 +164,7 @@ class Ollama(OpenaiTemplate):
             return None
 
     @classmethod
-    async def _create_api_key(cls, page) -> Optional[str]:
+    async def _create_api_key(cls, page: Any) -> Optional[str]:
         """Create an ollama.com API key in the signed-in browser tab.
 
         Only for accounts with a plan: the plan named on ollama.com/settings
@@ -199,10 +199,10 @@ class Ollama(OpenaiTemplate):
         except OSError:
             pass
         debug.log("Ollama: API key created")
-        return api_key
+        return str(api_key)
 
     @staticmethod
-    async def _signed_in(page) -> bool:
+    async def _signed_in(page: Any) -> bool:
         """True once ollama.com/settings opens without a redirect to sign-in.
 
         Independent of the session cookie's name, which changed with the
@@ -323,7 +323,7 @@ class Ollama(OpenaiTemplate):
         return f"{host.rstrip('/')}/v1"
 
     @classmethod
-    def get_models(cls, api_key: Optional[str] = None, base_url: Optional[str] = None, **kwargs: Any):
+    def get_models(cls, api_key: Optional[str] = None, base_url: Optional[str] = None, **kwargs: Any) -> list[str]:
         if not cls.models:
             cls.models = []
             if not api_key or AppConfig.disable_custom_api_key:

@@ -9,7 +9,7 @@ from ...requests import StreamResponse
 
 async def raise_for_status(
     response: Union[StreamResponse, ClientResponse], message: Optional[str] = None
-):
+) -> None:
     if response.ok:
         return
     content_type = response.headers.get("content-type", "")

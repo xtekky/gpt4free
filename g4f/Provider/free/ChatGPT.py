@@ -21,8 +21,8 @@ class Conversation(JsonConversation):
 
     def __init__(self, model: str) -> None:
         self.model = model
-        self.conversation_id: str = None
-        self.message_id: str = None
+        self.conversation_id: Optional[str] = None
+        self.message_id: Optional[str] = None
 
 class ChatGPT(AsyncGeneratorProvider, ProviderModelMixin):
     """ChatGPT chat driven entirely by a real browser.
@@ -281,11 +281,11 @@ class ChatGPT(AsyncGeneratorProvider, ProviderModelMixin):
         yield FinishReason("stop")
 
     @staticmethod
-    def _reply_timeout(timeout, prompt: str) -> int:
+    def _reply_timeout(timeout: Optional[int], prompt: str) -> int:
         """Scale the reply timeout with the prompt length.
 
         Long (pasted) prompts take proportionally longer to answer.
         """
         if timeout is None:
             timeout = 180
-        return min(max(timeout, 60 + len(prompt) // 20), 1800)
+        return int(min(max(timeout, 60 + len(prompt) // 20), 1800))

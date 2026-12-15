@@ -14,7 +14,8 @@ try:
 except ImportError:
     has_curl_cffi = False
 
-from ...base_provider import ProviderModelMixin, AsyncAuthedProvider, AuthResult
+from ...base_provider import ProviderModelMixin, AsyncAuthedProvider
+from ....providers.response import AuthResult
 from ...helper import format_prompt, format_media_prompt, get_last_user_message
 from ....typing import AsyncResult, Messages, Cookies, MediaListType
 from ....errors import MissingRequirementsError, MissingAuthError, ResponseError
@@ -42,6 +43,7 @@ class Conversation(JsonConversation):
 
 class HuggingChat(AsyncAuthedProvider, ProviderModelMixin):
     domain = "huggingface.co"
+    text_models: list[str] = []
     origin = f"https://{domain}"
     url = f"{origin}/chat"
 
@@ -119,6 +121,8 @@ class HuggingChat(AsyncAuthedProvider, ProviderModelMixin):
 
         if model not in conversation.models:
             conversationId = cls.create_conversation(session, model)
+            if not conversationId:
+                raise ResponseError(f"No conversation created for model {model}")
             debug.log(f"Conversation created: {json.dumps(conversationId[8:] + '...')}")
             messageId = cls.fetch_message_id(session, conversationId)
             conversation.models[model] = {
@@ -150,7 +154,7 @@ class HuggingChat(AsyncAuthedProvider, ProviderModelMixin):
         }
         data = CurlMime()
         data.addpart("data", data=json.dumps(settings, separators=(",", ":")))
-        for image, filename in merge_media(media, messages):
+        for image, filename in merge_media(media or [], messages):
             data.addpart(
                 "files",
                 filename=f"base64;{filename}",
@@ -188,7 +192,7 @@ class HuggingChat(AsyncAuthedProvider, ProviderModelMixin):
                 yield ImageResponse(
                     url,
                     format_media_prompt(messages, prompt),
-                    options={"cookies": auth_result.cookies},
+                    options={"cookies": getattr(auth_result, "cookies", None)},
                 )
             elif line["type"] == "webSearch" and "sources" in line:
                 sources = Sources(line["sources"])
@@ -198,9 +202,9 @@ class HuggingChat(AsyncAuthedProvider, ProviderModelMixin):
                 yield Reasoning(line.get("token"), status=line.get("status"))
 
     @classmethod
-    def create_conversation(cls, session: Session, model: str):
+    def create_conversation(cls, session: Session, model: str) -> Optional[str]:
         if model in cls.image_models:
-            model = cls.default_model
+            model = cls.default_model or model
         json_data = {
             "model": model,
         }
@@ -211,12 +215,13 @@ class HuggingChat(AsyncAuthedProvider, ProviderModelMixin):
             raise ResponseError(f"{response.text}: Model: {model}")
         raise_for_status(response)
         try:
-            return response.json().get("conversationId")
+            conversation_id: Optional[str] = response.json().get("conversationId")
+            return conversation_id
         except json.JSONDecodeError as e:
             raise MissingAuthError(f"Failed to decode JSON: {e}") from e
 
     @classmethod
-    def fetch_message_id(cls, session: Session, conversation_id: str):
+    def fetch_message_id(cls, session: Session, conversation_id: str) -> Optional[str]:
         response = session.get(f"{cls.url}/api/v2/conversations/{conversation_id}")
         raise_for_status(response)
 
@@ -227,4 +232,4 @@ class HuggingChat(AsyncAuthedProvider, ProviderModelMixin):
             return None
 
         messages_data_list = data.get("messages", [])
-        return messages_data_list[-1]["id"] if messages_data_list else None
+        return str(messages_data_list[-1]["id"]) if messages_data_list else None

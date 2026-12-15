@@ -10,7 +10,7 @@ from ...typing import AsyncResult, Messages
 from typing import Any, Optional
 
 
-def android_local_llm():
+def android_local_llm() -> Any:
     """The Android app's LocalLlm (Java, through Chaquopy), or None.
 
     In the app, llama-server runs on the device and listens on a Unix
@@ -99,7 +99,7 @@ class LlamaCpp(OpenaiTemplate):
             yield chunk
 
     @classmethod
-    async def _android_generator(cls, local_llm, model: str, messages: Messages, **kwargs: Any) -> AsyncResult:
+    async def _android_generator(cls, local_llm: Any, model: str, messages: Messages, **kwargs: Any) -> AsyncResult:
         """Stream from the app's on-device llama-server over its Unix socket."""
         import aiohttp
 

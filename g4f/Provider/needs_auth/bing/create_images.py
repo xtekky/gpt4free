@@ -129,15 +129,15 @@ async def create_images(
                 await asyncio.sleep(1)
             else:
                 break
-    error = None
+    error_message: Optional[str] = None
     try:
-        error = json.loads(text).get("errorMessage")
+        error_message = json.loads(text).get("errorMessage")
     except Exception:
         pass
-    if error == "Pending":
+    if error_message == "Pending":
         raise RuntimeError("Prompt is been blocked")
-    elif error:
-        raise RuntimeError(error)
+    elif error_message:
+        raise RuntimeError(error_message)
     return read_images(text)
 
 

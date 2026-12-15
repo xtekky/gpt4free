@@ -73,6 +73,7 @@ from .test_create_images_provider import *
 from .test_web_search_skip import *
 from .test_locals_provider import *
 from .test_authed_provider import *
+from .test_provider_fixes import *
 # from .test_cdp_parallel import *
 
 unittest.main()

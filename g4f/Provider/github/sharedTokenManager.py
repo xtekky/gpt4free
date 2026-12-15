@@ -47,13 +47,13 @@ class SharedTokenManager(AuthFileMixin):
         self.refresh_promise = None
 
     @classmethod
-    def getInstance(cls):
+    def getInstance(cls) -> "SharedTokenManager":
         with cls._lock:
             if cls._instance is None:
                 cls._instance = cls()
         return cls._instance
 
-    def getCredentialFilePath(self):
+    def getCredentialFilePath(self) -> Path:
         path = Path(os.path.expanduser(f"~/{GITHUB_DIR}/{GITHUB_CREDENTIAL_FILENAME}"))
         if path.is_file():
             return path

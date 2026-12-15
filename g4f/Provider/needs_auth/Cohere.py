@@ -9,6 +9,7 @@ from ...providers.response import FinishReason, Usage
 from ...errors import MissingAuthError
 from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
 from ... import debug
+from ...tools.auth import AuthManager
 from typing import Any, Optional
 
 
@@ -28,7 +29,7 @@ class Cohere(AsyncGeneratorProvider, ProviderModelMixin):
     default_model = "command-r-plus"
 
     @classmethod
-    def get_models(cls, api_key: Optional[str] = None, **kwargs: Any):
+    def get_models(cls, api_key: Optional[str] = None, **kwargs: Any) -> list[str]:
         if not cls.models:
             if not api_key:
                 api_key = AuthManager.load_api_key(cls)
@@ -45,9 +46,9 @@ class Cohere(AsyncGeneratorProvider, ProviderModelMixin):
                 for model in models
                 if "chat" in model.get("endpoints")
             ]
-            cls.vision_models = {
+            cls.vision_models = [
                 model.get("name") for model in models if model.get("supports_vision")
-            }
+            ]
         return cls.models
 
     @classmethod
@@ -148,6 +149,6 @@ class Cohere(AsyncGeneratorProvider, ProviderModelMixin):
         }
 
     @classmethod
-    def raise_error(cls, data: dict[str, Any]):
+    def raise_error(cls, data: dict[str, Any]) -> None:
         if "error" in data:
             raise RuntimeError(f"Cohere API Error: {data['error']}")

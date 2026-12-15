@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import json
-from typing import Any, Optional, AsyncIterator
+from typing import Any, Optional, AsyncIterator, Union
 from aiohttp import ClientSession, FormData
 
 from ....typing import AsyncResult, Messages
@@ -25,7 +25,7 @@ from .... import debug
 
 
 class Conversation(JsonConversation):
-    def __init__(self, token: str, chatID: str, characterID: str = 1) -> None:
+    def __init__(self, token: str, chatID: str, characterID: Union[str, int] = 1) -> None:
         self.token = token
         self.chatID = chatID
         self.characterID = characterID
@@ -93,7 +93,7 @@ class HailuoAI(AsyncAuthedProvider, ProviderModelMixin):
             headers = {
                 "token": token,
                 "yy": generate_yy_header(
-                    auth_result.path_and_query, get_body_to_yy(form_data), timestamp
+                    getattr(auth_result, "path_and_query"), get_body_to_yy(form_data), timestamp
                 ),
             }
             async with session.post(
