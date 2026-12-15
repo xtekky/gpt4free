@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -854,9 +855,19 @@ class TestPaProviderRegistry(unittest.TestCase):
     """Tests for PaProviderRegistry — stable IDs without exposing filenames."""
 
     def setUp(self):
-        """Create a temporary .pa.py file in the workspace for testing."""
+        """Create a temporary .pa.py file in a temporary workspace."""
+        import tempfile
+        from unittest.mock import patch as _patch
         from g4f.mcp.pa_provider import get_workspace_dir, get_pa_registry, _pa_registry
 
+        # A private workspace: scanning the real ~/.g4f/workspace is slow
+        # (it may hold checkouts and large logs) and writing test providers
+        # there races with other test runs.
+        self._tmp = tempfile.TemporaryDirectory()
+        env = _patch.dict(os.environ, {"G4F_DIR": self._tmp.name})
+        env.start()
+        self.addCleanup(env.stop)
+        self.addCleanup(self._tmp.cleanup)
         self.workspace = get_workspace_dir()
         # Force a fresh registry for each test
         import g4f.mcp.pa_provider as _mod
@@ -1281,10 +1292,14 @@ class TestShellExecuteTool(unittest.IsolatedAsyncioTestCase):
     @unittest.skipIf(os.name == "nt", "POSIX shell required")
     async def test_timeout_kills_command(self):
         tool = ShellExecuteTool()
+        started = time.monotonic()
         result = await tool.execute({"command": "sleep 10", "timeout": 0.5})
         self.assertIn("error", result)
         self.assertIn("timed out", result["error"])
         self.assertTrue(result.get("timed_out"))
+        # The child (sleep) is killed with the shell, so the tool returns
+        # promptly instead of waiting for the command to finish.
+        self.assertLess(time.monotonic() - started, 5)
 
     async def test_invalid_timeout(self):
         tool = ShellExecuteTool()

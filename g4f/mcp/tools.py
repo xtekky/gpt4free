@@ -28,6 +28,7 @@ import base64
 import fnmatch
 import json
 import os
+import signal
 import re
 import shutil
 import time
@@ -514,6 +515,25 @@ SHELL_DEFAULT_TIMEOUT = 30.0
 SHELL_MAX_OUTPUT = 40_000
 
 
+async def _kill_process_tree(process: asyncio.subprocess.Process) -> None:
+    """Kill a shell command started with start_new_session, children included.
+
+    Killing only the shell leaves e.g. ``sleep`` running: it keeps the output
+    pipes open, so waiting for the process would block until it exits.
+    """
+    try:
+        if os.name == "posix":
+            os.killpg(process.pid, signal.SIGKILL)
+        else:
+            process.kill()
+    except (OSError, ProcessLookupError):
+        pass
+    try:
+        await asyncio.wait_for(process.wait(), timeout=5)
+    except (asyncio.TimeoutError, OSError):
+        pass
+
+
 class ShellExecuteTool(MCPTool):
     """Shell / terminal command execution tool.
 
@@ -601,6 +621,9 @@ class ShellExecuteTool(MCPTool):
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 stdin=asyncio.subprocess.DEVNULL,
+                # Own process group, so a timeout kills the command's
+                # children too, not only the shell.
+                start_new_session=os.name == "posix",
             )
         except (OSError, ValueError) as exc:
             return {"error": f"Failed to start command: {exc}"}
@@ -610,22 +633,14 @@ class ShellExecuteTool(MCPTool):
                 process.communicate(), timeout=timeout
             )
         except asyncio.TimeoutError:
-            try:
-                process.kill()
-                await process.wait()
-            except OSError:
-                pass
+            await _kill_process_tree(process)
             return {
                 "error": f"Command timed out after {timeout:g}s and was killed",
                 "command": str(command),
                 "timed_out": True,
             }
         except Exception as exc:
-            try:
-                process.kill()
-                await process.wait()
-            except OSError:
-                pass
+            await _kill_process_tree(process)
             return {"error": f"Command execution failed: {exc}"}
 
         def _decode(data: Optional[bytes]) -> str:
