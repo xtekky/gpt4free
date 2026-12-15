@@ -43,7 +43,7 @@ from ..providers.base_provider import (
 from ..cookies import get_cache_path
 from ..config import AppConfig
 from .web_search import do_search, get_search_message
-from .auth import AuthManager
+from .auth import AuthManager as AuthManager
 from .tool_support import normalize_tool_defs, normalize_tool_calls
 from .. import debug
 from ..providers.retry_after import FailedRequests

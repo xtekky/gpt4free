@@ -22,24 +22,24 @@ from typing import Any, Optional
 
 class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin):
     base_url = ""
-    backup_url = None
-    api_key = None
-    api_endpoint = None
+    backup_url: Optional[str] = None
+    api_key: Optional[str] = None
+    api_endpoint: Optional[str] = None
     supports_message_history = True
     supports_system_message = True
     default_model = ""
-    fallback_models = []
+    fallback_models: list[str] = []
     sort_models = True
     models_needs_auth = False
     use_model_names = False
-    ssl = None
+    ssl: Any = None
     add_user = True
     use_image_size = False
-    max_tokens: int = None
+    max_tokens: Optional[int] = None
     supports_native_tools: bool = True
     _checked_api_keys: dict[str, Any] = {}
-    add_thought_signature = None
-    headers = {
+    add_thought_signature: Optional[bool] = None
+    headers: dict[str, str] = {
         "Content-Type": "application/json"
     }
 

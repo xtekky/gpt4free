@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from typing import Dict, List, Optional, Type, Union
-from ..typing import Messages, CreateResult
+from ..typing import Messages as Messages, CreateResult
 
 
 class BaseProvider(ABC):

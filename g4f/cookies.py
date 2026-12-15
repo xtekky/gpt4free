@@ -56,7 +56,7 @@ except ImportError:
     has_browser_cookie3 = False
     BROWSERS: List[Any] = []
 
-from .typing import Dict, Cookies
+from .typing import Dict, Cookies as Cookies
 from .errors import MissingRequirementsError
 from .config import AppConfig, COOKIES_DIR, CUSTOM_COOKIES_DIR
 from .har import load_har

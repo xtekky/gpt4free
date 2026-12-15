@@ -319,8 +319,8 @@ class AsyncGeneratorProvider(AbstractProvider):
 
     supports_stream = True
     use_stream_timeout = True
-    quota_url = None
-    health_url = None
+    quota_url: Optional[str] = None
+    health_url: Optional[str] = None
     quota_lock = threading.Lock()
     default_reasoning_effort = "none"
 

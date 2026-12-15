@@ -1,4 +1,4 @@
-from .gui_parser import gui_parser
+from .gui_parser import gui_parser as gui_parser
 from ..cookies import read_cookie_files
 from ..gui import run_gui
 from ..Provider import ProviderLoader

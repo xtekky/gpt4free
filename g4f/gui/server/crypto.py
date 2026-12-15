@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import base64
 
-from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives import serialization as serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey, RSAPrivateKey
 

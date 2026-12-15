@@ -85,7 +85,7 @@ except ImportError:
     has_markitdown = False
 
 from .fetch_and_scrape import scrape_text
-from ..files import secure_filename, get_bucket_dir
+from ..files import secure_filename as secure_filename, get_bucket_dir as get_bucket_dir
 from ..har import sanitize_har_text
 from ..image import is_allowed_extension
 from ..requests.aiohttp import get_connector

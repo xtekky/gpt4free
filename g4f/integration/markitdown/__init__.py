@@ -4,7 +4,7 @@ import io
 from urllib.parse import urlsplit
 from typing import List, Union, BinaryIO, Optional, Any
 from markitdown import MarkItDown as BaseMarkItDown
-from markitdown._stream_info import StreamInfo
+from markitdown._stream_info import StreamInfo as StreamInfo
 from markitdown._base_converter import DocumentConverterResult
 
 from markitdown._exceptions import (

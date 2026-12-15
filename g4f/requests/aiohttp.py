@@ -14,7 +14,7 @@ from aiohttp import (
     ClientTimeout,
     BaseConnector,
     TCPConnector,
-    FormData,
+    FormData as FormData,
     TraceConfig,
 )
 from typing import AsyncIterator, Any, Optional

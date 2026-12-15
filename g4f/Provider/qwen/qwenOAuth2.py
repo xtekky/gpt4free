@@ -7,7 +7,7 @@ from typing import Any, Dict, Optional, Union
 
 import aiohttp
 
-from .stubs import IQwenOAuth2Client, QwenCredentials, ErrorDataDict
+from .stubs import IQwenOAuth2Client as IQwenOAuth2Client, QwenCredentials, ErrorDataDict
 from .sharedTokenManager import SharedTokenManager
 
 

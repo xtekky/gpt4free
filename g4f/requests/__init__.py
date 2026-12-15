@@ -8,13 +8,13 @@ from typing import Any, Iterator, AsyncIterator, Optional
 from urllib.parse import urlparse
 
 try:
-    from curl_cffi.requests import Session, Response
-    from .curl_cffi import StreamResponse, StreamSession, FormData
+    from curl_cffi.requests import Session, Response as Response
+    from .curl_cffi import StreamResponse as StreamResponse, StreamSession as StreamSession, FormData as FormData
 
     has_curl_cffi = True
 except ImportError:
     from typing import Type as Response
-    from .aiohttp import StreamResponse, StreamSession, FormData
+    from .aiohttp import StreamResponse as StreamResponse, StreamSession as StreamSession, FormData as FormData
 
     has_curl_cffi = False
 try:
@@ -38,7 +38,7 @@ except ImportError:
 
 from .cdp_browser import (
     CDPBrowser,
-    CDPTab,
+    CDPTab as CDPTab,
     CDPElement,
     CookieParam,
     _CdpShim as _cdp,
@@ -48,11 +48,11 @@ from .cdp_browser import (
 Browser = CDPBrowser
 
 from .. import debug
-from .raise_for_status import raise_for_status
+from .raise_for_status import raise_for_status as raise_for_status
 from ..errors import MissingRequirementsError
 from ..typing import Cookies
-from ..cookies import BrowserConfig, get_cookies_dir
-from .defaults import DEFAULT_HEADERS, WEBVIEW_HAEDERS
+from ..cookies import BrowserConfig as BrowserConfig, get_cookies_dir
+from .defaults import DEFAULT_HEADERS as DEFAULT_HEADERS, WEBVIEW_HAEDERS
 from .aiohttp import get_shared_connector, close_shared_connectors
 
 if not has_curl_cffi:

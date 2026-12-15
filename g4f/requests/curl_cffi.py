@@ -2,7 +2,7 @@ from __future__ import annotations
 from typing import Any, Optional
 
 try:
-    from curl_cffi.requests import AsyncSession, Response
+    from curl_cffi.requests import AsyncSession as AsyncSession, Response
 
     has_curl_cffi = True
 except ImportError:

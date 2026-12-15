@@ -6,7 +6,7 @@ import random
 
 from .retry_after import retry_after_of
 from ..typing import Dict, Type, List, Messages, AsyncResult
-from .types import BaseProvider, BaseRetryProvider, ProviderType
+from .types import BaseProvider, BaseRetryProvider as BaseRetryProvider, ProviderType
 from .response import ProviderInfo, JsonConversation, is_content
 from .base_provider import get_async_provider_method
 from .. import debug

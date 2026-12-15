@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import types, importlib, importlib.util, sys, threading
 
-from ..providers.types import BaseProvider, ProviderType
-from ..providers.retry_provider import RetryProvider, IterListProvider, RotatedProvider, ProviderCircuitBreaker
+from ..providers.types import BaseProvider, ProviderType as ProviderType
+from ..providers.retry_provider import RetryProvider, IterListProvider as IterListProvider, RotatedProvider, ProviderCircuitBreaker
 from ..providers.base_provider import AsyncProvider, AsyncGeneratorProvider
 from ..providers.create_images import CreateImagesProvider
 from .. import debug

@@ -114,7 +114,7 @@ from g4f.providers.any_model_map import (
     audio_models,
     video_models,
 )
-from g4f.config import AppConfig
+from g4f.config import AppConfig as AppConfig
 from .model_routing import resolve_model
 from g4f.client.factory import AbstractClientFactory
 from g4f import Provider
