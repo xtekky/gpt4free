@@ -53,6 +53,19 @@ __all__ = ["Client", "AsyncClient", "ClientFactory", "create_custom_provider"]
 _T = TypeVar("_T")
 
 
+def _first_and_close_sync(iterator: Iterator[_T]) -> _T:
+    """Sync twin of _first_and_close: first item, then close the stream.
+
+    Taking only ``next(gen)`` abandons the generator suspended at its
+    yield, so its finally (closing the provider) would only run at GC
+    time, possibly after the provider's event loop is gone.
+    """
+    try:
+        return next(iterator)
+    finally:
+        _helper.safe_close(iterator)
+
+
 async def _first_and_close(aiter: AsyncIterator[_T]) -> _T:
     """Return the first item of an async generator and close it.
 
@@ -170,24 +183,34 @@ class Completions:
             def raw_response(response: Iterator[Any]) -> Iterator[Any]:
                 chunks: list[Any] = []
                 started = False
-                for chunk in response:
-                    if isinstance(chunk, _provider_response.JsonResponse):
-                        yield chunk
-                        started = True
-                    else:
-                        chunks.append(chunk)
+                try:
+                    for chunk in response:
+                        if isinstance(chunk, _provider_response.JsonResponse):
+                            yield chunk
+                            started = True
+                        else:
+                            chunks.append(chunk)
+                finally:
+                    # Consumer close() / early exit must close the
+                    # provider generator, not abandon it to the GC.
+                    _helper.safe_close(response)
                 if not started:
-                    for chunk in fallback(chunks):
-                        yield chunk
+                    fallback_iter = fallback(chunks)
+                    try:
+                        yield from fallback_iter
+                    finally:
+                        _helper.safe_close(fallback_iter)
 
             # The declared return type covers the non-stream case; with
             # stream=True callers get an iterator of chunks.
             if stream:
                 return cast(_stubs.ChatCompletion, raw_response(response))
-            return cast(_stubs.ChatCompletion, next(raw_response(response)))
+            return cast(
+                _stubs.ChatCompletion, _first_and_close_sync(raw_response(response))
+            )
         if stream:
             return cast(_stubs.ChatCompletion, fallback(response))
-        return cast(_stubs.ChatCompletion, next(fallback(response)))
+        return cast(_stubs.ChatCompletion, _first_and_close_sync(fallback(response)))
 
     def stream(
         self, messages: _Messages, model: str = "", **kwargs: Any
