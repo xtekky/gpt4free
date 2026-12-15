@@ -306,6 +306,11 @@ async def get_nodriver(
     async with _shared_cdp_lock:
         if ud_key in _shared_cdp_browsers:
             browser, refcount = _shared_cdp_browsers[ud_key]
+            # A login asks for a visible window (headless=False): tabs opened
+            # from now on must not stay headless just because the shared
+            # wrapper was first created for a headless request.
+            if kwargs.get("headless") is False and browser.headless is not False:
+                browser.headless = False
             refcount += 1
             _shared_cdp_browsers[ud_key] = (browser, refcount)
             debug.log(f"CDP: Acquired shared browser (#{refcount} active for {ud_key})")

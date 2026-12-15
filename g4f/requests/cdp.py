@@ -56,7 +56,7 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
-from typing import Optional, Dict, Any, List, AsyncIterator
+from typing import Optional, Dict, Any, List, AsyncIterator, Tuple
 import hashlib
 from urllib.parse import quote_plus, urlparse
 import datetime
@@ -603,11 +603,40 @@ def release_shared_browser_ref() -> bool:
         return _shared_browser_refcount == 0
 
 
-def find_running_cdp_port(host: str) -> Optional[int]:
-    """Scan running processes for an active Chrome/Helium instance with remote debugging enabled."""
+def _own_profile_dir() -> Optional[str]:
+    """The user-data-dir g4f launches its shared Chrome with."""
+    try:
+        from platformdirs import user_config_dir
+
+        return user_config_dir("g4f-cdp")
+    except Exception:
+        return None
+
+
+def _uses_profile(cmdline: List[str], profile_dir: Optional[str]) -> bool:
+    if not profile_dir:
+        return False
+    wanted = os.path.normcase(os.path.normpath(profile_dir))
+    for arg in cmdline:
+        if arg.startswith("--user-data-dir="):
+            value = arg.split("=", 1)[1].strip('"')
+            if os.path.normcase(os.path.normpath(value)) == wanted:
+                return True
+    return False
+
+
+def find_running_cdp_browser(host: str) -> Tuple[Optional[int], bool]:
+    """Scan running processes for a Chrome/Helium instance with remote debugging.
+
+    Returns ``(port, own)``: ``own`` is True when the browser runs on g4f's
+    own profile, i.e. g4f started it earlier (the port file can be missing
+    after a crash or a stale probe). Such a browser is closed by the idle
+    timer like one launched in this process; any other is left alone.
+    """
     try:
         import psutil
 
+        profile_dir = _own_profile_dir()
         for proc in psutil.process_iter(["name", "cmdline"]):
             try:
                 cmdline = proc.info.get("cmdline") or []
@@ -625,14 +654,19 @@ def find_running_cdp_port(host: str) -> Optional[int]:
                                     f"http://{host}:{port}/json", timeout=0.5
                                 ) as response:
                                     if response.status == 200:
-                                        return port
+                                        return port, _uses_profile(cmdline, profile_dir)
                             except Exception:
                                 pass
             except Exception:
                 pass
     except Exception:
         pass
-    return None
+    return None, False
+
+
+def find_running_cdp_port(host: str) -> Optional[int]:
+    """Scan running processes for an active Chrome/Helium instance with remote debugging enabled."""
+    return find_running_cdp_browser(host)[0]
 
 
 _PORT_FILE_NAME = "cdp_port.txt"
@@ -674,6 +708,55 @@ def _read_saved_browser_port(host: str, user_data_dir: Optional[str] = None) -> 
     except Exception:
         pass
     return None
+
+def _is_headless_browser(host: str, port: int) -> bool:
+    """True when the CDP browser on *port* has no window.
+
+    Headless Chrome reports "HeadlessChrome/…" in /json/version; servers
+    without that endpoint (Lightpanda) are headless-only.
+    """
+    try:
+        with urllib.request.urlopen(
+            f"http://{host}:{port}/json/version", timeout=0.5
+        ) as response:
+            browser = json.loads(response.read().decode("utf-8")).get("Browser", "")
+    except Exception:
+        return True
+    return browser.lower().startswith("headless")
+
+
+def _replace_headless_browser(host: str, port: int) -> bool:
+    """Close our headless shared browser so a visible one can be launched.
+
+    Called (under the lock) when a session asks for a visible window, e.g.
+    a provider's Login button: reusing a headless browser would run the
+    login in an invisible window that the user can never complete. Only
+    done when the browser is ours and no other tab uses it; returns True
+    when it was closed.
+    """
+    global _shared_browser_process, _shared_browser_port, _shared_browser_adopted
+    if not _is_headless_browser(host, port):
+        return False
+    # The caller's own reference is already counted (acquire before lookup).
+    if _shared_browser_adopted or _shared_browser_refcount > 1:
+        debug.log(
+            "CDP: a visible browser window was requested, but the shared "
+            "browser is headless and still in use — continuing headless"
+        )
+        return False
+    debug.log("CDP: closing the headless shared browser to open a visible window")
+    if not _close_browser_via_cdp(host, port):
+        _kill_shared_browser_process()
+    elif _shared_browser_process:
+        try:
+            _shared_browser_process.wait(timeout=10)
+        except Exception:
+            _kill_shared_browser_process()
+    _shared_browser_process = None
+    _shared_browser_port = None
+    _shared_browser_adopted = False
+    return True
+
 
 def get_shared_browser(
     host: str,
@@ -731,7 +814,8 @@ def get_shared_browser(
                     f"http://{host}:{_shared_browser_port}/json", timeout=0.5
                 ) as response:
                     if response.status == 200:
-                        return _shared_browser_port
+                        if headless or not _replace_headless_browser(host, _shared_browser_port):
+                            return _shared_browser_port
             except Exception:
                 # Browser died or became unreachable, clean up
                 if _shared_browser_process:
@@ -762,13 +846,15 @@ def get_shared_browser(
         adopted_external = False
         if running_port is None:
             # Fall back to scanning processes for any CDP-enabled browser.
-            running_port = find_running_cdp_port(host)
-            adopted_external = running_port is not None
+            # One on g4f's own profile is ours to close when idle.
+            running_port, own = find_running_cdp_browser(host)
+            adopted_external = running_port is not None and not own
         if running_port is not None:
             _shared_browser_port = running_port
             _shared_browser_process = None  # Not started here — don't own it
             _shared_browser_adopted = adopted_external
-            return _shared_browser_port
+            if headless or not _replace_headless_browser(host, running_port):
+                return _shared_browser_port
 
         # 4. Otherwise, launch a new shared Chromium process on a free port
         chrome_path = find_chrome_path()
@@ -2562,6 +2648,22 @@ return (
         return filepath
 
     async def close(self):
+        """Close this tab, then release its shared-browser reference.
+
+        The reference is released even when closing the tab fails, so the
+        idle timer (``G4F_BROWSER_IDLE_TIMEOUT``) can still shut the browser
+        down.
+        """
+        try:
+            await self._close_tab()
+        finally:
+            # Release our tab; browser stays alive for reuse by other tabs.
+            # Extension/webview mode never acquired a shared-browser reference.
+            if self._shared_browser_ref_acquired:
+                self._shared_browser_ref_acquired = False
+                release_shared_browser_ref()
+
+    async def _close_tab(self):
         """Close WebSocket session and close this tab only.
 
         The shared browser process is kept alive as long as other CDP sessions
@@ -2646,12 +2748,6 @@ return (
                 except Exception:
                     pass
             self.target_id = None
-
-        # Release our tab; browser stays alive for reuse by other tabs.
-        # Extension/webview mode never acquired a shared-browser reference.
-        if self._shared_browser_ref_acquired:
-            self._shared_browser_ref_acquired = False
-            release_shared_browser_ref()
 
     async def __aenter__(self):
         await self.start()

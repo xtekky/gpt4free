@@ -1501,6 +1501,59 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
                 await page.close()
 
     @classmethod
+    async def _session_access_token(cls, page) -> str | None:
+        """Ask ChatGPT's own session endpoint for the access token."""
+        try:
+            token = await page.evaluate(
+                "fetch('/api/auth/session', {credentials: 'include'})"
+                ".then(r => r.ok ? r.json() : null)"
+                ".then(d => (d && d.accessToken) || null)"
+                ".catch(() => null)",
+                return_by_value=True,
+                await_promise=True,
+            )
+        except Exception:
+            return None
+        if hasattr(token, "value"):
+            token = token.value
+        return token if isinstance(token, str) and token else None
+
+    @classmethod
+    async def _wait_for_login(cls, page) -> bool:
+        """Wait until the browser session is logged in.
+
+        Checks ``/api/auth/session`` (independent of the page layout) and
+        the profile button. Gives up after ``G4F_LOGIN_TIMEOUT`` seconds
+        (default 300).
+        """
+        try:
+            timeout = float(os.environ.get("G4F_LOGIN_TIMEOUT", 300))
+        except ValueError:
+            timeout = 300
+        # A stale token from the cache would end the token wait below early.
+        cls._api_key = None
+        debug.log(f"OpenaiChat: Waiting for login (up to {timeout:g}s)...")
+        deadline = time.monotonic() + timeout
+        while True:
+            token = await cls._session_access_token(page)
+            if token:
+                cls._api_key = token
+                debug.log("OpenaiChat: Logged in (session endpoint)")
+                return True
+            try:
+                if await page.select('[data-testid="accounts-profile-button"]', 3):
+                    debug.log("OpenaiChat: Logged in (profile button)")
+                    return True
+            except cdp.runtime.ProtocolException:
+                pass
+            if time.monotonic() >= deadline:
+                title = await page.evaluate("document.title", return_by_value=True)
+                url = await page.evaluate("window.location.href", return_by_value=True)
+                debug.log(f"OpenaiChat: Not logged in (title={title!r}, url={url!r})")
+                return False
+            await asyncio.sleep(2)
+
+    @classmethod
     async def _nodriver_auth_page(cls, page):
             def on_request(event, page=None):
                 if not hasattr(event, "request"):
@@ -1547,39 +1600,8 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
             )
             debug.log(f"OpenaiChat: User-Agent: {user_agent}")
             logged_in = not cls.needs_auth
-            for attempt in range(3):
-                try:
-                    if cls.needs_auth:
-                        debug.log(
-                            f"OpenaiChat: Waiting for login (attempt {attempt + 1}/3, up to 300s)..."
-                        )
-                        profile_button = await page.select(
-                            '[data-testid="accounts-profile-button"]', 300
-                        )
-                        if profile_button is None:
-                            title = await page.evaluate("document.title", return_by_value=True)
-                            url = await page.evaluate("window.location.href", return_by_value=True)
-                            debug.log(
-                                f"OpenaiChat: Not logged in yet (title={title!r}, url={url!r})"
-                            )
-                            continue
-                        logged_in = True
-                    debug.log(
-                        f"OpenaiChat: Waiting for #prompt-textarea (attempt {attempt + 1}/3, up to 300s)..."
-                    )
-                    textarea = await page.select("#prompt-textarea, #mobile-composer-prompt", 300)
-                    if textarea is None:
-                        title = await page.evaluate("document.title", return_by_value=True)
-                        url = await page.evaluate("window.location.href", return_by_value=True)
-                        debug.log(
-                            f"OpenaiChat: #prompt-textarea not found (title={title!r}, url={url!r})"
-                        )
-                        continue
-                    await textarea.send_keys("Hello")
-                    await asyncio.sleep(1)
-                except cdp.runtime.ProtocolException:
-                    continue
-                break
+            if cls.needs_auth:
+                logged_in = await cls._wait_for_login(page)
             if not logged_in:
                 # Without a confirmed login the page falls back to ChatGPT's
                 # anonymous "unauth-mweb" guest UI, which never yields a real
@@ -1588,10 +1610,35 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
                 raise MissingAuthError(
                     "Login was not completed in the browser window in time"
                 )
-            # Mobile layout uses [data-composer-submit] instead of data-testid.
-            button = await page.select(
-                '[data-testid="send-button"], [data-composer-submit]'
+            # Typing a prompt makes the page send the sentinel requests whose
+            # headers are captured above. With the token already in hand this
+            # is best effort and must not keep the window open for long.
+            textarea_timeout = 30 if cls._api_key else 300
+            debug.log(
+                f"OpenaiChat: Waiting for #prompt-textarea (up to {textarea_timeout}s)..."
             )
+            textarea = None
+            try:
+                textarea = await page.select(
+                    "#prompt-textarea, #mobile-composer-prompt", textarea_timeout
+                )
+                if textarea is not None:
+                    await textarea.send_keys("Hello")
+                    await asyncio.sleep(1)
+            except cdp.runtime.ProtocolException:
+                textarea = None
+            if textarea is None:
+                title = await page.evaluate("document.title", return_by_value=True)
+                url = await page.evaluate("window.location.href", return_by_value=True)
+                debug.log(
+                    f"OpenaiChat: #prompt-textarea not found (title={title!r}, url={url!r})"
+                )
+            # Mobile layout uses [data-composer-submit] instead of data-testid.
+            button = None
+            if textarea is not None:
+                button = await page.select(
+                    '[data-testid="send-button"], [data-composer-submit]'
+                )
             if button is not None:
                 await button.click()
                 debug.log("OpenaiChat: 'Hello' sended")
