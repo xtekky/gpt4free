@@ -8,7 +8,7 @@ import socket
 import ipaddress
 from io import BytesIO
 from pathlib import Path
-from typing import Any, Optional
+from typing import IO, Any, Optional, Union, cast
 from urllib.parse import urlparse
 
 import requests
@@ -81,7 +81,7 @@ def to_image(image: ImageType, is_svg: bool = False) -> Image.Image:
         except ImportError:
             raise MissingRequirementsError('Install "cairosvg" package for svg images')
         if not isinstance(image, bytes):
-            image = image.read()
+            image = cast(IO[bytes], image).read()
         buffer = BytesIO()
         cairosvg.svg2png(image, write_to=buffer)
         return Image.open(buffer)
@@ -182,7 +182,7 @@ def is_safe_url(url: str, allow_local: bool = False) -> bool:
     return True
 
 
-def is_data_an_media(data, filename: Optional[str] = None) -> str:
+def is_data_an_media(data: Any, filename: Optional[str] = None) -> Union[str, bool]:
     content_type = is_data_an_audio(data, filename)
     if content_type is not None:
         return content_type
@@ -197,8 +197,9 @@ def is_data_an_media(data, filename: Optional[str] = None) -> str:
     return is_data_uri_an_image(data)
 
 
-def is_valid_media(data: Optional[ImageType] = None, filename: Optional[str] = None) -> str:
-    if is_valid_audio(data, filename):
+def is_valid_media(data: Optional[ImageType] = None, filename: Optional[str] = None) -> Union[str, bool]:
+    """The media type, True for a valid audio/URL input, or False."""
+    if is_valid_audio(data if isinstance(data, str) else None, filename):
         return True
     if filename:
         extension = get_extension(filename)
@@ -210,10 +211,10 @@ def is_valid_media(data: Optional[ImageType] = None, filename: Optional[str] = N
         return False
     if isinstance(data, bytes):
         return is_accepted_format(data)
-    return is_data_uri_an_image(data)
+    return is_data_uri_an_image(str(data))
 
 
-def is_data_an_audio(data_uri: Optional[str] = None, filename: Optional[str] = None) -> str:
+def is_data_an_audio(data_uri: Optional[str] = None, filename: Optional[str] = None) -> Optional[str]:
     if filename:
         extension = get_extension(filename)
         if extension is not None:
@@ -224,6 +225,7 @@ def is_data_an_audio(data_uri: Optional[str] = None, filename: Optional[str] = N
         audio_format = re.match(r"^data:(audio/\w+);base64,", data_uri)
         if audio_format:
             return audio_format.group(1)
+    return None
 
 
 def is_valid_audio(data_uri: Optional[str] = None, filename: Optional[str] = None) -> bool:
@@ -251,7 +253,10 @@ def is_data_uri_an_image(data_uri: str) -> bool:
     if not re.match(r"data:image/(\w+);base64,", data_uri):
         raise ValueError(f"Invalid data URI image. {data_uri[:10]}...")
     # Extract the image format from the data URI
-    image_format = re.match(r"data:image/(\w+);base64,", data_uri).group(1).lower()
+    match = re.match(r"data:image/(\w+);base64,", data_uri)
+    if match is None:
+        raise ValueError(f"Invalid data URI image. {data_uri[:10]}...")
+    image_format = match.group(1).lower()
     # Check if the image format is one of the allowed formats (jpg, jpeg, png, gif)
     if image_format not in EXTENSIONS_MAP and image_format != "svg+xml":
         raise ValueError("Invalid image format (from mime file type).")
@@ -411,9 +416,7 @@ def extract_data_uri(data_uri: str) -> bytes:
     Returns:
         bytes: The extracted binary data.
     """
-    data = data_uri.split(",")[-1]
-    data = base64.b64decode(data)
-    return data
+    return base64.b64decode(data_uri.split(",")[-1])
 
 
 def process_image(
@@ -485,7 +488,7 @@ def to_bytes(image: ImageType) -> bytes:
                     },
                 )
                 if resp.ok and is_accepted_format(resp.content):
-                    return resp.content
+                    return bytes(resp.content)
                 raise ValueError(
                     "Invalid image url. Expected bytes, str, or PIL Image."
                 )
@@ -520,7 +523,7 @@ def to_data_uri(image: ImageType, filename: Optional[str] = None) -> str:
     return image
 
 
-def to_input_audio(audio: ImageType, filename: Optional[str] = None) -> str:
+def to_input_audio(audio: ImageType, filename: Optional[str] = None) -> dict[str, str]:
     if not isinstance(audio, str):
         if filename is not None:
             format = get_extension(filename)
@@ -531,13 +534,13 @@ def to_input_audio(audio: ImageType, filename: Optional[str] = None) -> str:
                 "format": format,
             }
         raise ValueError("Invalid input audio")
-    audio = re.match(r"^data:audio/(\w+);base64,(.+?)", audio)
-    if audio:
-        return {"data": audio.group(2), "format": audio.group(1).replace("mpeg", "mp3")}
+    match = re.match(r"^data:audio/(\w+);base64,(.+?)", audio)
+    if match:
+        return {"data": match.group(2), "format": match.group(1).replace("mpeg", "mp3")}
     raise ValueError("Invalid input audio")
 
 
-def use_aspect_ratio(extra_body: dict[str, Any], aspect_ratio: str) -> Image:
+def use_aspect_ratio(extra_body: dict[str, Any], aspect_ratio: str) -> dict[str, Any]:
     extra_body = {key: value for key, value in extra_body.items() if value is not None}
     if extra_body.get("width") is None or extra_body.get("height") is None:
         width, height = get_width_height(
@@ -549,7 +552,7 @@ def use_aspect_ratio(extra_body: dict[str, Any], aspect_ratio: str) -> Image:
 
 def get_width_height(
     aspect_ratio: str, width: Optional[int] = None, height: Optional[int] = None
-) -> tuple[int, int]:
+) -> tuple[Optional[int], Optional[int]]:
     """
     Returns (width, height) for common aspect ratios.
     """
@@ -578,5 +581,5 @@ class ImageRequest:
     def __init__(self, options: Optional[dict[str, Any]] = None) -> None:
         self.options = options or {}
 
-    def get(self, key: str):
+    def get(self, key: str) -> Any:
         return self.options.get(key)

@@ -4,7 +4,7 @@ import asyncio
 import inspect
 import os
 import time
-from typing import Any, Iterable, Optional, Sequence, Tuple, Type, Union
+from typing import Any, Iterable, Mapping, Optional, Sequence, Tuple, Type, Union
 
 from .. import debug
 from ..tools.auth import AuthManager, ProviderAuthStatus
@@ -56,7 +56,7 @@ def _normalize_model(name: str) -> str:
     )
 
 
-def _as_model_list(value) -> list[str]:
+def _as_model_list(value: Any) -> list[str]:
     if not value:
         return []
     if isinstance(value, dict):
@@ -97,7 +97,9 @@ class ProviderRouter:
     discovery, with a timeout and a cache, so the common path stays fast.
     """
 
-    _models_cache: dict[str, Union[dict[str, Any], list[Any]]] = {}
+    # Model ids (tuple, or a list when loaded from the JSON cache file) or
+    # model details keyed by id.
+    _models_cache: dict[str, Any] = {}
     _lately_used: list[dict[str, Any]] = []
 
     @classmethod
@@ -168,7 +170,7 @@ class ProviderRouter:
             if name in ProviderLoader.ignored:
                 continue
             try:
-                provider = ProviderLoader.from_name(name)
+                provider: Any = ProviderLoader.from_name(name)
             except Exception as e:
                 debug.log(f"ProviderRouter: could not load {name}: {e}")
                 continue
@@ -188,7 +190,7 @@ class ProviderRouter:
     ) -> Optional[str]:
         """Return the provider's model id for *model*, or None if unsupported."""
         if not model:
-            default = getattr(provider, "default_model", None)
+            default: Optional[str] = getattr(provider, "default_model", None)
             if default:
                 return default
             return provider_models[0] if provider_models else None
@@ -210,7 +212,7 @@ class ProviderRouter:
                 if target == "":
                     default = getattr(provider, "default_model", None)
                     if default:
-                        return default
+                        return str(default)
                     continue
                 if (
                     isinstance(target, str)
@@ -249,6 +251,7 @@ class ProviderRouter:
     @classmethod
     def _get_models_kwargs(cls, provider: Type[Any], api_key: Optional[str]) -> dict[str, Any]:
         method = provider.get_models
+        parameters: Mapping[str, inspect.Parameter]
         try:
             parameters = inspect.signature(method).parameters
         except (TypeError, ValueError):
@@ -289,7 +292,8 @@ class ProviderRouter:
             cls._models_cache[cache_key] = static
             return static
 
-        async def _load():
+        async def _load() -> Union[tuple[str, ...], dict[str, dict[str, Any]]]:
+            models: Union[tuple[str, ...], dict[str, dict[str, Any]]]
             try:
                 method = provider.get_models
                 kwargs = cls._get_models_kwargs(provider, status.api_key)
@@ -324,7 +328,8 @@ class ProviderRouter:
         if cached is not None:
             if refresh:
                 asyncio.create_task(_load())
-            return cached
+            result: Union[tuple[str, ...], dict[str, dict[str, Any]]] = cached
+            return result
 
         get_models = getattr(provider, "get_models", None)
         if not callable(get_models):
@@ -494,7 +499,7 @@ class ProviderRouter:
             for provider in unique
         }
 
-        def score(provider: Type[Any]):
+        def score(provider: Type[Any]) -> tuple[int, ...]:
             name = getattr(provider, "__name__", str(provider))
             status = statuses[name]
             available = ProviderCircuitBreaker.is_available(name)

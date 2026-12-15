@@ -39,9 +39,10 @@ def render_media(
     return url
 
 
-def render_part(part: dict[str, Any]) -> dict[str, Any]:
+def render_part(part: Any) -> Optional[dict[str, Any]]:
+    """A content part ready for the provider, or None for an unsupported file."""
     if "type" in part:
-        return part
+        return dict(part)
     text = part.get("text")
     if text:
         return {"type": "text", "text": text}
@@ -49,7 +50,7 @@ def render_part(part: dict[str, Any]) -> dict[str, Any]:
     if filename is None:
         from .files import read_bucket
 
-        bucket_dir = Path(get_bucket_dir(part.get("bucket_id")))
+        bucket_dir = Path(get_bucket_dir(str(part.get("bucket_id"))))
         return {"type": "text", "text": "".join(read_bucket(bucket_dir))}
     if is_valid_audio(filename=filename):
         return {
@@ -61,10 +62,11 @@ def render_part(part: dict[str, Any]) -> dict[str, Any]:
         }
     if is_valid_media(filename=filename):
         return {"type": "image_url", "image_url": {"url": render_media(**part)}}
+    return None
 
 
 def merge_media(media: list[Any], messages: list[Any]) -> Iterator[Any]:
-    buffer = []
+    buffer: list[tuple[Any, Optional[str]]] = []
     # Read media from the last user message
     for message in messages:
         if message.get("role") == "user":
@@ -78,11 +80,11 @@ def merge_media(media: list[Any], messages: list[Any]) -> Iterator[Any]:
                         image_url = part.get("image_url")
                         if isinstance(image_url, dict):
                             image_url = image_url.get("url")
-                        path: str = urlparse(image_url).path
-                        if path.startswith("/files/"):
-                            path = get_bucket_dir(*path.split("/")[2:])
-                            if os.path.exists(path):
-                                buffer.append((Path(path), os.path.basename(path)))
+                        url_path = urlparse(image_url).path
+                        if url_path.startswith("/files/"):
+                            file_path = get_bucket_dir(*url_path.split("/")[2:])
+                            if os.path.exists(file_path):
+                                buffer.append((Path(file_path), os.path.basename(file_path)))
                             else:
                                 buffer.append((image_url, None))
                         else:
@@ -105,8 +107,9 @@ def render_messages(messages: Messages, media: Optional[list[Any]] = None) -> It
         else:
             last_is_assistant = False
         # Render content parts
-        if isinstance(message.get("content"), list):
-            parts = [render_part(part) for part in message["content"] if part]
+        content = message.get("content")
+        if isinstance(content, list):
+            parts = [render_part(part) for part in content if part]
             if parts:
                 yield {**message, "content": [part for part in parts if part]}
         else:
@@ -128,9 +131,9 @@ def render_messages(messages: Messages, media: Optional[list[Any]] = None) -> It
                         if media_data and is_valid_media(media_data, filename)
                     ]
                     + (
-                        [{"type": "text", "text": message["content"]}]
-                        if isinstance(message["content"], str)
-                        else message["content"]
+                        [{"type": "text", "text": content}]
+                        if isinstance(content, str)
+                        else list(content or [])
                     ),
                 }
             else:
