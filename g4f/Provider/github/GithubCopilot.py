@@ -258,6 +258,14 @@ class GithubCopilot(OpenaiTemplate):
                     or kind not in (None, "chat", "image")
                     or (endpoints and not {"/chat/completions", "/responses",
                                            "/v1/images/generations"} & set(endpoints))
+                    # /models also lists models the account may not call: a
+                    # disabled policy, or an Experimental alias. Both answer
+                    # the request with 400 "model_not_supported", so they must
+                    # not be advertised. `model_picker_enabled` is no filter:
+                    # gpt-5.4-nano and copilot-search-a/b are hidden there yet
+                    # do respond.
+                    or (info.get("policy") or {}).get("state") == "disabled"
+                    or info.get("vendor") == "Experimental"
                 ):
                     del response[key]
                 elif kind == "image" or "/v1/images/generations" in endpoints:

@@ -57,6 +57,27 @@ class TestCopilotModelEndpoints(unittest.TestCase):
         self.assertEqual(set(models), {"gpt-4.1", "claude-x", "gpt-new", "image-x"})
         self.assertEqual(GithubCopilot.image_models, ["image-x"])
 
+    def test_undeclared_models_are_dropped(self):
+        # /models lists models the account cannot call; both signals were
+        # observed to answer 400 model_not_supported.
+        def fake_get_models(cls, api_key=None, base_url=None, timeout=None):
+            cls.models = {
+                "usable": {"id": "usable", "capabilities": {"type": "chat"}},
+                "hidden-but-usable": {
+                    "id": "hidden-but-usable", "capabilities": {"type": "chat"},
+                    "model_picker_enabled": False, "vendor": "OpenAI"},
+                "policy-off": {
+                    "id": "policy-off", "capabilities": {"type": "chat"},
+                    "policy": {"state": "disabled"}, "vendor": "OpenAI"},
+                "experimental": {
+                    "id": "experimental", "capabilities": {"type": "chat"},
+                    "model_picker_enabled": False, "vendor": "Experimental"},
+            }
+            return cls.models
+        with patch.object(OpenaiTemplate, "get_models", classmethod(fake_get_models)):
+            models = GithubCopilot.get_models(api_key="token", base_url="https://api.test")
+        self.assertEqual(set(models), {"usable", "hidden-but-usable"})
+
     def test_endpoint_per_model(self):
         self.load()
         self.assertEqual(GithubCopilot.model_endpoint("gpt-4.1"), "/chat/completions")
