@@ -48,7 +48,13 @@ class Pollinations(AsyncGeneratorProvider, ProviderModelMixin):
     supports_native_tools = True
     models_need_auth = True
 
-    # API endpoints
+    # API endpoints.  Text generation deliberately does not use the
+    # Classic legacy endpoint (text.pollinations.ai): probed
+    # 2026-12-16 it serves a single anonymous text model
+    # (openai-fast) at one request per 45s and 100 replies/day/IP.
+    # Anonymous text goes through the worker catalog instead, keyed
+    # text through gen.pollinations.ai; only anonymous image
+    # generation still uses the Classic image endpoint.
     image_api_endpoint = "https://image.pollinations.ai/prompt/{}"
     image_models_endpoint = "https://image.pollinations.ai/models"
     gen_image_api_endpoint = "https://gen.pollinations.ai/image/{}"

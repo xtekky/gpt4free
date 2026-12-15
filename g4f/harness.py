@@ -8,14 +8,14 @@ Every harness speaks one of the four APIs served by g4f:
 * gemini     - Gemini generateContent  (/v1beta/models/{model}:generateContent)
 
 Models from any provider are addressed as "Provider:model" (for example
-"Pollinations:openai" or "GeminiCLI:gemini-2.5-pro"), or with a plain model
+"Pollinations:openai" or "GeminiCLI:gemini-3-pro-preview"), or with a plain model
 name that g4f routes automatically.
 
 CLI usage::
 
     g4f harness list
     g4f harness claude --opus Pollinations:openai --haiku Ollama:qwen3 --run
-    g4f harness codex --model GeminiCLI:gemini-2.5-pro --print
+    g4f harness codex --model GeminiCLI:gemini-3-pro-preview --print
     g4f harness aider --model Ollama:qwen3-coder --run -- --no-auto-commits
 """
 

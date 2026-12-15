@@ -680,6 +680,10 @@ class DuckDuckGo(AsyncGeneratorProvider, ProviderModelMixin):
     supports_system_message = True
     supports_message_history = True
 
+    # Fallback list; live catalog probed 2026-12-16 returned exactly
+    # these ids.  Some are Plus/Pro-only: get_models() filters the live
+    # catalog by entityHasAccess so anonymous users only see models
+    # they can actually call.
     default_model = "gpt-6-luna"
     models = [
         "gpt-6.1-terra",
@@ -725,9 +729,26 @@ class DuckDuckGo(AsyncGeneratorProvider, ProviderModelMixin):
                 timeout=15,
             )
             if response.status_code == 200:
-                models = [m["id"] for m in response.json().get("models", [])]
+                entries = [
+                    m
+                    for m in response.json().get("models", [])
+                    if isinstance(m, dict) and m.get("id")
+                ]
+                # Drop models the anonymous entity cannot access
+                # (Plus/Pro-only entries carry entityHasAccess=False);
+                # entries without the field are kept.
+                accessible = [
+                    m for m in entries if m.get("entityHasAccess") is not False
+                ]
+                models = [m["id"] for m in accessible]
                 if models:
                     cls._live_models = models
+                    if any("supportsImageUpload" in m for m in accessible):
+                        cls.vision_models = [
+                            m["id"]
+                            for m in accessible
+                            if m.get("supportsImageUpload")
+                        ]
                     return models
         except Exception:
             pass
