@@ -36,7 +36,8 @@ embed the image, so the download is a few MB and the image is pulled on demand.
 g4f-go sandbox                    # small API-only sandbox (latest-slim)
 g4f-go sandbox --desktop          # full Xfce/VNC desktop, pulled on first use
 g4f-go sandbox --desktop install chrome
-g4f-go sandbox-cli list           # shorthand for `g4f-go sandbox --desktop cli`
+g4f-go sandbox cli list           # sandbox-cli in the desktop container
+g4f-go sandbox-cli harness list   # sandbox-cli on this machine
 g4f-go sandbox status
 g4f-go sandbox down
 ```

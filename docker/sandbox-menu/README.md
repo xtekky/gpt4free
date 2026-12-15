@@ -52,7 +52,7 @@ installs the newest Node.js "Current" release from NodeSource, with npm.
 | Antigravity | `antigravity` | antigravity.google install script | `agy`    |
 | Gemini    | `gemini-cli`| npm `@google/gemini-cli`    | `gemini`       |
 | Qwen      | `qwencode`  | npm `@qwen-code/qwen-code`  | `qwen`         |
-| Claude    | `claude-code`| npm `@anthropic-ai/claude-code` | `claude`   |
+| Claude    | `claude` (alias `claude-code`)| npm `@anthropic-ai/claude-code` | `claude`   |
 | Codex     | `codex`     | npm `@openai/codex`         | `codex`        |
 | Copilot   | `copilot`   | npm `@github/copilot`       | `copilot`      |
 | Open g4f-go CLI          | `g4f-go`    | preinstalled in the image   | `g4f-go`       |
@@ -379,7 +379,7 @@ desktop (any username, password = key).
 **Run a Coding Harness on g4f** (under **Coding Agents**) launches an already
 installed coding agent against the sandbox's own g4f API. The interactive menu
 shows the detected API endpoint, the global model and a per-harness model for
-`opencode`, `claude-code`, `kilocode`, `copilot`, `hermes`, `omh` and `aider`.
+`opencode`, `claude` (alias `claude-code`), `kilocode`, `copilot`, `hermes`, `omh` and `aider`.
 It reads the choices from the API's `/v1/models` (so only models the running
 server actually serves are offered) and stores one model per agent as
 `HARNESS_<AGENT>` in the sandbox settings file; the global model from
@@ -405,7 +405,7 @@ Each `.desktop` file carries `Categories=X-G4F-Sandbox;X-G4F-<Cat>;` instead of
 | **g4f**          | `X-G4F-Core`      | `remote-desktop`, `g4f-go`, `package`, `glow`, `docs`, `discover`, `settings`, `reset` |
 | **Browsers**     | `X-G4F-Browser`   | `chrome`, `lightpanda`                         |
 | **Files & Editors** | `X-G4F-Files`  | `files`, `nemo`, `code-server`, `kate`, `devtoys` |
-| **Coding Agents**| `X-G4F-Agent`     | `opencode`, `openbot`, `thinkrail`, `deepagents`, `aimux`, `cc-switch`, `openhuman`, `orca`, `omp`, `pi`, `kilocode`, `antigravity`, `gemini-cli`, `qwencode`, `claude-code`, `codex`, `copilot`, `cline`, `amp`, `goose`, `aider`, `cursor`, `crush`, `continue-cli`, `grok`, `droid`, `openhands`, `plandex`, `hermes`, `omh`, `kiro`, `kimi`, `roomote`, `auggie`, `qoder`, `iflow`, `vibe`, `sweagent`, `dsh`, `harness`, `paseo`, `t3code` |
+| **Coding Agents**| `X-G4F-Agent`     | `opencode`, `openbot`, `thinkrail`, `deepagents`, `aimux`, `cc-switch`, `openhuman`, `orca`, `omp`, `pi`, `kilocode`, `antigravity`, `gemini-cli`, `qwencode`, `claude`, `codex`, `copilot`, `cline`, `amp`, `goose`, `aider`, `cursor`, `crush`, `continue-cli`, `grok`, `droid`, `openhands`, `plandex`, `hermes`, `omh`, `kiro`, `kimi`, `roomote`, `auggie`, `qoder`, `iflow`, `vibe`, `sweagent`, `dsh`, `harness`, `paseo`, `t3code` |
 | **Agent Skills** | `X-G4F-Skills`    | `ecc`, `superpowers`, `graphify`, `claude-mem` |
 | **Gateways**     | `X-G4F-Gateway`   | `omniroute`, `litellm`, `langfuse`, `pi-freeflow`, `proxy`, `tunnel`      |
 | **Local AI**     | `X-G4F-LocalAI`   | `ollama`, `llamacpp`, `lmstudio`, `jan` |

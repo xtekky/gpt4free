@@ -14,7 +14,7 @@ name that g4f routes automatically.
 CLI usage::
 
     g4f harness list
-    g4f harness claude-code --opus Pollinations:openai --haiku Ollama:qwen3 --run
+    g4f harness claude --opus Pollinations:openai --haiku Ollama:qwen3 --run
     g4f harness codex --model GeminiCLI:gemini-2.5-pro --print
     g4f harness aider --model Ollama:qwen3-coder --run -- --no-auto-commits
 """
@@ -263,7 +263,7 @@ def _vscode(ctx: HarnessContext) -> HarnessPlan:
 
 
 HARNESSES: Dict[str, Harness] = {h.id: h for h in [
-    Harness("claude-code", "Claude Code", "anthropic", "claude", _claude_code, ("claude",)),
+    Harness("claude", "Claude Code", "anthropic", "claude", _claude_code, ("claude-code",)),
     Harness("codex", "Codex", "responses", "codex", _codex),
     Harness("pi", "Pi", "chat", "pi", _pi),
     Harness("opencode", "OpenCode", "chat", "opencode", _opencode),

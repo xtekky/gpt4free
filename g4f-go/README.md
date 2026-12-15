@@ -115,7 +115,8 @@ g4f-go browser install      install the headless browser (Lightpanda) for this O
 g4f-go browser serve        run the browser's CDP server in the foreground
 g4f-go sandbox [command]    run the g4f sandbox container (embedded launcher)
 g4f-go start-desktop-sandbox [--app TOOL] [options]  start the desktop sandbox
-g4f-go sandbox-cli [args]   run sandbox-cli in the desktop container
+g4f-go sandbox-cli [args]   run sandbox-cli on this machine
+g4f-go sandbox cli [args]   run sandbox-cli in the desktop container
 g4f-go polli-sandbox        create a Polli cloud sandbox with g4f-go + sandbox-cli
 g4f-go freeflow             run the pi-freeflow proxy without Pi/OMP
 g4f-go freeflow status      show the standalone freeflow endpoint and API key
@@ -297,10 +298,16 @@ starting again recreates the desktop container so the startup choice takes
 effect; persistent sandbox data remains in the data directory. It also works
 with `g4f-go sandbox --desktop --app TOOL`.
 
-`g4f-go sandbox-cli <args...>` is shorthand for
-`g4f-go sandbox --desktop cli <args...>`: it starts the desktop container when
-needed (without opening a browser) and runs `sandbox-cli` inside it, for
-example `g4f-go sandbox-cli settings` or `g4f-go sandbox-cli hosts`.
+`g4f-go sandbox-cli <args...>` runs the embedded `sandbox-cli` on this machine
+(it needs bash), for example `g4f-go sandbox-cli harness list` or
+`g4f-go sandbox-cli claude`. `g4f-go sandbox cli <args...>` runs it in the
+desktop container instead, starting that container when needed (without
+opening a browser), for example `g4f-go sandbox cli settings`.
+
+Besides its menu tools, `sandbox-cli` runs any other command as-is with the
+saved sandbox settings (HOME, API key, proxy) applied, for example
+`sandbox-cli npm --version`. Claude Code is the `claude` tool; `claude-code`
+still works as an alias.
 
 The launcher prefers [Kiri](https://github.com/libracoder/kiri) (a lightweight,
 Docker-compatible container engine for macOS, Windows and Linux) as the default

@@ -234,7 +234,8 @@ Termux/Android, udocker; it does not embed the image and pulls it on demand:
 g4f-go sandbox                    # small API-only sandbox (latest-slim)
 g4f-go sandbox --desktop          # full desktop image, pulled on first use
 g4f-go sandbox --desktop install chrome
-g4f-go sandbox-cli list           # shorthand for `g4f-go sandbox --desktop cli`
+g4f-go sandbox cli list           # sandbox-cli in the desktop container
+g4f-go sandbox-cli harness list   # sandbox-cli on this machine
 g4f-go sandbox status
 g4f-go sandbox down
 ```
@@ -488,7 +489,7 @@ be installed with `sandbox-cli install nodejs`.
 - Four APIs, any model: Anthropic Messages (`/v1/messages`), OpenAI Chat Completions (`/v1/chat/completions`), OpenAI Responses (`/v1/responses`) and Gemini (`/v1beta/models/{model}:generateContent`).
 ```bash
 g4f harness list
-g4f harness claude-code --opus GeminiCLI:gemini-2.5-pro --haiku Ollama:qwen3 --run
+g4f harness claude --opus GeminiCLI:gemini-2.5-pro --haiku Ollama:qwen3 --run
 g4f harness codex --model Pollinations:openai --print
 ```
 - Guide incl. "Use The API Directly": [docs/harnesses.md](docs/harnesses.md)

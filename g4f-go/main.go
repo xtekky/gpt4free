@@ -35,7 +35,8 @@ Usage:
   g4f-go start-desktop-sandbox [--app TOOL] [options]  start the desktop sandbox
   g4f-go sandbox --desktop connect        open a shell in the desktop sandbox
   g4f-go sandbox --desktop exec <cmd...>  run a command in the desktop sandbox
-  g4f-go sandbox-cli [args]   run sandbox-cli in the desktop container
+  g4f-go sandbox-cli [args]   run sandbox-cli on this machine
+  g4f-go sandbox cli [args]   run sandbox-cli in the desktop container
   g4f-go polli-sandbox        create a Polli cloud sandbox with g4f-go + sandbox-cli
   g4f-go freeflow             run the pi-freeflow proxy without Pi/OMP
   g4f-go freeflow status      show the standalone freeflow endpoint and API key
@@ -106,8 +107,8 @@ func runMain() int {
 		return runTurnCommand(ctx, args[1:])
 	}
 
-	// `sandbox` and `sandbox-cli` drive the sandbox container and need no
-	// Python runtime either. `g4f-sandbox` is accepted as an alias so users
+	// `sandbox` drives the sandbox container and `sandbox-cli` runs the
+	// embedded sandbox-cli here; neither needs the Python runtime. `g4f-sandbox` is accepted as an alias so users
 	// can type the standalone launcher's name.
 	if args[0] == "sandbox" || args[0] == "g4f-sandbox" {
 		return sandbox.Run(args[1:])
@@ -116,7 +117,7 @@ func runMain() int {
 		return sandbox.Run(desktopSandboxArgs(args[1:]))
 	}
 	if args[0] == "sandbox-cli" {
-		return sandbox.RunCLI(args[1:])
+		return polli.RunLocalCLI(args[1:])
 	}
 
 	// `polli-sandbox` installs Polli, creates a hosted E2B sandbox and sets up

@@ -165,7 +165,9 @@ func run(args []string) int {
 	case "exec":
 		err = runExec(e, o, o.forwarded)
 	case "cli":
-		err = runCLI(e, o)
+		if err = ensureCLIContainer(e, o); err == nil {
+			err = runCLI(e, o)
+		}
 	case "install":
 		err = runInstall(e, o)
 	case "pull":
@@ -202,6 +204,12 @@ func parseArgs(args []string) (options, error) {
 				return o, fmt.Errorf("unknown command %q (run g4f-sandbox help)", arg)
 			}
 			o.action = action
+			if action == "cli" {
+				// sandbox-cli only exists in the desktop image; start that
+				// container on demand without opening a browser.
+				o.mode = modeDesktop
+				o.open = false
+			}
 			if action == "exec" || action == "cli" || action == "install" {
 				rest := args[i+1:]
 				if len(rest) > 0 && rest[0] == "--" {
@@ -958,6 +966,18 @@ func runExec(e engine, o options, command []string) error {
 	return e.run(args...)
 }
 
+// ensureCLIContainer starts the desktop container for `cli` when it is not
+// running yet.
+func ensureCLIContainer(e engine, o options) error {
+	if !containerExists(e, o.name) {
+		return runUp(e, o)
+	}
+	if !containerRunning(e, o.name) {
+		return e.run("start", o.name)
+	}
+	return nil
+}
+
 func runCLI(e engine, o options) error {
 	if o.mode != modeDesktop {
 		return fmt.Errorf("sandbox-cli is only available in desktop mode; run: g4f-sandbox --desktop cli <args>")
@@ -1217,7 +1237,7 @@ Commands:
   logs            Follow the container logs
   shell, connect  Open a bash shell in the running container
   exec <cmd...>   Run a command in the container
-  cli <args...>   Run sandbox-cli in a desktop container
+  cli <args...>   Run sandbox-cli in the desktop container (started on demand)
   install <x...>  Desktop: install a menu tool; native Termux: pip install a package
   open            Open the web UI in a browser
   pull            Pull the image for the selected mode

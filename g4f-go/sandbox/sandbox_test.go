@@ -553,3 +553,20 @@ func TestBrowserCommand(t *testing.T) {
 		t.Fatalf("linux browser = %q", name)
 	}
 }
+
+func TestParseCLIImpliesDesktop(t *testing.T) {
+	clearEnv(t)
+	o, err := parseArgs([]string{"cli", "list"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o.mode != modeDesktop {
+		t.Fatalf("mode = %q, want desktop", o.mode)
+	}
+	if o.open {
+		t.Fatal("cli must not open a browser")
+	}
+	if o.image != defaultImage(modeDesktop) || o.name != defaultName(modeDesktop) {
+		t.Fatalf("image/name = %q/%q, want the desktop ones", o.image, o.name)
+	}
+}

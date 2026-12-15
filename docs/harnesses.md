@@ -8,7 +8,7 @@ so streaming, tool use and interleaved thinking keep working end to end.
 
 | Harness | id | API used | How it is wired |
 |---------|----|----------|-----------------|
-| Claude Code | `claude-code` | Anthropic Messages | `ANTHROPIC_BASE_URL`, `ANTHROPIC_DEFAULT_*_MODEL` |
+| Claude Code | `claude` (alias `claude-code`) | Anthropic Messages | `ANTHROPIC_BASE_URL`, `ANTHROPIC_DEFAULT_*_MODEL` |
 | Codex | `codex` | OpenAI Responses | `-c model_providers.g4f={... wire_api="responses"}` / `~/.codex/config.toml` |
 | Pi | `pi` | OpenAI Chat Completions | `~/.pi/agent/models.json` |
 | OpenCode | `opencode` | OpenAI Chat Completions | `OPENCODE_CONFIG_CONTENT` / `opencode.json` |
@@ -34,7 +34,7 @@ g4f harness list
 g4f harness codex --model GeminiCLI:gemini-2.5-pro
 
 # 4. ...or launch it directly with everything wired up
-g4f harness claude-code --opus Pollinations:openai --haiku Ollama:qwen3 --run
+g4f harness claude --opus Pollinations:openai --haiku Ollama:qwen3 --run
 g4f harness aider --model Ollama:qwen3-coder --run -- --no-auto-commits
 ```
 

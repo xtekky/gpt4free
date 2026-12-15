@@ -4,6 +4,7 @@
 # menu entries (docker/sandbox-menu/).
 #
 #   sandbox-cli <tool>          install <tool> if missing, then run it here
+#   sandbox-cli <command>       run any other command with the saved settings
 #   sandbox-cli install <tool>  install only, don't run it
 #   sandbox-cli settings        choose the g4f model, API key, HOME, provider and proxy
 #   sandbox-cli reset           clear the saved settings, back to the defaults
@@ -198,6 +199,9 @@ LMSTUDIO_INSTALLER="https://lmstudio.ai/install.sh"
 # llama.cpp publishes per-build tarballs; the release tag is resolved at install
 # time (see ensure_llamacpp) and the arch suffix appended to this prefix.
 LLAMACPP_RELEASE_BASE="https://github.com/ggml-org/llama.cpp/releases/download"
+# The model `sandbox-cli llamacpp` serves when none is passed: small enough
+# (~0.8 GB, Q4) for a phone's CPU. Any Hugging Face GGUF repo works here.
+LLAMACPP_DEFAULT_MODEL="${LLAMACPP_DEFAULT_MODEL:-ggml-org/gemma-3-1b-it-GGUF}"
 # Jan ships a Linux AppImage; the release tag is resolved at install time.
 JAN_RELEASE_BASE="https://github.com/janhq/jan/releases/download"
 # Chat UIs. LobeChat publishes a Linux AppImage per release (tag resolved at
@@ -1546,6 +1550,18 @@ ensure_llamacpp() {
     ln -sf "$dir/llama-server" "$HOME/.local/bin/llama-server"
     ln -sf "$dir/llama-cli" "$HOME/.local/bin/llama-cli"
     have llama-server || die "llama-server not on PATH after the install"
+}
+
+# True when the llama-server arguments already pick a model.
+llamacpp_has_model() {
+    local arg
+    for arg in "$@"; do
+        case "$arg" in
+            -m|--model|-m=*|--model=*|-hf|-hfr|--hf-repo|--hf-repo=*|-mu|--model-url|--model-url=*)
+                return 0 ;;
+        esac
+    done
+    return 1
 }
 
 # Jan is an Electron desktop app shipped as an AppImage; the tag is resolved
@@ -3500,7 +3516,7 @@ run_tool() {
         qwencode)
             ensure_npm @qwen-code/qwen-code qwen
             launch "Qwen Code" qwen "${@:2}" ;;
-        claude-code)
+        claude|claude-code)
             ensure_npm @anthropic-ai/claude-code claude
             launch "Claude Code" claude "${@:2}" ;;
         codex)
@@ -3665,9 +3681,18 @@ run_tool() {
                 exit 0
             fi
             # llama-server exposes an OpenAI-compatible API on 8080 by default;
-            # move it to 11435 so it does not collide with the g4f API.
-            log "starting llama-server on http://127.0.0.1:11435 (Ctrl-C to stop)"
-            launch "llama.cpp" llama-server --port 11435 "${@:2}" ;;
+            # move it to 11435 so it does not collide with the g4f API (the
+            # LlamaCpp provider and llamacpp.g4f.local use 11435).
+            llamacpp_args=(--host 127.0.0.1 --port "${LLAMACPP_PORT:-11435}")
+            if ! llamacpp_has_model "${@:2}"; then
+                # No model given: a small chat model that runs on phones.
+                # llama-server downloads it from Hugging Face on first start
+                # and keeps it in its cache (LLAMA_CACHE).
+                llamacpp_args+=(-hf "$LLAMACPP_DEFAULT_MODEL")
+                log "no model given: using $LLAMACPP_DEFAULT_MODEL (set LLAMACPP_DEFAULT_MODEL or pass -m/-hf)"
+            fi
+            log "starting llama-server on http://127.0.0.1:${LLAMACPP_PORT:-11435} (Ctrl-C to stop)"
+            launch "llama.cpp" llama-server "${llamacpp_args[@]}" "${@:2}" ;;
         lmstudio)
             ensure_lmstudio
             if [ "$INSTALL_ONLY" = 1 ]; then
@@ -4291,7 +4316,12 @@ run_tool() {
             aidetect --help 2>/dev/null || true
             exec bash -i ;;
         *)
-            die "unknown tool \"$1\" — run: sandbox-cli list" ;;
+            # Not a menu tool: run any other command as-is, with the saved
+            # HOME, API key and proxy applied above.
+            if [ "$INSTALL_ONLY" = 0 ] && command -v -- "$1" >/dev/null 2>&1; then
+                exec "$@"
+            fi
+            die "unknown tool or command \"$1\" — run: sandbox-cli list" ;;
     esac
 }
 
@@ -4308,7 +4338,7 @@ run_tool() {
 # G4F_SANDBOX_MODEL, which configure_g4f already gives precedence over the
 # saved settings and which the launchers prefix with the optional provider.
 # ---------------------------------------------------------------------------
-HARNESS_AGENTS="opencode claude-code kilocode copilot hermes omh aider"
+HARNESS_AGENTS="opencode claude kilocode copilot hermes omh aider"
 
 harness_usage() {
     cat <<'EOF'
@@ -4325,7 +4355,8 @@ G4F_API_BASE_URL) and prints the ids from /v1/models. A saved harness model
 overrides the global model from Sandbox Settings for that agent only; without
 one the launchers keep using the global model or g4f's "auto".
 
-Harnesses with a built-in g4f integration: opencode, claude-code, kilocode,
+Harnesses with a built-in g4f integration: opencode, claude (alias
+claude-code), kilocode,
 copilot, hermes, omh and aider. Every harness also gets the g4f endpoint as
 OPENAI_API_BASE / ANTHROPIC_BASE_URL, so other agents can pick it up too.
 EOF
@@ -4335,7 +4366,18 @@ harness_env_file() {
     printf '%s' "${G4F_SANDBOX_ENV:-$(real_home)/.config/g4f-sandbox/env}"
 }
 
+harness_agent_name() { # <agent>: the canonical name for an alias
+    case "$1" in
+        claude-code) printf 'claude' ;;
+        *) printf '%s' "$1" ;;
+    esac
+}
+
 harness_model_key() { # <agent>
+    # Claude Code was listed as claude-code before: keep its saved model.
+    case "$1" in
+        claude|claude-code) printf 'HARNESS_CLAUDE_CODE'; return ;;
+    esac
     printf 'HARNESS_%s' \
         "$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]' | tr -c 'A-Z0-9' '_')"
 }
@@ -4477,6 +4519,7 @@ harness_launch() { # [agent] [--provider P] [--model M]
         shift
     fi
     [ -n "$agent" ] || { harness_menu; return 0; }
+    agent="$(harness_agent_name "$agent")"
     while [ $# -gt 0 ]; do
         case "$1" in
             --provider) provider="${2:-}"; shift 2 ;;
@@ -4564,6 +4607,7 @@ run_configure() { # <agent>
 usage() {
     cat <<'EOF'
 usage: sandbox-cli <tool> [args...]   install (first click) and run a desktop tool
+       sandbox-cli <command> [args...] run any other command with the sandbox settings
        sandbox-cli install <tool>     install only, don't run it
        sandbox-cli settings           choose the g4f model, API key, HOME, provider and proxy
        sandbox-cli reset              clear the saved settings, back to the defaults
@@ -4635,7 +4679,7 @@ list_tools() {
         antigravity "Antigravity CLI by Google" \
         gemini-cli  "Google Gemini CLI" \
         qwencode    "Qwen Code CLI" \
-        claude-code "Anthropic Claude Code" \
+        claude      "Anthropic Claude Code (alias: claude-code)" \
         codex       "OpenAI Codex CLI" \
         copilot     "GitHub Copilot CLI" \
         cline       "Cline terminal agent" \
