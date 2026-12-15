@@ -73,3 +73,10 @@ class TestBlackboxProPremiumModels(unittest.TestCase):
         with patch.object(BlackboxPro, "_find_session_in_har_files", return_value={"user": {}}), \
              patch.object(BlackboxPro, "_check_premium_access", return_value=True):
             self.assertEqual(BlackboxPro.get_models(), BlackboxPro.models)
+
+
+class TestAgentToolsDefaultModel(unittest.TestCase):
+    def test_default_model_matches_models(self):
+        from g4f.Provider.free.AgentTools import AgentTools
+
+        self.assertEqual(AgentTools.default_model, AgentTools.models[0])

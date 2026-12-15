@@ -72,6 +72,7 @@ class ToolCall(TypedDict, total=False):
 
 class Message(TypedDict, total=False):
     role: str
+    name: str
     content: Optional[Union[str, List[ContentPart]]]
     tool_calls: Optional[List[ToolCall]]
     tool_call_id: str  # present on "tool" role messages

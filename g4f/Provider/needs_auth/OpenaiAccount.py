@@ -10,7 +10,7 @@ import urllib.parse
 import uuid
 from copy import copy
 
-from typing import Any, Optional, AsyncIterator
+from typing import Any, Optional, AsyncIterator, Iterator, cast
 
 from ...typing import AsyncResult, Messages
 from ...requests import StreamSession, has_cdp
@@ -46,9 +46,9 @@ class Conversation(JsonConversation):
 
     def __init__(self, model: str) -> None:
         self.model = model
-        self.conversation_id: str = None
-        self.message_id: str = None
-        self.finish_reason: str = None
+        self.conversation_id: Optional[str] = None
+        self.message_id: Optional[str] = None
+        self.finish_reason: Optional[str] = None
         self.recipient: str = "all"
         self.thoughts_summary: str = ""
 
@@ -192,7 +192,7 @@ class OpenaiAccount(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixi
         cls.delete_cache_file()
 
     @classmethod
-    async def get_quota(cls, **kwargs: Any):
+    async def get_quota(cls, **kwargs: Any) -> dict[str, Any]:
         auth = cls._explicit_auth(kwargs) or cls.get_auth_result()
         async with StreamSession(
             cookies=auth.cookies, headers=cls._create_headers(auth), impersonate="chrome"
@@ -205,7 +205,7 @@ class OpenaiAccount(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixi
     @classmethod
     async def get_models(  # type: ignore[override]  # async: callers await it
         cls, **kwargs: Any
-    ) -> list[dict[str, Any]]:
+    ) -> dict[str, Any]:
         """List the models the account can use (backend-api/models)."""
         auth = cls._explicit_auth(kwargs) or cls.get_auth_result()
         async with StreamSession(
@@ -264,7 +264,7 @@ class OpenaiAccount(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixi
             # Conversation prepare: registers the turn, returns the conduit token.
             system_hints = ['picture_v2'] if image_model else []
             conduit_token = await cls._prepare_conversation(session, headers, model, conversation, system_hints, temporary)
-            data = {
+            data: dict[str, Any] = {
                 "action": "next",
                 "messages": cls._create_messages(messages, conversation.conversation_id),
                 "parent_message_id": conversation.message_id or "client-created-root",
@@ -340,7 +340,7 @@ class OpenaiAccount(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixi
         yield FinishReason(conversation.finish_reason)
 
     @classmethod
-    async def _get_requirements(cls, session: StreamSession, headers: dict[str, Any], auth_result: AuthResult) -> tuple[str, str]:
+    async def _get_requirements(cls, session: StreamSession, headers: dict[str, Any], auth_result: AuthResult) -> tuple[str, Optional[str]]:
         """Mint a fresh chat-requirements token (sentinel prepare/finalize)."""
         if getattr(auth_result, 'requirements_mode', None) == 'classic':
             async with session.post(f'{cls.url}/backend-api/sentinel/chat-requirements',
@@ -355,7 +355,7 @@ class OpenaiAccount(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixi
                 user_agent=headers.get('user-agent'), proof_token=getattr(auth_result, 'proof_token', None),
             )
             return token, proof
-        user_agent = headers.get("user-agent")
+        user_agent = headers.get("user-agent") or ""
         async with session.post(
             cls.requirements_prepare_url,
             json={"p": get_requirements_token(get_config(user_agent))},
@@ -409,7 +409,7 @@ class OpenaiAccount(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixi
     @classmethod
     async def _prepare_conversation(
         cls, session: StreamSession, headers: dict[str, Any], model: str, conversation: Conversation,
-        system_hints=None, temporary=False,
+        system_hints: Optional[list[str]] = None, temporary: bool = False,
     ) -> str:
         """Register the turn with the conversation prepare endpoint."""
         data = {
@@ -452,7 +452,7 @@ class OpenaiAccount(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixi
             conduit_token = (await response.json()).get("conduit_token")
         if not conduit_token:
             raise RuntimeError("OpenaiAccount: conversation prepare returned no conduit token")
-        return conduit_token
+        return cast(str, conduit_token)
 
     @classmethod
     def _create_messages(cls, messages: Messages, conversation_id: Optional[str] = None) -> list[Any]:
@@ -462,7 +462,7 @@ class OpenaiAccount(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixi
         (those after the last assistant reply) are sent.
         """
         if conversation_id is not None:
-            pending = []
+            pending: Messages = []
             for message in messages:
                 if message.get("role") == "assistant":
                     pending = []
@@ -491,7 +491,7 @@ class OpenaiAccount(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixi
         ]
 
     @classmethod
-    def _iter_line(cls, line: bytes, conversation: Conversation):
+    def _iter_line(cls, line: bytes, conversation: Conversation) -> Iterator[Any]:
         """Parse one SSE line of the conversation stream (patch protocol)."""
         if not line.startswith(b"data: ") or line.startswith(b"data: [DONE]"):
             return
@@ -587,7 +587,7 @@ class OpenaiAccount(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixi
         }
 
     @staticmethod
-    def get_default_headers():
+    def get_default_headers() -> dict[str, str]:
         return {
             'accept': 'application/json', 'content-type': 'application/json',
             'origin': 'https://chatgpt.com', 'referer': 'https://chatgpt.com/',
@@ -767,11 +767,12 @@ class OpenaiAccount(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixi
         )
 
     @staticmethod
-    def _get_expires(access_token: str) -> float:
+    def _get_expires(access_token: str) -> Optional[float]:
         """Read the expiry claim from the access token JWT payload."""
         try:
             claim = access_token.split(".")[1]
-            claim = (claim + "=" * (4 - len(claim) % 4)).encode()
-            return json.loads(base64.b64decode(claim)).get("exp")
+            payload = (claim + "=" * (4 - len(claim) % 4)).encode()
+            exp = json.loads(base64.b64decode(payload)).get("exp")
+            return float(exp) if isinstance(exp, (int, float)) else None
         except (ValueError, IndexError, TypeError):
             return None

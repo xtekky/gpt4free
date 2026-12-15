@@ -33,9 +33,9 @@ import os
 import threading
 import time
 
-from typing import Any, Optional, Union
+from typing import Any, Optional, Union, cast
 
-from ...typing import AsyncResult, Messages, MediaListType
+from ...typing import AsyncResult, Messages, MediaListType, Message, ToolCall
 from ...providers.base_provider import AsyncGeneratorProvider, get_async_provider_method, wait_for
 from ...providers.response import (
     ToolCalls,
@@ -95,7 +95,7 @@ _AGENT_ACTIVITY_WINDOW = float(os.environ.get("G4F_AGENT_ACTIVITY_WINDOW", "300"
 # and including the last user message). When a request times out, the agent
 # loop keeps running in a background task; a later request whose messages
 # produce the same key resumes the session and streams the result.
-_agent_sessions: dict[str, Any] = {}
+_agent_sessions: dict[str, dict[str, Any]] = {}
 _SESSION_TTL = 3600.0
 _SESSION_MAX = 32
 
@@ -168,7 +168,7 @@ def _put_session(key: Optional[str], session: dict[str, Any]) -> None:
         _agent_sessions.pop(oldest, None)
     _agent_sessions[key] = session
 
-def _extract_session_token(conversation) -> Optional[str]:
+def _extract_session_token(conversation: Any) -> Optional[str]:
     """Extract the ``agent_session`` token from a conversation object or dict.
 
     Handles flat tokens, plain dicts and the nested ``{provider: {...}}``
@@ -199,7 +199,7 @@ def _extract_session_token(conversation) -> Optional[str]:
                 return token
     return None
 
-def _content_hash(content) -> Optional[str]:
+def _content_hash(content: Any) -> Optional[str]:
     """Hash a message content (string or structured) for resume matching."""
     if isinstance(content, str):
         if not content.strip():
@@ -294,7 +294,7 @@ def _merge_tool_call_fragments(accumulated: list[Any], fragments: list[Any]) -> 
                     matched_fn["arguments"] += fn["arguments"]
     return accumulated
 
-def _select_native_provider(inner_provider):
+def _select_native_provider(inner_provider: Any) -> Any:
     """Return a provider (or filtered wrapper) that supports native tool calls.
 
     Retry/rotation wrappers (``IterListProvider`` / ``RotatedProvider``) are
@@ -358,7 +358,7 @@ def _build_tool_prompt(tool_defs: list[Any], tool_choice: Optional[Union[str, di
     return "\n".join(lines)
 
 
-async def _execute_tool_call(server, call: dict[str, Any], kwargs: dict[str, Any]) -> tuple[Any, ...]:
+async def _execute_tool_call(server: Any, call: dict[str, Any], kwargs: dict[str, Any]) -> tuple[Any, ...]:
     """Execute a single MCP tool call."""
     from ...mcp.server import MCPRequest
 
@@ -389,9 +389,24 @@ async def _execute_tool_call(server, call: dict[str, Any], kwargs: dict[str, Any
         result = {"error": str(e)}
     return call, name, result
 
-def _make_session(key, server, inner_provider, inner_model, loop_messages, kwargs, media, api_key,
-                  tool_defs, tool_choice, use_native, tool_names, completion_tokens, usage,
-                  pending=None, partial="") -> dict[str, Any]:
+def _make_session(
+    key: Optional[str],
+    server: Any,
+    inner_provider: Any,
+    inner_model: Any,
+    loop_messages: Messages,
+    kwargs: dict[str, Any],
+    media: Optional[MediaListType],
+    api_key: Optional[str],
+    tool_defs: list[Any],
+    tool_choice: Optional[Union[str, dict[str, Any]]],
+    use_native: bool,
+    tool_names: list[str],
+    completion_tokens: int,
+    usage: Optional[Usage],
+    pending: Optional[list[Any]] = None,
+    partial: str = "",
+) -> dict[str, Any]:
     """Create a background session that continues the agent loop."""
     return {
         "key": key,
@@ -464,7 +479,7 @@ def _truncate_text(text: str, max_chars: int = _TOOL_RESULT_MAX_CHARS) -> str:
     omitted = len(text) - max_chars
     return f"{text[:head]}\n...[{omitted} characters truncated]...\n{text[-tail:]}"
 
-def _message_size(message) -> int:
+def _message_size(message: Any) -> int:
     """Approximate the size of a message in characters."""
     try:
         return len(json.dumps(message, ensure_ascii=True, default=str))
@@ -513,10 +528,12 @@ def _enforce_context_budget(messages: Messages, budget: int) -> Messages:
             if idx == len(result) - 1 and m.get("role") != "tool":
                 # Keep the newest non-tool message (current answer) intact.
                 continue
-            content = m["content"]
+            content = m.get("content")
+            if not isinstance(content, str):
+                continue
             if len(content) > _TOOL_RESULT_MAX_CHARS:
                 total -= len(content) - _TOOL_RESULT_MAX_CHARS
-                result[idx] = {**m, "content": _truncate_text(content)}
+                result[idx] = cast(Message, {**m, "content": _truncate_text(content)})
             if total <= budget:
                 break
     return result
@@ -559,10 +576,25 @@ def _trim_loop_messages(messages: Messages, keep_last: int = 1, budget: int = _A
             trimmed.append(m)
     return _enforce_context_budget(trimmed, budget)
 
-def _store_done_session(session_key: Optional[str], server, inner_provider, inner_model,
-                        loop_messages, kwargs, media, api_key, tool_defs, tool_choice, use_native,
-                        tool_names, completion_tokens, usage, result: Optional[str],
-                        finish_reason: str, provider_info: Optional[ProviderInfo] = None) -> None:
+def _store_done_session(
+    session_key: Optional[str],
+    server: Any,
+    inner_provider: Any,
+    inner_model: Any,
+    loop_messages: Messages,
+    kwargs: dict[str, Any],
+    media: Optional[MediaListType],
+    api_key: Optional[str],
+    tool_defs: list[Any],
+    tool_choice: Optional[Union[str, dict[str, Any]]],
+    use_native: bool,
+    tool_names: list[str],
+    completion_tokens: int,
+    usage: Optional[Usage],
+    result: Optional[str],
+    finish_reason: str,
+    provider_info: Optional[ProviderInfo] = None,
+) -> None:
     """Cache a finished agent run so a later matching request can resume it.
 
     The stored session replays via ``_resume_session``: a client that re-sends
@@ -584,7 +616,7 @@ def _store_done_session(session_key: Optional[str], server, inner_provider, inne
         session["provider_info"] = provider_info.get_dict()
     _put_session(session_key, session)
 
-async def _run_background_session(session: dict[str, Any]) -> None:
+async def _run_background_session(session: dict[str, Any]) -> AsyncResult:
     """Continue the agent loop in the background until a final answer is found.
 
     Runs as a detached asyncio task after the request's time budget expired.
@@ -716,7 +748,8 @@ class AgentTools(AsyncGeneratorProvider):
     working = True
     supports_native_tools = True
     use_stream_timeout = False
-    models = [os.getenv("G4F_AGENT_MODEL", "auto")]
+    default_model = os.getenv("G4F_AGENT_MODEL", "auto")
+    models = [default_model]
 
     @classmethod
     async def _start_background(
@@ -1010,7 +1043,7 @@ class AgentTools(AsyncGeneratorProvider):
 
         # Build the tool definitions from the local MCP server.
         server = MCPServer()
-        mcp_tool_defs = [
+        mcp_tool_defs: list[dict[str, Any]] = [
             {
                 "type": "function",
                 "function": {
@@ -1021,8 +1054,8 @@ class AgentTools(AsyncGeneratorProvider):
             }
             for t in server.get_tool_list()
         ]
-        client_tool_defs = normalize_tool_defs(tools) if tools else []
-        tool_defs = mcp_tool_defs + [
+        client_tool_defs: list[dict[str, Any]] = normalize_tool_defs(tools) if tools else []
+        tool_defs: list[dict[str, Any]] = mcp_tool_defs + [
             t for t in client_tool_defs
             if t.get("function", {}).get("name") not in {d["function"]["name"] for d in mcp_tool_defs}
         ]
@@ -1041,9 +1074,11 @@ class AgentTools(AsyncGeneratorProvider):
         if not use_native:
             # Fallback for providers without native tool support: inject the
             # JSON tool-call prompt (ToolSupportProvider-style emulation).
-            loop_messages = [
-                {"role": "system", "content": _build_tool_prompt(tool_defs, tool_choice)}
-            ] + loop_messages
+            system_message: Message = {
+                "role": "system",
+                "content": _build_tool_prompt(tool_defs, tool_choice),
+            }
+            loop_messages = [system_message] + loop_messages
 
         method = get_async_provider_method(inner_provider)
         completion_tokens = 0
@@ -1198,7 +1233,7 @@ class AgentTools(AsyncGeneratorProvider):
             loop_messages.append({
                 "role": "assistant",
                 "content": content if content and not content.lstrip().startswith("{") else None,
-                "tool_calls": openai_calls,
+                "tool_calls": cast(list[ToolCall], openai_calls),
             })
             for call, name, result in tool_results:
                 is_err = isinstance(result, dict) and "error" in result
