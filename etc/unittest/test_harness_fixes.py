@@ -64,6 +64,74 @@ class TestMergeToolCalls(unittest.TestCase):
         self.assertEqual(merge_tool_calls(None, full), full)
 
 
+    def test_late_id_fills_the_same_index_without_mutating_prior_call(self):
+        first = [{"index": 2, "function": {"name": "sample", "arguments": "{"}}]
+        merged = merge_tool_calls(first, [{
+            "index": 2, "id": "late", "type": "function", "function": {"arguments": "}"},
+        }])
+        self.assertEqual(first[0]["function"]["arguments"], "{")
+        self.assertNotIn("id", first[0])
+        self.assertEqual(merged, [{
+            "index": 2, "id": "late", "type": "function",
+            "function": {"name": "sample", "arguments": "{}"},
+        }])
+
+    def test_incremental_update_does_not_change_the_prior_message(self):
+        first = [{"index": 0, "id": "one", "function": {"name": "f", "arguments": "{"}}]
+        merged = merge_tool_calls(first, [{"index": 0, "function": {"arguments": "}"}}])
+        self.assertEqual(merged[0]["function"]["arguments"], "{}")
+        self.assertEqual(first[0]["function"]["arguments"], "{")
+
+    def test_cumulative_update_keeps_index_and_type(self):
+        first = [{"index": 2, "id": "a", "type": "function",
+                  "function": {"name": "f", "arguments": "{"}}]
+        final = [{"id": "a", "function": {"name": "f", "arguments": "{}"}}]
+        merged = merge_tool_calls(first, final)
+        self.assertEqual(merged, [{"index": 2, "type": "function", **final[0]}])
+
+
+class TestToolCallDeltas(unittest.IsolatedAsyncioTestCase):
+    async def test_fragmented_header_and_empty_deltas(self):
+        class Provider(AsyncGeneratorProvider):
+            working = True
+
+            @classmethod
+            async def create_async_generator(cls, **kwargs):
+                yield ToolCalls([])
+                yield ToolCalls([{"id": "a", "index": 0, "type": "function"}])
+                yield ToolCalls([{"index": 0, "function": {"name": "sample", "arguments": "{}"}}])
+
+        for client in (Client, AsyncClient):
+            with self.subTest(client=client.__name__):
+                stream = client(provider=Provider).chat.completions.stream("test", "mock")
+                chunks = [c async for c in stream] if client is AsyncClient else list(stream)
+                header, body, final = [chunk.choices[0] for chunk in chunks]
+                self.assertEqual(header.delta.tool_calls[0].id, "a")
+                self.assertIsNone(header.delta.tool_calls[0].function)
+                self.assertEqual(body.delta.tool_calls[0].function.name, "sample")
+                self.assertEqual(final.finish_reason, "tool_calls")
+
+    async def test_explicit_terminal_reason_wins_and_payload_is_unchanged(self):
+        class Provider(AsyncGeneratorProvider):
+            working = True
+
+            @classmethod
+            async def create_async_generator(cls, **kwargs):
+                yield ToolCalls([{"index": 0, "id": "a", "type": "function", "function": fn}])
+                yield FinishReason("length")
+
+        for client in (Client, AsyncClient):
+            for value in (False, 0, []):
+                with self.subTest(client=client.__name__, value=value):
+                    fn = {"name": "sample", "arguments": value}
+                    stream = client(provider=Provider).chat.completions.stream("test", "mock")
+                    chunks = [c async for c in stream] if client is AsyncClient else list(stream)
+                    call = chunks[0].choices[0].delta.tool_calls[0]
+                    self.assertEqual(call.function.arguments, json.dumps(value))
+                    self.assertIs(fn["arguments"], value)
+                    self.assertEqual(chunks[-1].choices[0].finish_reason, "length")
+
+
 class TestClientNonStreamToolCalls(unittest.TestCase):
     def check(self, result):
         message = result.choices[0].message

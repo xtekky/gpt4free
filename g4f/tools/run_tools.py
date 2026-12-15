@@ -19,6 +19,7 @@ except ImportError:
     has_aiofile = False
 
 from ..typing import Messages
+from ..client.helper import safe_aclose
 from ..providers.helper import filter_none
 from ..providers.asyncio import run_async, to_sync_generator
 from ..providers.response import (
@@ -564,6 +565,10 @@ async def async_iter_run_tools(
         if record is not None:
             record.finish(error)
         raise
+    finally:
+        # Closing this wrapper does not close an "async for" iterator.
+        # Stop sequences and token limits can end the stream mid-response.
+        await safe_aclose(response)
 
     # Yield sources if available
     if sources is not None:

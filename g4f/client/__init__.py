@@ -435,6 +435,13 @@ class Images:
         elif response_format == "b64_json":
             # Convert URLs directly to base64 without saving
             async def get_b64_from_url(url: str) -> _stubs.Image:
+                if url.startswith("data:"):
+                    header, separator, data = url.partition(",")
+                    if not separator or not header.lower().endswith(";base64"):
+                        raise ValueError("Expected a base64 data URI")
+                    return _stubs.Image.model_construct(
+                        b64_json=data, revised_prompt=response.alt
+                    )
                 if url.startswith("/media/"):
                     with open(
                         os.path.join(
@@ -580,12 +587,15 @@ class AsyncCompletions:
             async def raw_response(response):
                 chunks = []
                 started = False
-                async for chunk in response:
-                    if isinstance(chunk, _provider_response.JsonResponse):
-                        yield chunk
-                        started = True
-                    else:
-                        chunks.append(chunk)
+                try:
+                    async for chunk in response:
+                        if isinstance(chunk, _provider_response.JsonResponse):
+                            yield chunk
+                            started = True
+                        else:
+                            chunks.append(chunk)
+                finally:
+                    await _helper.safe_aclose(response)
                 if not started:
                     async for chunk in fallback(_to_async_iterator(chunks)):
                         yield chunk

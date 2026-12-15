@@ -1,11 +1,11 @@
 from __future__ import annotations
 
+import base64
 import json
 import os
 from typing import Optional, List
 from time import time
 
-from ..image import extract_data_uri
 from ..image.copy_images import get_media_dir
 from ..client.helper import filter_markdown
 from ..providers.response import Reasoning, ToolCalls, AudioResponse
@@ -37,6 +37,14 @@ class BaseModel(BaseModel):
         if hasattr(super(), "model_construct"):
             return super().model_construct(**data)
         return cls.construct(**data)
+
+
+def _save_base64(payload: str, path: str) -> None:
+    # Validate before opening the destination so malformed data cannot
+    # truncate an existing file. Allow line-wrapped base64.
+    data = base64.b64decode("".join(payload.split()), validate=True)
+    with open(path, "wb") as f:
+        f.write(data)
 
 
 class PromptTokenDetails(BaseModel):
@@ -100,18 +108,22 @@ class ToolCallModel(BaseModel):
     index: int = 0
     id: str
     type: str
-    function: ToolFunctionModel
+    function: Optional[ToolFunctionModel] = None
     extra_content: Optional[dict] = None
 
     @classmethod
     def model_construct(cls, function=None, index=0, **kwargs):
+        # A provider can send the call header before its function delta.
+        if function is None:
+            return super().model_construct(index=index, **kwargs)
+        function = dict(function)
         # Ensure arguments is always a JSON-encoded string (OpenAI schema)
-        if function and "arguments" in function:
+        if "arguments" in function:
             arguments = function["arguments"]
             if not isinstance(arguments, str):
                 try:
                     function["arguments"] = json.dumps(
-                        arguments if arguments else {}, ensure_ascii=True
+                        arguments if arguments is not None else {}, ensure_ascii=True
                     )
                 except (TypeError, ValueError):
                     function["arguments"] = str(arguments)
@@ -208,20 +220,19 @@ class ChatCompletionMessage(BaseModel):
     def model_construct(
         cls, content: str, reasoning: list[Reasoning] = None, tool_calls: list = None
     ):
-        if isinstance(content, AudioResponse) and content.data.startswith("data:"):
-            return super().model_construct(
-                role="assistant",
-                audio=AudioResponseModel.model_construct(
-                    data=content.data.split(",")[-1], transcript=content.transcript
-                ),
-                content=content,
-            )
+        audio = None
+        if isinstance(content, AudioResponse):
+            uri = content.to_uri()
+            if uri.startswith("data:"):
+                audio = AudioResponseModel.model_construct(
+                    data=uri.partition(",")[2], transcript=content.transcript
+                )
         if reasoning is not None and isinstance(reasoning, list):
             reasoning = "".join([str(content) for content in reasoning])
         return super().model_construct(
             role="assistant",
             content=content,
-            **filter_none(tool_calls=tool_calls, reasoning=reasoning),
+            **filter_none(tool_calls=tool_calls, reasoning=reasoning, audio=audio),
         )
 
     @field_serializer("content")
@@ -229,12 +240,14 @@ class ChatCompletionMessage(BaseModel):
         return str(content)
 
     def save(self, filepath: str, allowed_types=None):
+        if self.audio is not None:
+            _save_base64(self.audio.data, filepath)
+            return
         if hasattr(self.content, "data"):
             os.rename(self.content.data.replace("/media", get_media_dir()), filepath)
             return
         if self.content.startswith("data:"):
-            with open(filepath, "wb") as f:
-                f.write(extract_data_uri(self.content))
+            _save_base64(self.content.split(",", 1)[-1], filepath)
             return
         content = filter_markdown(
             self.content, allowed_types, self.content if not allowed_types else None
@@ -398,8 +411,14 @@ class Image(BaseModel):
         )
 
     def save(self, path: str):
-        if self.url is not None and self.url.startswith("/media/"):
-            os.rename(self.url.replace("/media", get_media_dir()), path)
+        data = getattr(self, "b64_json", None)
+        url = getattr(self, "url", None)
+        if data is not None:
+            _save_base64(data, path)
+        elif url and url.startswith("data:"):
+            _save_base64(url.split(",", 1)[-1], path)
+        elif url and url.startswith("/media/"):
+            os.rename(url.replace("/media", get_media_dir()), path)
 
 
 class ImagesResponse(BaseModel):
