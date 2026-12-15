@@ -297,10 +297,16 @@ def withLlama = (project.findProperty("g4fLlama") ?: "true").toString() != "fals
 task prepareLlamaServer(type: Exec) {
     mustRunAfter 'copyG4fAssets', 'prepareProotLibs'
     onlyIf { withLlama }
-    def abis = android.defaultConfig.ndk.abiFilters.collectMany { ['--abi', it] }
-    commandLine(['python3', "${rootDir}/prepare_llama.py",
-            '--ndk', android.ndkDirectory.absolutePath,
-            '--cmake-bin', "${android.sdkDirectory}/cmake/3.22.1/bin"] + abis)
+    // The NDK location is only known once AGP resolved it: read it when
+    // the task runs, not while the project is configured.
+    doFirst {
+        def abis = android.defaultConfig.ndk.abiFilters.collectMany { ['--abi', it] }
+        def ndk = System.getenv("ANDROID_NDK_HOME")
+        if (!ndk) ndk = android.ndkDirectory.absolutePath
+        commandLine(['python3', "${rootDir}/prepare_llama.py",
+                '--ndk', ndk,
+                '--cmake-bin', "${android.sdkDirectory}/cmake/3.22.1/bin"] + abis)
+    }
     inputs.file("${rootDir}/prepare_llama.py")
     outputs.files(android.defaultConfig.ndk.abiFilters.collect { "src/main/jniLibs/${it}/libllama-server.so" })
 }
