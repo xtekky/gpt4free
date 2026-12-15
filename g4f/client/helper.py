@@ -58,15 +58,15 @@ def filter_json(text: str) -> str:
 
 def find_stop(stop: Optional[list[str]], content: str, chunk: str = None):
     first = -1
-    word = None
-    if stop is not None:
-        content = str(content)
+    # A standalone media object is not text. In particular, never scan
+    # its rendered markup or URL for a stop marker.
+    if stop and isinstance(content, str):
         full_length = len(content)
         # Use the earliest stop sequence, not the first one in the list.
         for candidate in list(stop):
             position = content.find(candidate) if candidate else -1
             if position != -1 and (first == -1 or position < first):
-                first, word = position, candidate
+                first = position
         if first != -1:
             content = content[:first]
         if chunk is not None and first != -1:
@@ -100,7 +100,8 @@ def merge_tool_calls(existing: Optional[list], new: Optional[list]) -> list:
     with a name replaces the call (cumulative providers); any other fragment
     with a new id or index starts a new call.
     """
-    result = list(existing or [])
+    # Each merge produces a new snapshot. Do not rewrite earlier deltas.
+    result = [dict(call) for call in existing or []]
     for fragment in new or []:
         if not isinstance(fragment, dict):
             continue
@@ -117,7 +118,7 @@ def merge_tool_calls(existing: Optional[list], new: Optional[list]) -> list:
         for call in reversed(result):
             same_index = index is not None and call.get("index") == index
             same_id = call_id is not None and call.get("id") == call_id
-            if same_id or (same_index and not call_id):
+            if same_id or (same_index and (not call_id or not call.get("id"))):
                 target = call
                 break
         if target is None or (call_id and name and target.get("id") == call_id
@@ -125,7 +126,8 @@ def merge_tool_calls(existing: Optional[list], new: Optional[list]) -> list:
             function["arguments"] = arguments or ""
             fragment["function"] = function
             if target is not None:
-                result[result.index(target)] = fragment
+                # Cumulative updates may omit the original index and type.
+                target.update(fragment)
             else:
                 result.append(fragment)
             continue
@@ -135,6 +137,7 @@ def merge_tool_calls(existing: Optional[list], new: Optional[list]) -> list:
         if arguments:
             target_function["arguments"] = (target_function.get("arguments") or "") + arguments
         target["function"] = target_function
-        if call_id and not target.get("id"):
-            target["id"] = call_id
+        for key in ("id", "index", "type"):
+            if fragment.get(key) is not None and target.get(key) is None:
+                target[key] = fragment[key]
     return result

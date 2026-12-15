@@ -67,9 +67,12 @@ def resolve_media(kwargs: dict, image=None, image_name: str = None) -> None:
         kwargs.pop("media", None)
     elif not isinstance(kwargs["media"], list):
         kwargs["media"] = [kwargs["media"]]
-    for idx, media in enumerate(kwargs.get("media", [])):
-        if not isinstance(media, (list, tuple)):
-            kwargs["media"][idx] = (media, getattr(media, "name", None))
+    if "media" in kwargs:
+        # Do not rewrite a caller-owned list when normalizing bare inputs.
+        kwargs["media"] = [
+            item if isinstance(item, (list, tuple)) else (item, getattr(item, "name", None))
+            for item in kwargs["media"]
+        ]
 
 
 def get_name(provider: Union[ProviderType, str]) -> str:
@@ -90,6 +93,7 @@ def iter_response(
     reasoning = []
     finish_reason = None
     tool_calls = None
+    streamed_tools = False
     usage = None
     conversation: JsonConversation = None
     completion_id = "".join(random.choices(string.ascii_letters + string.digits, k=28))
@@ -109,9 +113,12 @@ def iter_response(
             conversation = chunk
             continue
         elif isinstance(chunk, ToolCalls):
+            if not chunk.get_list():
+                continue
             if not stream:
                 tool_calls = merge_tool_calls(tool_calls, chunk.get_list())
                 continue
+            streamed_tools = True
         elif isinstance(chunk, Usage):
             usage = chunk
             continue
@@ -160,7 +167,7 @@ def iter_response(
 
     finish_reason = (
         "tool_calls"
-        if tool_calls
+        if tool_calls or (streamed_tools and finish_reason is None)
         else ("stop" if finish_reason is None else finish_reason)
     )
 
@@ -214,6 +221,7 @@ async def async_iter_response(
     completion_id = "".join(random.choices(string.ascii_letters + string.digits, k=28))
     idx = 0
     tool_calls = None
+    streamed_tools = False
     usage = None
     conversation: JsonConversation = None
     headers = None
@@ -229,9 +237,12 @@ async def async_iter_response(
                 conversation = chunk
                 continue
             elif isinstance(chunk, ToolCalls):
+                if not chunk.get_list():
+                    continue
                 if not stream:
                     tool_calls = merge_tool_calls(tool_calls, chunk.get_list())
                     continue
+                streamed_tools = True
             elif isinstance(chunk, Usage):
                 usage = chunk
                 continue
@@ -277,7 +288,7 @@ async def async_iter_response(
 
         finish_reason = (
             "tool_calls"
-            if tool_calls
+            if tool_calls or (streamed_tools and finish_reason is None)
             else ("stop" if finish_reason is None else finish_reason)
         )
 

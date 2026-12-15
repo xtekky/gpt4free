@@ -98,6 +98,13 @@ def format_image(image: str, alt: str, preview: Optional[str] = None) -> str:
     return f"[![{quote_title(alt)}]({quote_url(preview_url)})]({quote_url(image)})"
 
 
+def _preview_at(preview, index):
+    """A shared preview, an item-specific one, or no preview for this item."""
+    if isinstance(preview, list):
+        return preview[index] if index < len(preview) else None
+    return preview
+
+
 def format_images_markdown(
     images: Union[str, List[str]], alt: str, preview: Union[str, List[str]] = None
 ) -> str:
@@ -117,15 +124,13 @@ def format_images_markdown(
         images = images[0]
 
     if isinstance(images, str):
-        result = format_image(images, alt, preview)
+        result = format_image(images, alt, _preview_at(preview, 0))
     else:
         result = "\n".join(
             format_image(
                 image,
                 f"#{idx+1} {alt}",
-                preview[idx]
-                if isinstance(preview, list) and idx < len(preview)
-                else preview,
+                _preview_at(preview, idx),
             )
             for idx, image in enumerate(images)
         )
@@ -499,12 +504,12 @@ class RequestLogin(HiddenResponse):
 
 class MediaResponse(ResponseType):
     def __init__(
-        self, urls: Union[str, List[str]], alt: str, options: Dict = {}, **kwargs
+        self, urls: Union[str, List[str]], alt: str, options: Optional[Dict] = None, **kwargs
     ) -> None:
         """Initialize with images, alt text, and options."""
         self.urls = kwargs.get("images", urls)
         self.alt = alt
-        self.options = options
+        self.options = {} if options is None else options
 
     def get(self, key: str, default: any = None) -> any:
         """Get an option value by key."""
@@ -535,19 +540,12 @@ class ImageResponse(MediaResponse):
 class VideoResponse(MediaResponse):
     def __str__(self) -> str:
         """Return videos as html elements."""
-        if self.get("preview"):
-            result = []
-            for idx, video in enumerate(self.get_list()):
-                image = self.get("preview")
-                if isinstance(image, list) and len(image) > idx:
-                    image = image[idx]
-                result.append(
-                    f'<video src="{quote_url(video)}" poster="{quote_url(image)}"></video>'
-                )
-            return "\n".join(result)
-        return "\n".join(
-            [f'<video src="{quote_url(video)}"></video>' for video in self.get_list()]
-        )
+        result = []
+        for idx, video in enumerate(self.get_list()):
+            image = _preview_at(self.get("preview"), idx)
+            poster = f' poster="{quote_url(image)}"' if image else ""
+            result.append(f'<video src="{quote_url(video)}"{poster}></video>')
+        return "\n".join(result)
 
 
 class ImagePreview(HiddenResponse, ImageResponse):

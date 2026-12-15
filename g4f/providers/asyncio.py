@@ -108,6 +108,12 @@ def to_sync_generator(
             yield loop.run_until_complete(await_callback(gen.__anext__, timeout))
     except StopAsyncIteration:
         pass
+    except GeneratorExit:
+        # A borrowed loop stays alive and will not run shutdown_asyncgens
+        # here. Close only the iterator that this bridge owns.
+        if not new_loop and hasattr(gen, "aclose"):
+            loop.run_until_complete(gen.aclose())
+        raise
     finally:
         if new_loop:
             try:
