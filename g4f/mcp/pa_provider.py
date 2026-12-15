@@ -947,7 +947,9 @@ def _load_workspace_module(
         module.__package__ = ""
 
     # Build sandbox globals for the module
-    module_globals = _make_safe_globals(SAFE_MODULES)
+    # file_path: relative open() in a module resolves next to the module
+    # (e.g. a .wasm shipped beside it), not in the workspace root.
+    module_globals = _make_safe_globals(SAFE_MODULES, file_path=source_path.resolve())
     module_globals["__file__"] = str(source_path.resolve())
     module_globals["__name__"] = name
     module_globals["__package__"] = module.__package__
@@ -1133,11 +1135,19 @@ def _make_safe_globals(
             if file_path is None:
                 path = workspace / path
             else:
-                path = file_path.parent / path.name
+                # Relative to the calling file, keeping subdirectories. A read
+                # that misses there falls back to the workspace root, where
+                # relative paths used to resolve for workspace modules.
+                local = file_path.parent / path
+                if local.exists() or any(c in mode for c in "wax+"):
+                    path = local
+                else:
+                    path = workspace / path
         try:
             resolved = path.resolve()
             ws_resolved = workspace.resolve()
-            if not str(resolved).startswith(str(ws_resolved)):
+            # is_relative_to, not a string prefix: "/ws2" starts with "/ws".
+            if not resolved.is_relative_to(ws_resolved):
                 raise PermissionError(
                     f"File access outside workspace is denied: '{file}'. "
                     f"Workspace: {workspace}"
