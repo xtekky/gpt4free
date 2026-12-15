@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import secrets
 import sys
 from pathlib import Path
 from typing import Optional
@@ -74,6 +75,20 @@ DOWNLOAD_URL = f"{JSDELIVR_URL}gh/{ORGANIZATION}/{STATIC_DOMAIN}/"
 GITHUB_URL = (
     f"https://raw.githubusercontent.com/{ORGANIZATION}/{STATIC_DOMAIN}/refs/heads/main/"
 )
+
+
+# Requests the API dispatches to itself in-process (the backend WebSocket,
+# see g4f/api/backend_ws.py) carry this header with a per-process random
+# token. It marks the request as already checked (e.g. its x-secret at the
+# WebSocket handshake); outside requests cannot know the token.
+INTERNAL_TRUST_HEADER = "x-g4f-internal-trust"
+INTERNAL_TRUST_TOKEN = secrets.token_urlsafe(32)
+
+
+def is_internal_trusted(headers) -> bool:
+    """True for a request dispatched in-process by the API itself."""
+    value = headers.get(INTERNAL_TRUST_HEADER) if headers is not None else None
+    return bool(value) and secrets.compare_digest(str(value), INTERNAL_TRUST_TOKEN)
 
 
 class AppConfig:

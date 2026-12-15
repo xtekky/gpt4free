@@ -94,7 +94,7 @@ from ...image import (
     is_safe_url as _is_safe_url,
 )
 from ... import debug
-from ...config import DEFAULT_TIMEOUT
+from ...config import DEFAULT_TIMEOUT, is_internal_trusted
 from ...cookies import get_cache_path
 from ...image.copy_images import (
     secure_filename,
@@ -147,6 +147,10 @@ def safe_iter_generator(generator: Generator) -> Generator:
         yield from generator
 
     return iter_generator()
+
+
+# Set when crypto is available: validates an x-secret header value.
+secret_validator = None
 
 
 class Backend_Api(Api):
@@ -208,6 +212,11 @@ class Backend_Api(Api):
                 except Exception as e:
                     logger.error(f"Secret validation failed: {e}")
                     return False
+
+            # The backend WebSocket checks the client's x-secret once, at its
+            # handshake (g4f/api/backend_ws.py).
+            global secret_validator
+            secret_validator = validate_secret
 
             @app.route("/backend-api/v2/public-key", methods=["GET"])
             def get_public_key():
@@ -419,7 +428,9 @@ class Backend_Api(Api):
                 secret = request.headers.get(
                     "x-secret", request.headers.get("x_secret")
                 )
-                if not secret or not validate_secret(secret):
+                if not is_internal_trusted(request.headers) and (
+                    not secret or not validate_secret(secret)
+                ):
                     return (
                         jsonify({"error": {"message": "Invalid or missing secret"}}),
                         403,

@@ -89,7 +89,7 @@ from g4f.client import AsyncClient
 from g4f.client.stubs import ChatCompletion, ImagesResponse
 from g4f.providers.response import BaseConversation, JsonConversation
 from g4f.client.helper import filter_none
-from g4f.config import DEFAULT_PORT, DEFAULT_TIMEOUT
+from g4f.config import DEFAULT_PORT, DEFAULT_TIMEOUT, is_internal_trusted
 from g4f.image import EXTENSIONS_MAP, is_data_an_media, process_image, is_safe_url
 from g4f.image.copy_images import get_media_dir, copy_media, get_source_url, secure_filename
 from g4f.providers.retry_after import retry_after_header
@@ -949,6 +949,11 @@ def create_app():
         gui_app = WSGIMiddleware(
             get_gui_app(AppConfig.demo, AppConfig.timeout, AppConfig.stream_timeout)
         )
+        # The chat's backend-api over one WebSocket; registered before the
+        # mount at "/", which would otherwise receive the socket.
+        from .backend_ws import register_backend_ws
+
+        register_backend_ws(app)
         app.mount("/", gui_app)
 
     # Register authorization after the domain router so HTTP requests for
@@ -1169,7 +1174,9 @@ class Api:
                 user = f"{request.headers.get('cf-ipcountry')}:{user[3:]}"
             remove_authorization_header = False
             api_key = AppConfig.g4f_api_key
-            if request.method != "OPTIONS" and api_key:
+            # Requests the backend WebSocket dispatches in-process were
+            # authorized at its handshake (ApiKeyWebSocketMiddleware).
+            if request.method != "OPTIONS" and api_key and not is_internal_trusted(request.headers):
                 try:
                     user_g4f_api_key = await self.get_g4f_api_key(request)
                 except HTTPException:
