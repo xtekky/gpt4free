@@ -3,7 +3,7 @@ from __future__ import annotations
 from ..models import ModelUtils, ImageModel, VisionModel
 from ..Provider import ProviderUtils
 from ..providers.types import ProviderType
-from typing import Any, Optional
+from typing import Any, Optional, Union
 
 
 class ClientModels:
@@ -14,7 +14,10 @@ class ClientModels:
         self.provider = provider
         self.media_provider = media_provider
 
-    def get(self, name: str, default: Optional[ProviderType] = None) -> Optional[ProviderType]:
+    def get(
+        self, name: str, default: Optional[ProviderType] = None
+    ) -> Union[ProviderType, str, None]:
+        """A provider class, or a provider name (some models name theirs)."""
         if name in ModelUtils.convert:
             return ModelUtils.convert[name].best_provider
         if name in ProviderUtils.convert:

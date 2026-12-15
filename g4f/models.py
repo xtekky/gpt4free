@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 
 from .Provider import ProviderType, IterListProvider
 from .Provider.free.AgentTools import AgentTools
@@ -76,12 +76,13 @@ class Model:
     Attributes:
         name (str): Name of the model.
         base_provider (str): Default provider for the model.
-        best_provider (ProviderType): The preferred provider for the model, typically with retry logic.
+        best_provider (ProviderType | str | None): The preferred provider for the model,
+            typically with retry logic; a provider name is resolved lazily.
     """
 
     name: str
     base_provider: str
-    best_provider: ProviderType = None
+    best_provider: Union[ProviderType, str, None] = None
     long_name: Optional[str] = None
 
     def get_long_name(self) -> str:
@@ -651,4 +652,4 @@ __models__ = {
 _all_models = list(__models__.keys())
 
 # Backward compatibility - ensure Model.__all__() returns the correct list
-Model.__all__ = staticmethod(lambda: _all_models)
+setattr(Model, "__all__", staticmethod(lambda: _all_models))
