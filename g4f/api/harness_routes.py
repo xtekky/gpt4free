@@ -21,7 +21,7 @@ from ..providers.upstream_headers import upstream_headers
 from ..providers.retry_after import retry_after_header
 
 import logging
-from typing import Optional
+from typing import Any, AsyncIterator, Callable, Optional, cast
 
 from fastapi import Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -41,7 +41,7 @@ _FORWARD_KEYS = (
 )
 
 
-def _error_kind(exc: Exception) -> tuple:
+def _error_kind(exc: Exception) -> tuple[int, str, str, str]:
     """Map an exception to (http_status, anthropic_type, openai_type, gemini_status)."""
     from ..errors import (
         ProviderNotFoundError,
@@ -88,7 +88,7 @@ def _request_api_key(request: Request) -> Optional[str]:
     """Provider API key supplied by the harness (never the g4f server key)."""
     from ..config import AppConfig
 
-    candidates = []
+    candidates: list[str] = []
     auth = request.headers.get("authorization", "")
     scheme, _, credentials = auth.partition(" ")
     if scheme.lower() == "bearer" and credentials.strip():
@@ -107,14 +107,14 @@ def _request_api_key(request: Request) -> Optional[str]:
     return None
 
 
-async def _read_body(request: Request) -> dict:
+async def _read_body(request: Request) -> dict[str, Any]:
     try:
         body = await request.json()
     except (ValueError, UnicodeDecodeError):
         raise ValueError("Request body must be valid JSON")
     if not isinstance(body, dict):
         raise ValueError("Request body must be a JSON object")
-    return body
+    return cast(dict[str, Any], body)
 
 
 def _normalize_provider(provider: Optional[str]) -> Optional[str]:
@@ -130,11 +130,17 @@ def _normalize_provider(provider: Optional[str]) -> Optional[str]:
 class ProtocolRunner:
     """Shared execution for every protocol endpoint."""
 
-    def __init__(self, api):
+    def __init__(self, api: Any) -> None:
         self.api = api
         self.response_store = P.ResponseStore()
 
-    def prepare(self, request: Request, body: dict, model: Optional[str], provider: Optional[str]):
+    def prepare(
+        self,
+        request: Request,
+        body: dict[str, Any],
+        model: Optional[str],
+        provider: Optional[str],
+    ) -> tuple[str, Optional[str]]:
         from ..config import AppConfig
 
         provider = _normalize_provider(provider) or body.get("provider") or request.headers.get("x-provider")
@@ -143,8 +149,16 @@ class ProtocolRunner:
             provider = AppConfig.provider
         return model or AppConfig.model or "", provider
 
-    def create(self, request: Request, body: dict, *, model: str, provider_name: Optional[str],
-               chat_kwargs: dict, stream: bool):
+    def create(
+        self,
+        request: Request,
+        body: dict[str, Any],
+        *,
+        model: str,
+        provider_name: Optional[str],
+        chat_kwargs: dict[str, Any],
+        stream: bool,
+    ) -> tuple[Any, Any]:
         from ..config import AppConfig
         from ..client.helper import filter_none
         from ..client.factory import AbstractClientFactory
@@ -169,9 +183,21 @@ class ProtocolRunner:
         )
         return provider, self.api.client.chat.completions.create(**kwargs)
 
-    async def run(self, request: Request, protocol: str, body: dict, *, model: str,
-                  provider_name: Optional[str], chat_kwargs: dict, stream: bool,
-                  encoder_factory, convert, on_complete=None, media_type: str = "text/event-stream"):
+    async def run(
+        self,
+        request: Request,
+        protocol: str,
+        body: dict[str, Any],
+        *,
+        model: str,
+        provider_name: Optional[str],
+        chat_kwargs: dict[str, Any],
+        stream: bool,
+        encoder_factory: Callable[[str, int], Any],
+        convert: Callable[[Any, str, int], Any],
+        on_complete: Optional[Callable[[Any], None]] = None,
+        media_type: str = "text/event-stream",
+    ) -> Any:
         from .. import tracing
 
         trace = tracing.RequestTrace()
@@ -211,7 +237,7 @@ class ProtocolRunner:
             trace.finish()
             return _protocol_error(protocol, 500, _message(exc), exc)
 
-        async def generate():
+        async def generate() -> AsyncIterator[str]:
             try:
                 if first_chunk is not None and not isinstance(first_chunk, BaseConversation):
                     trace.record_output(first_chunk)
@@ -249,7 +275,7 @@ class ProtocolRunner:
         return StreamingResponse(generate(), media_type=media_type, headers=headers)
 
     @staticmethod
-    def _record_used(model, provider):
+    def _record_used(model: str, provider: Any) -> None:
         try:
             from ..providers.provider_router import ProviderRouter
 
@@ -258,7 +284,7 @@ class ProtocolRunner:
             pass
 
 
-def _model_ids() -> list:
+def _model_ids() -> list[str]:
     try:
         from ..providers.any_model_map import model_map
 
@@ -267,7 +293,7 @@ def _model_ids() -> list:
         return []
 
 
-def register_protocol_routes(api) -> ProtocolRunner:
+def register_protocol_routes(api: Any) -> ProtocolRunner:
     app = api.app
     runner = ProtocolRunner(api)
     api.protocol_runner = runner
@@ -275,7 +301,7 @@ def register_protocol_routes(api) -> ProtocolRunner:
     # ------------------------------------------------------------------ #
     # Anthropic Messages                                                  #
     # ------------------------------------------------------------------ #
-    async def anthropic_messages(request: Request, provider: Optional[str] = None):
+    async def anthropic_messages(request: Request, provider: Optional[str] = None) -> Any:
         try:
             body = await _read_body(request)
         except ValueError as e:
@@ -294,7 +320,7 @@ def register_protocol_routes(api) -> ProtocolRunner:
             convert=lambda r, m, n: P.chat_completion_to_anthropic(r, display_model, n),
         )
 
-    async def anthropic_count_tokens(request: Request, provider: Optional[str] = None):
+    async def anthropic_count_tokens(request: Request, provider: Optional[str] = None) -> Any:
         try:
             body = await _read_body(request)
         except ValueError as e:
@@ -315,7 +341,7 @@ def register_protocol_routes(api) -> ProtocolRunner:
     # ------------------------------------------------------------------ #
     # OpenAI Responses                                                    #
     # ------------------------------------------------------------------ #
-    async def openai_responses(request: Request, provider: Optional[str] = None):
+    async def openai_responses(request: Request, provider: Optional[str] = None) -> Any:
         try:
             body = await _read_body(request)
         except ValueError as e:
@@ -335,7 +361,7 @@ def register_protocol_routes(api) -> ProtocolRunner:
         display_model = requested or model
         store = body.get("store", True) is not False
 
-        def remember(data):
+        def remember(data: Any) -> None:
             if not store:
                 return
             if isinstance(data, P.ResponsesStreamEncoder):
@@ -358,7 +384,7 @@ def register_protocol_routes(api) -> ProtocolRunner:
         app.add_api_route(path, openai_responses, methods=["POST"], tags=["responses"],
                           summary="OpenAI Responses API")
 
-    async def delete_response(response_id: str):
+    async def delete_response(response_id: str) -> Any:
         if runner.response_store.pop(response_id) is None:
             return _protocol_error("responses", 404, f"Response with id '{response_id}' not found.")
         return JSONResponse({"id": response_id, "object": "response.deleted", "deleted": True})
@@ -368,7 +394,7 @@ def register_protocol_routes(api) -> ProtocolRunner:
     # ------------------------------------------------------------------ #
     # Gemini                                                              #
     # ------------------------------------------------------------------ #
-    async def gemini_models(provider: Optional[str] = None):
+    async def gemini_models(provider: Optional[str] = None) -> Any:
         models = [{
             "name": f"models/{model}",
             "baseModelId": model,
@@ -378,7 +404,7 @@ def register_protocol_routes(api) -> ProtocolRunner:
         } for model in _model_ids()]
         return JSONResponse({"models": models})
 
-    async def gemini_action(request: Request, model_action: str, provider: Optional[str] = None):
+    async def gemini_action(request: Request, model_action: str, provider: Optional[str] = None) -> Any:
         model_path, sep, action = model_action.rpartition(":")
         if not sep or request.method == "GET":
             name = model_action.split(":", 1)[0]
@@ -419,7 +445,7 @@ def register_protocol_routes(api) -> ProtocolRunner:
     # ------------------------------------------------------------------ #
     # Diagnostics                                                         #
     # ------------------------------------------------------------------ #
-    async def harness_routes():
+    async def harness_routes() -> Any:
         from ..harness import HARNESSES
 
         return JSONResponse({

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from typing import Optional, Union
+from typing import Any, Coroutine, Optional, Protocol, Union, cast, overload
 from aiohttp import ClientResponse
 from requests import Response as RequestsResponse
 
@@ -38,91 +38,161 @@ def is_arena(text: str) -> bool:
 
 async def raise_for_status_async(
     response: Union[StreamResponse, ClientResponse], message: Optional[str] = None
-):
+) -> None:
     if response.ok:
         return
-    if message is None:
+    detail: Any = message
+    if detail is None:
         content_type = response.headers.get("content-type", "")
         if content_type.startswith("application/json"):
             try:
-                message = await response.json()
-                if isinstance(message, list):
-                    message = message[0] if message else {}
-                if isinstance(message, dict):
-                    error = message.get("error")
+                detail = await response.json()
+                if isinstance(detail, list):
+                    detail = detail[0] if detail else {}
+                if isinstance(detail, dict):
+                    error = detail.get("error")
                     if isinstance(error, dict):
-                        message = error.get("message") or error
+                        detail = error.get("message") or error
                     else:
-                        message = message.get("message", message)
+                        detail = detail.get("message", detail)
                     if isinstance(error, str):
-                        message = f"{error}: {message}"
+                        detail = f"{error}: {detail}"
             except json.JSONDecodeError:
-                message = await response.text()
+                detail = await response.text()
         else:
-            message = await response.text()
-        if not isinstance(message, str):
-            message = json.dumps(message, default=str)
+            detail = await response.text()
+        if not isinstance(detail, str):
+            detail = json.dumps(detail, default=str)
         if content_type.startswith(
                 "text/html"
-            ) or message.strip().lower().startswith("<!DOCTYPE".lower()):
-            message = "HTML content"
+            ) or detail.strip().lower().startswith("<!DOCTYPE".lower()):
+            detail = "HTML content"
     if response.status == 520:
-        message = "Unknown error (Cloudflare)"
-    retry = {"retry_after": parse_retry_after(response.headers),
-             "status_code": response.status}
+        detail = "Unknown error (Cloudflare)"
+    retry_after = parse_retry_after(response.headers)
     if response.status in (429, 402):
-        raise RateLimitError(f"Response {response.status}: {message}", **retry)
+        raise RateLimitError(
+            f"Response {response.status}: {detail}",
+            retry_after=retry_after,
+            status_code=response.status,
+        )
     if response.status == 401:
-        raise MissingAuthError(f"Response {response.status}: {message}")
-    if response.status == 403 and is_cloudflare(message):
-        raise CloudflareError(f"Response {response.status}: Cloudflare detected", **retry)
-    elif response.status == 403 and (is_openai(message) or is_arena(message)):
+        raise MissingAuthError(f"Response {response.status}: {detail}")
+    if response.status == 403 and is_cloudflare(detail):
+        raise CloudflareError(
+            f"Response {response.status}: Cloudflare detected",
+            retry_after=retry_after,
+            status_code=response.status,
+        )
+    elif response.status == 403 and (is_openai(detail) or is_arena(detail)):
         raise MissingAuthError(f"Response {response.status}: OpenAI Bot detected")
     elif response.status == 502:
-        raise ResponseStatusError(f"Response {response.status}: Bad Gateway", **retry)
+        raise ResponseStatusError(
+            f"Response {response.status}: Bad Gateway",
+            retry_after=retry_after,
+            status_code=response.status,
+        )
     elif response.status == 504:
-        raise RateLimitError(f"Response {response.status}: Gateway Timeout ", **retry)
-    elif response.status == 400 and "API key not valid" in message:
+        raise RateLimitError(
+            f"Response {response.status}: Gateway Timeout ",
+            retry_after=retry_after,
+            status_code=response.status,
+        )
+    elif response.status == 400 and "API key not valid" in detail:
         raise MissingAuthError(f"Response {response.status}: Invalid API key")
     else:
         raise ResponseStatusError(
-            f"Response {response.status}: {message}", **retry
+            f"Response {response.status}: {detail}",
+            retry_after=retry_after,
+            status_code=response.status,
         )
+
+
+class _AsyncResponse(Protocol):
+    @property
+    def ok(self) -> bool: ...
+    @property
+    def status(self) -> int: ...
+    @property
+    def headers(self) -> Any: ...
+    async def json(self) -> Any: ...
+    async def text(self) -> str: ...
+
+
+class _SyncResponse(Protocol):
+    @property
+    def ok(self) -> bool: ...
+    @property
+    def status_code(self) -> int: ...
+    @property
+    def headers(self) -> Any: ...
+    @property
+    def text(self) -> str: ...
+
+
+@overload
+def raise_for_status(
+    response: _AsyncResponse, message: Optional[str] = None
+) -> Coroutine[Any, Any, None]: ...
+
+
+@overload
+def raise_for_status(
+    response: _SyncResponse, message: Optional[str] = None
+) -> None: ...
 
 
 def raise_for_status(
     response: Union[Response, StreamResponse, ClientResponse, RequestsResponse],
     message: Optional[str] = None,
-):
+) -> Union[None, Coroutine[Any, Any, None]]:
     if hasattr(response, "status"):
         return raise_for_status_async(response, message)
-    if response.ok:
-        return
-    if response.headers.get("content-type", "").startswith(
+    sync_response = cast(RequestsResponse, response)
+    detail: Any = message
+    if sync_response.headers.get("content-type", "").startswith(
             "text/html"
-        ) or response.text.strip().lower().startswith("<!DOCTYPE".lower()):
-        message = "HTML content"
-    elif message is None:
-        message = response.text
-    if response.status_code == 520:
-        message = "Unknown error (Cloudflare)"
-    retry = {"retry_after": parse_retry_after(response.headers),
-             "status_code": response.status_code}
-    if response.status_code in (429, 402):
-        raise RateLimitError(f"Response {response.status_code}: {message}", **retry)
-    if response.status_code == 401:
-        raise MissingAuthError(f"Response {response.status_code}: {message}")
-    if response.status_code == 403 and is_cloudflare(response.text):
-        raise CloudflareError(f"Response {response.status_code}: Cloudflare detected", **retry)
-    elif response.status_code == 403 and is_openai(response.text):
-        raise MissingAuthError(f"Response {response.status_code}: OpenAI Bot detected")
-    elif response.status_code == 502:
-        raise ResponseStatusError(f"Response {response.status_code}: Bad Gateway", **retry)
-    elif response.status_code == 504:
-        raise RateLimitError(f"Response {response.status_code}: Gateway Timeout ", **retry)
-    elif response.status_code == 400 and "API key not valid" in message:
-        raise MissingAuthError(f"Response {response.status_code}: Invalid API key")
+        ) or sync_response.text.strip().lower().startswith("<!DOCTYPE".lower()):
+        detail = "HTML content"
+    elif detail is None:
+        detail = sync_response.text
+    if sync_response.status_code == 520:
+        detail = "Unknown error (Cloudflare)"
+    retry_after = parse_retry_after(sync_response.headers)
+    status_code = sync_response.status_code
+    if status_code in (429, 402):
+        raise RateLimitError(
+            f"Response {status_code}: {detail}",
+            retry_after=retry_after,
+            status_code=status_code,
+        )
+    if status_code == 401:
+        raise MissingAuthError(f"Response {status_code}: {detail}")
+    if status_code == 403 and is_cloudflare(sync_response.text):
+        raise CloudflareError(
+            f"Response {status_code}: Cloudflare detected",
+            retry_after=retry_after,
+            status_code=status_code,
+        )
+    elif status_code == 403 and is_openai(sync_response.text):
+        raise MissingAuthError(f"Response {status_code}: OpenAI Bot detected")
+    elif status_code == 502:
+        raise ResponseStatusError(
+            f"Response {status_code}: Bad Gateway",
+            retry_after=retry_after,
+            status_code=status_code,
+        )
+    elif status_code == 504:
+        raise RateLimitError(
+            f"Response {status_code}: Gateway Timeout ",
+            retry_after=retry_after,
+            status_code=status_code,
+        )
+    elif status_code == 400 and "API key not valid" in detail:
+        raise MissingAuthError(f"Response {status_code}: Invalid API key")
     else:
         raise ResponseStatusError(
-            f"Response {response.status_code}: {message}", **retry
+            f"Response {status_code}: {detail}",
+            retry_after=retry_after,
+            status_code=status_code,
         )

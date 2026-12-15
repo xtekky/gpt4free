@@ -3,8 +3,8 @@ import json
 import time
 import asyncio
 import uuid
-from typing import Any, Optional, Dict, Union
-from .stubs import IQwenOAuth2Client, ErrorDataDict
+from typing import Any, Optional, Dict, Union, TypedDict, cast
+from .stubs import IQwenOAuth2Client, ErrorDataDict, QwenCredentials
 from pathlib import Path
 import threading
 
@@ -17,6 +17,12 @@ QWEN_LOCK_FILENAME = "oauth_creds.lock"
 TOKEN_REFRESH_BUFFER_MS = 30 * 1000
 LOCK_TIMEOUT_MS = 10000
 CACHE_CHECK_INTERVAL_MS = 1000
+
+
+class _MemoryCache(TypedDict):
+    credentials: Optional[Dict[str, Any]]
+    file_mod_time: int
+    last_check: int
 
 
 def isErrorResponse(response: Union[Dict[str, Any], ErrorDataDict]) -> bool:
@@ -46,12 +52,12 @@ class SharedTokenManager(AuthFileMixin):
     _lock = threading.Lock()
 
     def __init__(self) -> None:
-        self.memory_cache = {
+        self.memory_cache: _MemoryCache = {
             "credentials": None,
             "file_mod_time": 0,
             "last_check": 0,
         }
-        self.refresh_promise = None
+        self.refresh_promise: Optional[asyncio.Task[Dict[str, Any]]] = None
 
     @classmethod
     def getInstance(cls) -> "SharedTokenManager":
@@ -66,7 +72,7 @@ class SharedTokenManager(AuthFileMixin):
             return path
         return SharedTokenManager.get_cache_file()
 
-    def getLockFilePath(self):
+    def getLockFilePath(self) -> Path:
         return Path(os.path.expanduser(f"~/{QWEN_DIR}/{QWEN_LOCK_FILENAME}"))
 
     def setLockConfig(self, config: dict[str, Any]) -> None:
@@ -87,7 +93,7 @@ class SharedTokenManager(AuthFileMixin):
 
     async def getValidCredentials(
         self, qwen_client: IQwenOAuth2Client, force_refresh: bool = False
-    ):
+    ) -> Dict[str, Any]:
         try:
             self.checkAndReloadIfNeeded()
 
@@ -112,7 +118,7 @@ class SharedTokenManager(AuthFileMixin):
                 raise
             raise TokenManagerError(TokenError.REFRESH_FAILED, str(e), e) from e
 
-    def checkAndReloadIfNeeded(self):
+    def checkAndReloadIfNeeded(self) -> None:
         now = int(time.time() * 1000)
         if now - self.memory_cache["last_check"] < CACHE_CHECK_INTERVAL_MS:
             return
@@ -131,7 +137,7 @@ class SharedTokenManager(AuthFileMixin):
             self.memory_cache["credentials"] = None
             raise TokenManagerError(TokenError.FILE_ACCESS_ERROR, str(e), e)
 
-    def reloadCredentialsFromFile(self):
+    def reloadCredentialsFromFile(self) -> None:
         file_path = self.getCredentialFilePath()
         debug.log(f"Reloading credentials from {file_path}")
         try:
@@ -153,7 +159,7 @@ class SharedTokenManager(AuthFileMixin):
             self.memory_cache["credentials"] = None
             raise TokenManagerError(TokenError.FILE_ACCESS_ERROR, str(e), e) from e
 
-    def validateCredentials(self, data):
+    def validateCredentials(self, data: Any) -> Dict[str, Any]:
         if not data or not isinstance(data, dict):
             raise ValueError("Invalid credentials format")
         for field in ["access_token", "refresh_token", "token_type"]:
@@ -163,16 +169,16 @@ class SharedTokenManager(AuthFileMixin):
             data["expiry_date"], (int, float)
         ):
             raise ValueError("Invalid credentials: missing expiry_date")
-        return data
+        return cast(Dict[str, Any], data)
 
     async def performTokenRefresh(
         self, qwen_client: IQwenOAuth2Client, force_refresh: bool
-    ):
+    ) -> Dict[str, Any]:
         lock_path = self.getLockFilePath()
         try:
             if self.memory_cache["credentials"] is None:
                 self.reloadCredentialsFromFile()
-            qwen_client.setCredentials(self.memory_cache["credentials"])
+            qwen_client.setCredentials(cast(QwenCredentials, self.memory_cache["credentials"]))
             current_credentials = qwen_client.getCredentials()
             if not current_credentials.get("refresh_token"):
                 raise TokenManagerError(TokenError.NO_REFRESH_TOKEN, "No refresh token")
@@ -180,24 +186,25 @@ class SharedTokenManager(AuthFileMixin):
 
             self.checkAndReloadIfNeeded()
 
+            cached = self.memory_cache["credentials"]
             if (
                 not force_refresh
-                and self.memory_cache["credentials"]
-                and self.isTokenValid(self.memory_cache["credentials"])
+                and cached
+                and self.isTokenValid(cached)
             ):
-                qwen_client.setCredentials(self.memory_cache["credentials"])
-                return self.memory_cache["credentials"]
+                qwen_client.setCredentials(cast(QwenCredentials, cached))
+                return cached
 
             response = await qwen_client.refreshAccessToken()
             if not response or isErrorResponse(response):
                 raise TokenManagerError(TokenError.REFRESH_FAILED, str(response))
-            token_data = response
+            token_data: Dict[str, Any] = response
             if "access_token" not in token_data:
                 raise TokenManagerError(
                     TokenError.REFRESH_FAILED, "No access_token returned"
                 )
 
-            credentials = {
+            credentials: Dict[str, Any] = {
                 "access_token": token_data["access_token"],
                 "token_type": token_data["token_type"],
                 "refresh_token": token_data.get(
@@ -208,7 +215,7 @@ class SharedTokenManager(AuthFileMixin):
                 + token_data.get("expires_in", 0) * 1000,
             }
             self.memory_cache["credentials"] = credentials
-            qwen_client.setCredentials(credentials)
+            qwen_client.setCredentials(cast(QwenCredentials, credentials))
 
             await self.saveCredentialsToFile(credentials)
             return credentials
@@ -220,7 +227,7 @@ class SharedTokenManager(AuthFileMixin):
         finally:
             await self.releaseLock(lock_path)
 
-    async def acquireLock(self, lock_path: Path):
+    async def acquireLock(self, lock_path: Path) -> None:
         max_attempts = 50
         attempt_interval = 200  # ms
         lock_id = str(uuid.uuid4())
@@ -237,7 +244,7 @@ class SharedTokenManager(AuthFileMixin):
                     lock_age = int(time.time() * 1000) - int(stat.st_mtime * 1000)
                     if lock_age > LOCK_TIMEOUT_MS:
                         try:
-                            await os.unlink(str(lock_path))
+                            os.unlink(str(lock_path))
                         except Exception:
                             pass
                 except Exception:
@@ -247,7 +254,7 @@ class SharedTokenManager(AuthFileMixin):
 
     async def releaseLock(self, lock_path: Path) -> None:
         try:
-            await os.unlink(str(lock_path))
+            os.unlink(str(lock_path))
         except Exception:
             pass
 
@@ -259,11 +266,13 @@ class SharedTokenManager(AuthFileMixin):
         stat = os.stat(str(file_path))
         self.memory_cache["file_mod_time"] = int(stat.st_mtime * 1000)
 
-    def isTokenValid(self, credentials: dict[str, Any]) -> bool:
+    def isTokenValid(self, credentials: Optional[dict[str, Any]]) -> bool:
+        if not credentials:
+            return False
         expiry_date = credentials.get("expiry_date")
         if not expiry_date:
             return False
-        return time.time() * 1000 < expiry_date - TOKEN_REFRESH_BUFFER_MS
+        return bool(time.time() * 1000 < expiry_date - TOKEN_REFRESH_BUFFER_MS)
 
-    def getCurrentCredentials(self):
+    def getCurrentCredentials(self) -> Optional[Dict[str, Any]]:
         return self.memory_cache["credentials"]

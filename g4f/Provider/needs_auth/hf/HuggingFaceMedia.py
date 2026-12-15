@@ -301,6 +301,7 @@ class HuggingFaceMedia(AsyncGeneratorProvider, ProviderModelMixin):
                         ):
                             return provider_info, chunk
 
+            assert last_response is not None
             await raise_for_status(last_response)
 
         background_tasks = set()
