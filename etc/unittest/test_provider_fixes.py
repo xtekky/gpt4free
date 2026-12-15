@@ -1,6 +1,7 @@
 """Regressions found while typing the providers."""
 from __future__ import annotations
 
+import importlib
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -112,10 +113,12 @@ class TestOpenaiTemplateReadResponse(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(tags, [])
             yield "media"
 
-        with patch(
-            "g4f.Provider.template.OpenaiTemplate.save_response_media",
-            fake_save,
-        ):
+        # patch.object on the module itself: g4f.Provider.template exports
+        # the OpenaiTemplate class under the submodule's name, and
+        # mock.patch's dotted lookup traverses attributes on Python 3.10,
+        # resolving to the class instead of the module.
+        module = importlib.import_module("g4f.Provider.template.OpenaiTemplate")
+        with patch.object(module, "save_response_media", fake_save):
             chunks = [
                 chunk
                 async for chunk in read_response(Response(), False, "hi", {}, False, yield_request=False)
