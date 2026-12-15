@@ -31,6 +31,9 @@ public final class StoreView extends ScrollView {
 
         /** Open a shell with a bundled /g4f-bin command ready to run. */
         void onOpenCommand(String command);
+
+        /** apt update/autoremove/upgrade/autoremove in a terminal. */
+        void onUpdateSystem();
     }
 
     private static final Pattern ANSI = Pattern.compile("\\u001b\\[[0-9;?]*[ -/]*[@-~]");
@@ -67,6 +70,29 @@ public final class StoreView extends ScrollView {
         title.setTextSize(18f);
         title.setTypeface(null, Typeface.BOLD);
         root.addView(title);
+
+        // System maintenance: Debian packages (g4f-go and gpt4free update with the app).
+        LinearLayout updateRow = new LinearLayout(context);
+        updateRow.setOrientation(LinearLayout.HORIZONTAL);
+        updateRow.setGravity(Gravity.CENTER_VERTICAL);
+        updateRow.setPadding(0, 8, 0, 4);
+        TextView updateLabel = new TextView(context);
+        updateLabel.setText("apt update · autoremove · upgrade · autoremove");
+        updateLabel.setTextColor(Color.parseColor("#8b9a8c"));
+        updateLabel.setTextSize(12f);
+        updateRow.addView(updateLabel, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button update = new Button(context);
+        update.setText("Update system");
+        update.setTextSize(11f);
+        update.setAllCaps(false);
+        update.setMinWidth(0);
+        update.setMinimumWidth(0);
+        update.setPadding(12, 2, 12, 2);
+        update.setOnClickListener(v -> listener.onUpdateSystem());
+        updateRow.addView(update);
+        root.addView(updateRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         message = new TextView(context);
         message.setTextColor(Color.parseColor("#8b9a8c"));

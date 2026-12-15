@@ -346,12 +346,39 @@ public final class ContainerManager {
                 "127.0.0.1 localhost\n::1 localhost\n");
     }
 
+    /** Written into /g4f-src when an app update replaced the source: the API
+     *  launcher reinstalls the Python dependencies once, then removes it. */
+    static final String REINSTALL_DEPS_FLAG = ".reinstall-deps";
+
+    /** Same install as provision-base.sh: API extras plus the Flask GUI deps. */
+    static final String G4F_INSTALL_COMMAND =
+            "/g4f-bin/g4f-go install -e \"/g4f-src[api]\" flask werkzeug asgiref pillow";
+
+    /** Shell step run before the API starts: after an app update replaced
+     *  /g4f-src, install its (possibly new) dependencies once. On failure
+     *  (e.g. offline) the flag stays for the next start and the API runs
+     *  anyway. */
+    static String refreshDependenciesShell() {
+        String flag = "/g4f-src/" + REINSTALL_DEPS_FLAG;
+        return "if [ -f " + flag + " ]; then "
+                + "echo 'Updating gpt4free dependencies after the app update…'; "
+                + G4F_INSTALL_COMMAND + " && rm -f " + flag + "; "
+                + "fi";
+    }
+
     private void ensureG4fSource() throws IOException {
         File appDir = g4fSourceDir();
         File marker = new File(appDir, ".container-src-v4");
-        if (marker.exists()) {
+        File stampFile = new File(appDir, ".apk-stamp");
+        String stamp = apkStamp();
+        boolean existing = marker.exists();
+        if (existing && stamp.equals(readStamp(stampFile))) {
             return;
         }
+        // Copied again after every app install or update, so the container
+        // runs the gpt4free that ships with the app. The install is editable,
+        // so the new code is live at once; only new dependencies need pip.
+        //
         // The Gradle copyG4fAssets task also drops pyproject.toml and README.md into
         // assets/g4f, so this becomes a pip-installable source tree. It lives
         // outside filesDir/app because Classic mode extracts its own tree there.
@@ -365,7 +392,21 @@ public final class ContainerManager {
         for (String name : new String[] { "pyproject.toml", "README.md", "requirements.txt" }) {
             copyFile(new File(packageDir, name), new File(appDir, name));
         }
+        // A fresh install is provisioned by provision-base.sh; an update of an
+        // existing tree only needs the dependencies refreshed.
+        if (existing) new File(appDir, REINSTALL_DEPS_FLAG).createNewFile();
+        writeFile(stampFile, stamp + "\n");
         marker.createNewFile();
+    }
+
+    private static String readStamp(File file) {
+        if (!file.isFile()) return null;
+        try {
+            return new String(java.nio.file.Files.readAllBytes(file.toPath()),
+                    java.nio.charset.StandardCharsets.UTF_8).trim();
+        } catch (IOException e) {
+            return null;
+        }
     }
 
     private void download(ContainerCatalog.Asset asset, File destination,
@@ -453,9 +494,21 @@ public final class ContainerManager {
         writeDesktopLauncher();
         // g4f-go itself carries part of that fix. Refreshing it from the APK
         // repairs existing containers after an app update without a full
-        // reinstall; copyAssetFile keeps the executable bit.
+        // reinstall; copyAssetFile keeps the executable bit. The APK is the
+        // only source of g4f-go, so it always matches the bundled g4f.
         copyAssetFile("container/bin/g4f-go", new File(binDir, "g4f-go"));
         installCaBundle();
+    }
+
+    /** Changes with every app install or update, also for local builds. */
+    private String apkStamp() {
+        try {
+            android.content.pm.PackageInfo info = context.getPackageManager()
+                    .getPackageInfo(context.getPackageName(), 0);
+            return info.versionName + "/" + info.lastUpdateTime;
+        } catch (Exception e) {
+            return "unknown/" + System.currentTimeMillis();
+        }
     }
 
     /** g4f's --bind option takes one host:port value, not separate --port. */
@@ -485,6 +538,7 @@ public final class ContainerManager {
                 "export NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt\n" +
                 "export G4F_MOBILE_MCP=1\n" +
                 "export G4F_MOBILE_MCP_URL=" + MobileMcpServer.ENDPOINT + "\n" +
+                refreshDependenciesShell() + "\n" +
                 "exec /g4f-bin/g4f-go api --bind 127.0.0.1:" +
                 catalog.apiPort + " --debug --no-reload\n");
         chmod(launcher, 0755);

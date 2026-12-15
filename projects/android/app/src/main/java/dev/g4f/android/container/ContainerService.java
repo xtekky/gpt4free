@@ -301,7 +301,8 @@ public final class ContainerService extends Service {
         servicesStopped = false;
         switch (kind == null ? "shell" : kind) {
             case "api":
-                return startSession("api", "bash /g4f-scripts/start-api.sh");
+                return startSession("api", ContainerManager.refreshDependenciesShell()
+                        + "; bash /g4f-scripts/start-api.sh");
             case "desktop":
                 return startSession("desktop", "bash /g4f-scripts/start-desktop.sh");
             case "setup":
@@ -379,6 +380,36 @@ public final class ContainerService extends Service {
         }
         return startSession("store-" + tool,
                 "sandbox-cli install " + tool + " </dev/null; exec bash -l");
+    }
+
+    /** apt update → autoremove → upgrade → autoremove → clean.
+     *
+     *  Runs in its own terminal so every line stays visible. g4f-go and
+     *  gpt4free are not touched: both ship with the APK and are refreshed
+     *  from it after every app update, so they always match. */
+    static final String SYSTEM_UPDATE_SCRIPT =
+            "export DEBIAN_FRONTEND=noninteractive; "
+            + "step() { printf '\\n\\033[1;32m==> %s\\033[0m\\n' \"$*\"; }; "
+            + "step 'apt-get update' && apt-get update "
+            // Before the upgrade too: frees space first and skips upgrading
+            // packages that are no longer needed.
+            + "&& step 'apt-get autoremove' && apt-get -y autoremove --purge "
+            + "&& step 'apt-get upgrade' && apt-get -y -o Dpkg::Options::=--force-confold upgrade "
+            + "&& step 'apt-get autoremove' && apt-get -y autoremove --purge "
+            + "&& step 'apt-get clean' && apt-get clean; "
+            + "status=$?; "
+            + "if [ $status -eq 0 ]; then step 'System is up to date'; "
+            + "else printf '\\n\\033[1;31mUpdate failed (exit %s)\\033[0m\\n' $status; fi";
+
+    public int updateSystem() {
+        if (manager == null || !manager.isInstalled()) {
+            throw new IllegalStateException("Install the container first");
+        }
+        if (isProvisioningRunning()) {
+            throw new IllegalStateException("Setup is still running; wait before updating");
+        }
+        return startSession("system-update",
+                "{ " + SYSTEM_UPDATE_SCRIPT + "; } </dev/null; exec bash -l");
     }
 
     /** Open a shell with a /g4f-bin command ready at the prompt.

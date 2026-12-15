@@ -557,6 +557,11 @@ public final class ContainerActivity extends Activity {
             public void onOpenCommand(String command) {
                 openBinCommand(command);
             }
+
+            @Override
+            public void onUpdateSystem() {
+                confirmUpdateSystem();
+            }
         });
         storeView.setVisibility(View.GONE);
         stage.addView(storeView, new FrameLayout.LayoutParams(
@@ -592,6 +597,34 @@ public final class ContainerActivity extends Activity {
             if (view != null) showTerminal(view, true);
             toast("Installing " + tool + "…");
         } catch (IllegalStateException | IllegalArgumentException error) {
+            toast(error.getMessage());
+        }
+    }
+
+    /** Ask first: upgrading packages takes a while and uses mobile data. */
+    private void confirmUpdateSystem() {
+        new AlertDialog.Builder(this)
+                .setTitle("Update system")
+                .setMessage("Runs apt update, autoremove and upgrade (then autoremove again) "
+                        + "in the Debian container. This can take several minutes and download "
+                        + "a lot of data. g4f-go and gpt4free update with the app.")
+                .setPositiveButton("Update", (dialog, which) -> updateSystem())
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** Show the update in its own terminal so the user sees every log line. */
+    private void updateSystem() {
+        if (service == null) {
+            toast("Container is starting");
+            return;
+        }
+        try {
+            int id = service.updateSystem();
+            TerminalView view = terminals.get(id);
+            if (view != null) showTerminal(view, true);
+            toast("Updating the container…");
+        } catch (IllegalStateException error) {
             toast(error.getMessage());
         }
     }

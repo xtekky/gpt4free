@@ -22,7 +22,7 @@ libraries are downloaded and verified on first install.
 | Desktop | Opt-in: XFCE with a D-Bus session, TigerVNC and noVNC at `http://127.0.0.1:1337/desktop/` |
 | API | `g4f-go api --bind 127.0.0.1:1337 --debug --no-reload` (bundled GUI at `/chat/`) |
 | Terminal | native Android terminal view over a native PTY with Termux-style keys, copy and immersive fullscreen; repo `bin/` commands and Linux `g4f-go` on `PATH` |
-| App store | **Store** tab lists every `sandbox-cli list` tool plus every `/g4f-bin` command, with search; installers run in a visible terminal, built-ins are marked `built in`, and **Terminal** opens a bundled command ready to run |
+| App store | **Store** tab lists every `sandbox-cli list` tool plus every `/g4f-bin` command, with search; installers run in a visible terminal, built-ins are marked `built in`, **Terminal** opens a bundled command ready to run, and **Update system** runs `apt-get update`, `autoremove`, `upgrade` and `autoremove` again in a terminal. g4f-go and gpt4free ship with the APK: after an app update the container's `/g4f-src` and g4f-go are refreshed from it, and new Python dependencies are installed once before the API starts |
 | Background | Foreground service + partial wake lock keeps sessions alive |
 
 ### First run
