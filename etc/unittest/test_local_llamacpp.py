@@ -78,6 +78,86 @@ class TestLlamaCppProvider(unittest.IsolatedAsyncioTestCase):
             server.server_close()
 
 
+class FakeLocalLlm:
+    """Stands in for dev.g4f.android.LocalLlm (Java, through Chaquopy)."""
+
+    MODEL_NAME = "qwen3-0.6b"
+
+    def __init__(self, socket_path: str):
+        self.socket_path = socket_path
+        self.started = 0
+
+    def isAvailable(self):
+        return True
+
+    def downloadPercent(self):
+        return -1
+
+    def ensureRunning(self):
+        self.started += 1
+        return self.socket_path
+
+
+class TestLlamaCppOnAndroid(unittest.IsolatedAsyncioTestCase):
+    """In the app, llama-server listens on a Unix socket started by LocalLlm."""
+
+    async def asyncSetUp(self):
+        from aiohttp import web
+
+        self.requests = []
+
+        async def completions(request):
+            self.requests.append(await request.json())
+            response = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
+            await response.prepare(request)
+            for chunk in (
+                {"choices": [{"index": 0, "delta": {"reasoning_content": "thinking"}}]},
+                {"choices": [{"index": 0, "delta": {"content": "Hel"}}]},
+                {"choices": [{"index": 0, "delta": {"content": "lo"}, "finish_reason": "stop"}]},
+                {"choices": [], "usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5}},
+            ):
+                await response.write(f"data: {json.dumps(chunk)}\n\n".encode())
+            await response.write(b"data: [DONE]\n\n")
+            return response
+
+        app = web.Application()
+        app.router.add_post("/v1/chat/completions", completions)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.socket_path = os.path.join(self.tmp.name, "llama.sock")
+        self.runner = web.AppRunner(app)
+        await self.runner.setup()
+        await web.UnixSite(self.runner, self.socket_path).start()
+        self.local_llm = FakeLocalLlm(self.socket_path)
+        self.default_model = LlamaCpp.default_model
+        LlamaCpp.models = []
+
+    async def asyncTearDown(self):
+        await self.runner.cleanup()
+        self.tmp.cleanup()
+        LlamaCpp.models = []
+        LlamaCpp.default_model = self.default_model
+
+    async def test_models_without_starting(self):
+        with patch.object(llamacpp_module, "android_local_llm", return_value=self.local_llm):
+            self.assertEqual(LlamaCpp.get_models(), ["qwen3-0.6b"])
+        self.assertEqual(self.local_llm.started, 0)
+
+    async def test_chat_over_the_unix_socket(self):
+        from g4f.providers.response import FinishReason, Reasoning, Usage
+
+        with patch.object(llamacpp_module, "android_local_llm", return_value=self.local_llm):
+            chunks = [chunk async for chunk in LlamaCpp.create_async_generator(
+                "qwen3-0.6b", [{"role": "user", "content": "hi"}], temperature=0.2)]
+        self.assertEqual("".join(c for c in chunks if isinstance(c, str)), "Hello")
+        self.assertTrue(any(isinstance(c, Reasoning) and c.token == "thinking" for c in chunks))
+        self.assertTrue(any(isinstance(c, FinishReason) for c in chunks))
+        self.assertTrue(any(isinstance(c, Usage) for c in chunks))
+        self.assertEqual(self.local_llm.started, 1)
+        self.assertEqual(self.requests[0]["model"], "qwen3-0.6b")
+        self.assertEqual(self.requests[0]["temperature"], 0.2)
+        self.assertTrue(self.requests[0]["stream"])
+
+
 class TestSandboxCliLlamaCpp(unittest.TestCase):
     def run_cli(self, *args):
         with tempfile.TemporaryDirectory() as directory:

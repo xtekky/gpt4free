@@ -290,8 +290,23 @@ task prepareProotLibs(type: Exec) {
     outputs.dir("src/main/jniLibs")
 }
 
+// On-device models: llama.cpp's llama-server, cross-compiled per ABI into
+// jniLibs as libllama-server.so (LocalLlm.java starts it on a Unix socket).
+// Cached in build/llama per pinned commit; -Pg4fLlama=false skips it.
+def withLlama = (project.findProperty("g4fLlama") ?: "true").toString() != "false"
+task prepareLlamaServer(type: Exec) {
+    mustRunAfter 'copyG4fAssets', 'prepareProotLibs'
+    onlyIf { withLlama }
+    def abis = android.defaultConfig.ndk.abiFilters.collectMany { ['--abi', it] }
+    commandLine(['python3', "${rootDir}/prepare_llama.py",
+            '--ndk', android.ndkDirectory.absolutePath,
+            '--cmake-bin', "${android.sdkDirectory}/cmake/3.22.1/bin"] + abis)
+    inputs.file("${rootDir}/prepare_llama.py")
+    outputs.files(android.defaultConfig.ndk.abiFilters.collect { "src/main/jniLibs/${it}/libllama-server.so" })
+}
+
 preBuild.dependsOn copyG4fAssets, copyContainerBinAssets, copyNovncAssets,
-        prepareProotLibs, prepareCaBundle
+        prepareProotLibs, prepareCaBundle, prepareLlamaServer
 
 dependencies {
     implementation 'androidx.appcompat:appcompat:1.6.1'

@@ -516,6 +516,14 @@ jobs:
           test -s app/src/main/assets/container/prebuilt-tgz/g4f-bookworm-overlay-v3.tgz
           python3 -c 'import json; print(json.load(open("app/src/main/assets/container/catalog.json"))["g4f"]["prebuilt"]["url"])'
 
+      # llama-server (on-device models) takes minutes per ABI to compile;
+      # reuse the build for the pinned llama.cpp commit (prepare_llama.py).
+      - name: Cache llama-server builds
+        uses: actions/cache@v4
+        with:
+          path: projects/android/build/llama/*/*/libllama-server.so
+          key: android-llama-${{ hashFiles('projects/android/prepare_llama.py') }}
+
       - name: Build Android APK
         working-directory: projects/android
         env:

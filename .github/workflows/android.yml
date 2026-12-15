@@ -155,6 +155,14 @@ jobs:
           name: android-container-prebundle
           path: projects/android/app/src/main/assets/container
 
+      # llama-server (on-device models) takes minutes per ABI to compile;
+      # reuse the build for the pinned llama.cpp commit (prepare_llama.py).
+      - name: Cache llama-server builds
+        uses: actions/cache@v4
+        with:
+          path: projects/android/build/llama/*/*/libllama-server.so
+          key: android-llama-${{ hashFiles('projects/android/prepare_llama.py') }}
+
       - name: Build APK
         working-directory: projects/android
         run: |

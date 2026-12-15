@@ -12,6 +12,8 @@ public final class MobileMcpApplication extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+        // On-device llama.cpp model, started on demand by the LlamaCpp provider.
+        LocalLlm.init(this);
         try {
             MobileMcpServer.getInstance(this).start();
         } catch (Exception e) {

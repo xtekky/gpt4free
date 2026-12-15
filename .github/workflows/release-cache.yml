@@ -127,6 +127,14 @@ jobs:
           [ -d "${ANDROID_HOME}/ndk/26.3.11579264" ] || packages+=("ndk;26.3.11579264")
           sdkmanager "${packages[@]}"
           echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/26.3.11579264" >> "$GITHUB_ENV"
+      # llama-server (on-device models) takes minutes per ABI to compile;
+      # reuse the build for the pinned llama.cpp commit (prepare_llama.py).
+      - name: Cache llama-server builds
+        uses: actions/cache@v4
+        with:
+          path: projects/android/build/llama/*/*/libllama-server.so
+          key: android-llama-${{ hashFiles('projects/android/prepare_llama.py') }}
+
       # Same task as the release build. The APK is thrown away: it lacks the
       # g4f-go launchers and the container prebundle, which only the release
       # build has; the point is the dependency, Chaquopy and build caches.
