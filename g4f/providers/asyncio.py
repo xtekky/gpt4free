@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import inspect
 from asyncio import AbstractEventLoop, runners
 from typing import Optional, Callable, AsyncIterator, Iterator
 
@@ -43,6 +44,19 @@ def get_running_loop(check_nested: bool) -> Optional[AbstractEventLoop]:
         pass
 
 
+def is_coroutine(obj) -> bool:
+    """True only for a real coroutine object that can be awaited.
+
+    ``asyncio.iscoroutine`` also returns True for plain generators on
+    Python 3.10 (legacy generator-based coroutines), so a sync generator
+    took the ``await`` branch and raised ``TypeError: object generator
+    can't be used in 'await' expression``. ``inspect.iscoroutine`` only
+    matches ``async def`` coroutines; the explicit generator exclusion
+    also covers ``types.coroutine``-wrapped generators.
+    """
+    return inspect.iscoroutine(obj) and not inspect.isgenerator(obj)
+
+
 # Fix for RuntimeError: async generator ignored GeneratorExit
 def run_async(coro):
     """Run a coroutine from synchronous code and return its result.
@@ -60,7 +74,7 @@ def run_async(coro):
     try:
         return loop.run_until_complete(coro)
     except RuntimeError as e:
-        if asyncio.iscoroutine(coro):
+        if is_coroutine(coro):
             try:
                 coro.close()
             except Exception:
@@ -91,8 +105,13 @@ def to_sync_generator(
     generator: AsyncIterator, stream: bool = True, timeout: int = None
 ) -> Iterator:
     loop = get_running_loop(check_nested=False)
-    if asyncio.iscoroutine(generator):
+    if is_coroutine(generator):
         yield run_async(generator)
+        return
+    if not hasattr(generator, "__aiter__"):
+        # Plain sync generator/iterator: pass through unchanged. On
+        # Python 3.10 asyncio.iscoroutine() claimed these were coroutines.
+        yield from generator
         return
     if not stream:
         yield from run_async(async_generator_to_list(generator))
@@ -134,7 +153,7 @@ async def to_async_iterator(iterator) -> AsyncIterator:
     if hasattr(iterator, "__aiter__"):
         async for item in iterator:
             yield item
-    elif asyncio.iscoroutine(iterator):
+    elif is_coroutine(iterator):
         yield await iterator
     else:
         for item in iterator:

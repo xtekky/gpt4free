@@ -19,6 +19,7 @@ CDP equivalent of Playwright's ``page.route()`` used by the TS reference.
 """
 
 import asyncio
+import inspect
 import base64
 import time
 from pathlib import Path
@@ -185,7 +186,7 @@ async def _intercept_and_fulfill(page, page_url: str, html: str) -> None:
         # "paused" state blocks navigation forever (Page.navigate timeout).
         try:
             result = on_request_paused(event, page=page)
-            if asyncio.iscoroutine(result):
+            if inspect.iscoroutine(result):
                 return result
         except Exception as err:
             debug.error(f"GLM captcha: request handler error: {err}")

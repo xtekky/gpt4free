@@ -1,5 +1,6 @@
 from typing import BinaryIO, Any
 import asyncio
+import inspect
 from markitdown._base_converter import DocumentConverter, DocumentConverterResult
 from markitdown._stream_info import StreamInfo
 from markitdown.converters._llm_caption import llm_caption
@@ -79,7 +80,7 @@ class ImageConverter(DocumentConverter):
                 prompt=kwargs.get("llm_prompt"),
             )
 
-            if asyncio.iscoroutine(llm_description):
+            if inspect.iscoroutine(llm_description):
                 return AsyncDocumentConverterResult(
                     llm_description,
                 )
