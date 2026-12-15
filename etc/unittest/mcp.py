@@ -1685,6 +1685,36 @@ class TestMCPApiRoute(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["error"]["code"], -32601)
 
+    def test_mcp_over_websocket(self):
+        with self.client.websocket_connect("/mcp") as ws:
+            ws.send_json({
+                "jsonrpc": "2.0", "id": "init", "method": "initialize",
+                "params": {"protocolVersion": "2024-11-05"},
+            })
+            init = ws.receive_json()
+            self.assertEqual(init["id"], "init")
+            self.assertIn("tools", init["result"]["capabilities"])
+
+            # Notifications are not answered.
+            ws.send_json({"jsonrpc": "2.0", "method": "notifications/initialized"})
+            ws.send_json({"jsonrpc": "2.0", "id": 7, "method": "ping", "params": {}})
+            pong = ws.receive_json()
+            self.assertEqual(pong, {"jsonrpc": "2.0", "id": 7, "result": {}})
+
+            ws.send_json({"jsonrpc": "2.0", "id": 8, "method": "tools/list", "params": {}})
+            tools = ws.receive_json()
+            names = [tool["name"] for tool in tools["result"]["tools"]]
+            self.assertIn("python_execute", names)
+
+            ws.send_text("{not json")
+            error = ws.receive_json()
+            self.assertIsNone(error["id"])
+            self.assertEqual(error["error"]["code"], -32700)
+
+            ws.send_json([{"jsonrpc": "2.0", "id": 1, "method": "ping"}])
+            invalid = ws.receive_json()
+            self.assertEqual(invalid["error"]["code"], -32600)
+
     def test_shell_execute_follows_sandbox_state(self):
         """In this (likely sandboxed) test environment the shell tool must
         not be advertised unless the environment allows it."""

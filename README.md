@@ -327,6 +327,7 @@ g4f mcp --http --host 127.0.0.1 --port 3000
 
 HTTP mode provides:
 - `POST http://localhost:8765/mcp` - JSON-RPC endpoint
+- `ws://localhost:8765/mcp` - the same JSON-RPC endpoint over WebSocket (one JSON-RPC object per frame)
 - `GET http://localhost:8765/health` - Health check
 
 **Configuring with Claude Desktop:**

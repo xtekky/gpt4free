@@ -17,7 +17,7 @@ import hashlib
 import base64
 from contextlib import asynccontextmanager
 from urllib.parse import quote_plus, unquote_plus, urlsplit
-from fastapi import FastAPI, Response, Request, UploadFile, Form, Depends, Header
+from fastapi import FastAPI, Response, Request, UploadFile, Form, Depends, Header, WebSocket, WebSocketDisconnect
 from fastapi.responses import (
     StreamingResponse,
     RedirectResponse,
@@ -2827,6 +2827,7 @@ class Api:
                 {
                     "protocol": "json-rpc-2.0",
                     "endpoint": "/mcp",
+                    "websocket_endpoint": "/mcp",
                     "server": server.server_info,
                     "sandboxed": server.sandboxed,
                     "safe_mode": server.safe_mode,
@@ -2836,35 +2837,10 @@ class Api:
                 headers={"Cache-Control": "no-store"},
             )
 
-        @self.app.post("/mcp")
-        async def mcp_handle(request: Request):
+        def mcp_request_from_data(request: Request | WebSocket, data: dict) -> "MCPRequest":
             from g4f.mcp.server import MCPRequest
 
-            server = self.get_mcp_server()
-            try:
-                data = await request.json()
-            except Exception:
-                return JSONResponse(
-                    {
-                        "jsonrpc": "2.0",
-                        "id": None,
-                        "error": {"code": -32700, "message": "Parse error: invalid JSON body"},
-                    },
-                    status_code=HTTP_400_BAD_REQUEST,
-                )
-            if not isinstance(data, dict):
-                return JSONResponse(
-                    {
-                        "jsonrpc": "2.0",
-                        "id": None,
-                        "error": {
-                            "code": -32600,
-                            "message": "Invalid Request: expected a JSON-RPC object",
-                        },
-                    },
-                    status_code=HTTP_400_BAD_REQUEST,
-                )
-            mcp_request = MCPRequest(
+            return MCPRequest(
                 jsonrpc=data.get("jsonrpc", "2.0"),
                 id=data.get("id"),
                 method=data.get("method"),
@@ -2875,16 +2851,89 @@ class Api:
                 user_id=request.headers.get("x-user-id"),
                 workspace_secret=request.headers.get("x-workspace-secret"),
             )
+
+        @self.app.post("/mcp")
+        async def mcp_handle(request: Request):
+            from g4f.mcp.server import parse_error_response, response_to_dict
+
+            server = self.get_mcp_server()
+            try:
+                data = await request.json()
+            except Exception:
+                return JSONResponse(
+                    parse_error_response("Parse error: invalid JSON body"),
+                    status_code=HTTP_400_BAD_REQUEST,
+                )
+            if not isinstance(data, dict):
+                return JSONResponse(
+                    parse_error_response(
+                        "Invalid Request: expected a JSON-RPC object", -32600
+                    ),
+                    status_code=HTTP_400_BAD_REQUEST,
+                )
+            mcp_request = mcp_request_from_data(request, data)
             response = await server.handle_request(mcp_request)
             if response is None:
                 # JSON-RPC notification: no response body is expected.
                 return Response(status_code=202)
-            body: dict = {"jsonrpc": response.jsonrpc, "id": response.id}
-            if response.result is not None:
-                body["result"] = response.result
-            if response.error is not None:
-                body["error"] = response.error
-            return JSONResponse(body, headers={"access-control-allow-origin": "*"})
+            return JSONResponse(
+                response_to_dict(response),
+                headers={"access-control-allow-origin": "*"},
+            )
+
+        @self.app.websocket("/mcp")
+        async def mcp_websocket(websocket: WebSocket):
+            from g4f.mcp.server import parse_error_response, response_to_dict
+
+            server = self.get_mcp_server()
+            await websocket.accept()
+            try:
+                while True:
+                    try:
+                        text = await websocket.receive_text()
+                    except WebSocketDisconnect:
+                        break
+                    try:
+                        data = json.loads(text)
+                    except ValueError:
+                        await websocket.send_json(
+                            parse_error_response(
+                                "Parse error: invalid JSON frame"
+                            )
+                        )
+                        continue
+                    if not isinstance(data, dict):
+                        await websocket.send_json(
+                            parse_error_response(
+                                "Invalid Request: expected a JSON-RPC object",
+                                -32600,
+                            )
+                        )
+                        continue
+                    try:
+                        response = await server.handle_request(
+                            mcp_request_from_data(websocket, data)
+                        )
+                    except Exception as error:
+                        await websocket.send_json(
+                            {
+                                "jsonrpc": "2.0",
+                                "id": data.get("id"),
+                                "error": {
+                                    "code": -32603,
+                                    "message": f"Internal error: {error}",
+                                },
+                            }
+                        )
+                        continue
+                    if response is not None:
+                        await websocket.send_json(response_to_dict(response))
+            except (WebSocketDisconnect, RuntimeError):
+                pass
+
+        @self.app.websocket("/mcp/ws")
+        async def mcp_websocket_alias(websocket: WebSocket):
+            await mcp_websocket(websocket)
 
         # CORS proxy: forwards requests to /api/https://<target-url> through the
         # server. JSON-only, no cookies, no redirects. Registered last so it only
@@ -3020,7 +3069,7 @@ def format_exception(
     )
 
 
-def _server_origin(request: Request) -> str:
+def _server_origin(request: Request | WebSocket) -> str:
     """This server's public origin for a request: the Host it was reached
     by, https when served with --ssl-certfile or when a TLS-terminating
     proxy says so (X-Forwarded-Proto, Cloudflare tunnels' CF-Visitor)."""

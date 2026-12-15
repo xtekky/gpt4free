@@ -48,6 +48,9 @@ logger = logging.getLogger(__name__)
 
 ROUTE = "/backend-api/v2/ws"
 ALLOWED_PREFIX = "/backend-api/"
+# Non-backend-api paths that are also callable over the socket, e.g. the
+# MCP JSON-RPC endpoint (POST /mcp) so browser MCP clients share the socket.
+ALLOWED_EXACT = {"/mcp"}
 HELLO_TIMEOUT = 30
 MAX_BODY_BYTES = 64 * 1024 * 1024
 MAX_PARALLEL_REQUESTS = 32
@@ -229,7 +232,10 @@ class _Connection:
         try:
             method = str(message.get("method") or "GET").upper()
             path = str(message.get("path") or "")
-            if not path.startswith(ALLOWED_PREFIX) or path.split("?", 1)[0] == ROUTE:
+            route_path = path.split("?", 1)[0]
+            if route_path == ROUTE or (
+                not path.startswith(ALLOWED_PREFIX) and route_path not in ALLOWED_EXACT
+            ):
                 raise ValueError(f"path not allowed on the backend socket: {path}")
             if "body_b64" in message:
                 body = base64.b64decode(message["body_b64"] or "")

@@ -1,7 +1,8 @@
-"""MCP Server implementation with stdio and HTTP transports
+"""MCP Server implementation with stdio, HTTP and WebSocket transports
 
 This module implements a Model Context Protocol (MCP) server that communicates
-over standard input/output using JSON-RPC 2.0, or via HTTP POST endpoints.
+over standard input/output using JSON-RPC 2.0, via HTTP POST endpoints, or
+over WebSocket JSON-RPC frames.
 The server exposes tools for:
 - Web search
 - Web scraping
@@ -153,6 +154,25 @@ class MCPResponse:
     id: Optional[Union[int, str]] = None
     result: Optional[Any] = None
     error: Optional[Dict[str, Any]] = None
+
+
+def response_to_dict(response: MCPResponse) -> Dict[str, Any]:
+    """Serialize an MCP response to its JSON-RPC wire object."""
+    body: Dict[str, Any] = {"jsonrpc": response.jsonrpc, "id": response.id}
+    if response.result is not None:
+        body["result"] = response.result
+    if response.error is not None:
+        body["error"] = response.error
+    return body
+
+
+def parse_error_response(message: str, code: int = -32700) -> Dict[str, Any]:
+    """Build a JSON-RPC error object with a null id."""
+    return {
+        "jsonrpc": "2.0",
+        "id": None,
+        "error": {"code": code, "message": message},
+    }
 
 
 #: Tools that duplicated another one. They are no longer listed (two tools for
@@ -441,7 +461,10 @@ class MCPServer:
     async def run_http(
         self, host: str = "0.0.0.0", port: int = 8765, origin: Optional[str] = None
     ) -> None:
-        """Run the MCP server with HTTP transport
+        """Run the MCP server with HTTP and WebSocket transports
+
+        JSON-RPC requests are accepted as HTTP POSTs to ``/mcp`` and as
+        JSON-RPC text frames on a WebSocket at ``ws://host:port/mcp``.
 
         Args:
             host: Host to bind the HTTP server to
@@ -457,29 +480,40 @@ class MCPServer:
         enable_logging()
         read_cookie_files()
 
+        def request_origin(request: web.Request) -> str:
+            """An explicit origin wins; otherwise this server's own origin
+            for the host the client used (not the caller's Origin header)."""
+            scheme = request.scheme
+            if (request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower() == "https"
+                    or '"https"' in request.headers.get("cf-visitor", "")):
+                scheme = "https"  # TLS terminated by a proxy / cf tunnel
+            host = request.headers.get("x-forwarded-host", "").split(",")[0].strip() or request.host
+            return origin or f"{scheme}://{host}"
+
+        def request_to_mcp(request: web.Request, request_data: Dict[str, Any]) -> MCPRequest:
+            return MCPRequest(
+                jsonrpc=request_data.get("jsonrpc", "2.0"),
+                id=request_data.get("id"),
+                method=request_data.get("method"),
+                params=request_data.get("params"),
+                origin=request_origin(request),
+                user_id=request.headers.get("x-user-id"),
+                workspace_secret=request.headers.get("x-workspace-secret"),
+            )
+
         async def handle_mcp_request(request: web.Request) -> web.Response:
             """Handle MCP JSON-RPC request over HTTP POST"""
             try:
                 # Parse JSON-RPC request from POST body
                 request_data = await request.json()
-                # An explicit origin wins; otherwise this server's own origin
-                # for the host the client used (not the caller's Origin header).
-                scheme = request.scheme
-                if (request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower() == "https"
-                        or '"https"' in request.headers.get("cf-visitor", "")):
-                    scheme = "https"  # TLS terminated by a proxy / cf tunnel
-                host = request.headers.get("x-forwarded-host", "").split(",")[0].strip() or request.host
-                request_origin = origin or f"{scheme}://{host}"
-
-                mcp_request = MCPRequest(
-                    jsonrpc=request_data.get("jsonrpc", "2.0"),
-                    id=request_data.get("id"),
-                    method=request_data.get("method"),
-                    params=request_data.get("params"),
-                    origin=request_origin,
-                    user_id=request.headers.get("x-user-id"),
-                    workspace_secret=request.headers.get("x-workspace-secret"),
-                )
+                if not isinstance(request_data, dict):
+                    return web.json_response(
+                        parse_error_response(
+                            "Invalid Request: expected a JSON-RPC object", -32600
+                        ),
+                        status=400,
+                    )
+                mcp_request = request_to_mcp(request, request_data)
 
                 # Handle request
                 response = await self.handle_request(mcp_request)
@@ -488,24 +522,14 @@ class MCPServer:
                 if response is None:
                     return web.Response(status=202)
 
-                # Build response dict
-                response_dict: Dict[str, Any] = {"jsonrpc": response.jsonrpc, "id": response.id}
-                if response.result is not None:
-                    response_dict["result"] = response.result
-                if response.error is not None:
-                    response_dict["error"] = response.error
-
                 return web.json_response(
-                    response_dict, headers={"access-control-allow-origin": "*"}
+                    response_to_dict(response),
+                    headers={"access-control-allow-origin": "*"},
                 )
 
             except json.JSONDecodeError as e:
                 return web.json_response(
-                    {
-                        "jsonrpc": "2.0",
-                        "id": None,
-                        "error": {"code": -32700, "message": f"Parse error: {str(e)}"},
-                    },
+                    parse_error_response(f"Parse error: {str(e)}"),
                     status=400,
                 )
             except Exception as e:
@@ -520,6 +544,58 @@ class MCPServer:
                     },
                     status=500,
                 )
+
+        async def handle_mcp_websocket(request: web.Request) -> web.WebSocketResponse:
+            """Handle MCP JSON-RPC requests over a WebSocket.
+
+            Each text frame carries one JSON-RPC object; each answered
+            request gets one JSON-RPC response frame. Notifications are not
+            answered (as with HTTP POST, where they return 202).
+            """
+            import aiohttp
+
+            ws = web.WebSocketResponse()
+            await ws.prepare(request)
+            async for message in ws:
+                if message.type == aiohttp.WSMsgType.TEXT:
+                    raw = message.data
+                elif message.type == aiohttp.WSMsgType.BINARY:
+                    raw = message.data
+                elif message.type == aiohttp.WSMsgType.ERROR:
+                    break
+                else:
+                    continue
+                try:
+                    request_data = json.loads(raw)
+                except (json.JSONDecodeError, UnicodeDecodeError, TypeError) as e:
+                    await ws.send_json(parse_error_response(f"Parse error: {str(e)}"))
+                    continue
+                if not isinstance(request_data, dict):
+                    await ws.send_json(
+                        parse_error_response(
+                            "Invalid Request: expected a JSON-RPC object", -32600
+                        )
+                    )
+                    continue
+                try:
+                    response = await self.handle_request(
+                        request_to_mcp(request, request_data)
+                    )
+                except Exception as e:
+                    await ws.send_json(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": request_data.get("id"),
+                            "error": {
+                                "code": -32603,
+                                "message": f"Internal error: {str(e)}",
+                            },
+                        }
+                    )
+                    continue
+                if response is not None:
+                    await ws.send_json(response_to_dict(response))
+            return ws
 
         async def handle_health(request: web.Request) -> web.Response:
             """Health check endpoint"""
@@ -961,7 +1037,7 @@ class MCPServer:
             lambda request: web.Response(
                 headers={
                     "access-control-allow-origin": "*",
-                    "access-control-allow-methods": "POST, OPTIONS",
+                    "access-control-allow-methods": "POST, GET, OPTIONS",
                     "access-control-allow-headers": (
                         "Content-Type, Authorization, Mcp-Protocol-Version, "
                         "Mcp-Session-Id, Last-Event-ID"
@@ -971,6 +1047,8 @@ class MCPServer:
             ),
         )
         app.router.add_post("/mcp", handle_mcp_request)
+        app.router.add_get("/mcp", handle_mcp_websocket)
+        app.router.add_get("/mcp/ws", handle_mcp_websocket)
         app.router.add_get("/health", handle_health)
         app.router.add_get("/media/{filename:.*}", handle_media)
         app.router.add_get("/backend-api/v2/synthesize/{provider}", handle_synthesize)
@@ -993,6 +1071,7 @@ class MCPServer:
         )
         sys.stderr.write(f"Listening on http://{host}:{port}\n")
         sys.stderr.write(f"MCP endpoint: http://{host}:{port}/mcp\n")
+        sys.stderr.write(f"MCP WebSocket: ws://{host}:{port}/mcp\n")
         sys.stderr.write(f"Health check: http://{host}:{port}/health\n")
         sys.stderr.write(f"Media files: http://{host}:{port}/media/{{filename}}\n")
         sys.stderr.write(f"PA providers: http://{host}:{port}/pa/providers\n")

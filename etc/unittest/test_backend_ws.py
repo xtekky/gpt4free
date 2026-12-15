@@ -44,6 +44,11 @@ async def fake_backend(scope, receive, send):
                     "headers": [(b"content-type", b"text/plain")]})
         await send({"type": "http.response.body", "body": b"first", "more_body": True})
         await receive()  # waits until the request is cancelled
+    elif path == "/mcp":
+        await send({"type": "http.response.start", "status": 200,
+                    "headers": [(b"content-type", b"application/json")]})
+        await send({"type": "http.response.body",
+                    "body": b'{"jsonrpc":"2.0","id":1,"result":{}}'})
     else:
         await send({"type": "http.response.start", "status": 404,
                     "headers": [(b"content-type", b"text/plain")]})
@@ -131,6 +136,17 @@ class TestBackendSocket(unittest.TestCase):
                           "headers": {INTERNAL_TRUST_HEADER: "forged"}})
             collect(ws, "1")
         self.assertEqual(seen_headers[-1][INTERNAL_TRUST_HEADER], INTERNAL_TRUST_TOKEN)
+
+    def test_mcp_endpoint_is_callable_over_the_socket(self):
+        with self.client.websocket_connect("/backend-api/v2/ws") as ws:
+            self.hello(ws)
+            ws.send_json({"type": "request", "id": "mcp", "method": "POST",
+                          "path": "/mcp", "body": '{"jsonrpc":"2.0","id":1,"method":"ping"}',
+                          "headers": {"content-type": "application/json"}})
+            response, data, error = collect(ws, "mcp")
+        self.assertIsNone(error)
+        self.assertEqual(response["status"], 200)
+        self.assertIn('"id":1', "".join(data))
 
     def test_other_paths_are_refused(self):
         with self.client.websocket_connect("/backend-api/v2/ws") as ws:
