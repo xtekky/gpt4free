@@ -73,7 +73,7 @@ def _xor_cipher(data: str, key: str) -> str:
     return "".join(chr(ord(c) ^ ord(key[i % len(key)])) for i, c in enumerate(data))
 
 
-def _to_str(v) -> str:
+def _to_str(v: Any) -> str:
     """JS ``"" + v`` coercion."""
     if v is None or v is _JS_UNDEFINED:
         return "undefined"
@@ -88,7 +88,7 @@ def _to_str(v) -> str:
     return str(v)
 
 
-def _to_num(v) -> float:
+def _to_num(v: Any) -> float:
     """JS ``Number(v)`` coercion (NaN approximated as 0)."""
     if v is None or v is _JS_UNDEFINED or v is _JS_NULL or isinstance(v, (dict, list)):
         return 0.0
@@ -100,7 +100,7 @@ def _to_num(v) -> float:
         return 0.0
 
 
-def _js_strict_eq(a, b) -> bool:
+def _js_strict_eq(a: Any, b: Any) -> bool:
     """JS ``===``."""
     if a is None or a is _JS_UNDEFINED:
         return b is None or b is _JS_UNDEFINED
@@ -112,10 +112,10 @@ def _js_strict_eq(a, b) -> bool:
         return float(a) == float(b)
     if isinstance(a, str) != isinstance(b, str):
         return False
-    return a == b
+    return bool(a == b)
 
 
-def _js_add(a, b):
+def _js_add(a: Any, b: Any) -> Any:
     """JS ``+``."""
     a_num = isinstance(a, (int, float)) and not isinstance(a, bool)
     b_num = isinstance(b, (int, float)) and not isinstance(b, bool)
@@ -124,7 +124,7 @@ def _js_add(a, b):
     return _to_str(a) + _to_str(b)
 
 
-def _js_lt(a, b) -> bool:
+def _js_lt(a: Any, b: Any) -> bool:
     """JS ``<``."""
     if isinstance(a, str) and isinstance(b, str):
         return a < b
@@ -141,9 +141,9 @@ def _js_lt(a, b) -> bool:
 class TurnstileVM:
     def __init__(self, program: list[Any], requirements_token: str, user_agent: str = "",
                  script_srcs: list[Any] | None = None) -> None:
-        self.regs: dict[str, Any] = {}
-        self.resolved = None
-        self.rejected = None
+        self.regs: dict[Any, Any] = {}
+        self.resolved: str | None = None
+        self.rejected: str | None = None
         self.op_count = 0
         self.start = time.time()
         self.script_srcs = script_srcs or []
@@ -206,13 +206,13 @@ class TurnstileVM:
                 self._inner_text = ""
                 self._rect = (0.0, 0.0, 0.0, 0.0)
 
-            def setAttribute(self, name: str, value) -> None:
+            def setAttribute(self, name: str, value: Any) -> None:
                 pass
 
-            def appendChild(self, child) -> None:
+            def appendChild(self, child: Any) -> None:
                 pass
 
-            def removeChild(self, child) -> None:
+            def removeChild(self, child: Any) -> None:
                 pass
 
             def getBoundingClientRect(self) -> dict[str, Any]:
@@ -289,13 +289,13 @@ class TurnstileVM:
 
     # --------------------------------------------------------------- helpers
 
-    def _get(self, k):
+    def _get(self, k: Any) -> Any:
         return self.regs.get(k, _JS_UNDEFINED)
 
-    def _set(self, k, v) -> None:
+    def _set(self, k: Any, v: Any) -> None:
         self.regs[k] = v
 
-    def _call_handler(self, handler, args):
+    def _call_handler(self, handler: Any, args: list[Any]) -> Any:
         if callable(handler):
             return handler(*args)
         return None
@@ -305,7 +305,7 @@ class TurnstileVM:
 
     # --------------------------------------------------------------- handlers
 
-    def _op0_reenter(self, dx) -> None:
+    def _op0_reenter(self, dx: Any) -> None:
         """Decode a new challenge blob with the current reg[16] key and
         replace the program queue (nested continuation)."""
         raw = _b64decode(_to_str(dx))
@@ -314,29 +314,29 @@ class TurnstileVM:
         if isinstance(program, list):
             self.regs[9] = program
 
-    def _op1_xor(self, n, e) -> None:
+    def _op1_xor(self, n: Any, e: Any) -> None:
         key = _to_str(self._get(e))
         self._set(n, _xor_cipher(_to_str(self._get(n)), key))
 
-    def _op2_set(self, n, v) -> None:
+    def _op2_set(self, n: Any, v: Any) -> None:
         self._set(n, v)
 
-    def _op3_resolve(self, t) -> None:
+    def _op3_resolve(self, t: Any) -> None:
         if self.resolved is None and self.rejected is None:
             self.resolved = _to_str(t)
 
-    def _op4_reject(self, t) -> None:
+    def _op4_reject(self, t: Any) -> None:
         if self.resolved is None and self.rejected is None:
             self.rejected = _to_str(t)
 
-    def _op5_append(self, n, e) -> None:
+    def _op5_append(self, n: Any, e: Any) -> None:
         cur, val = self._get(n), self._get(e)
         if isinstance(cur, list):
             cur.append(val)
         else:
             self._set(n, _js_add(cur, val))
 
-    def _op6_index(self, n, e, r) -> None:
+    def _op6_index(self, n: Any, e: Any, r: Any) -> None:
         obj, key = self._get(e), self._get(r)
         if isinstance(obj, dict):
             self._set(n, obj.get(_to_str(key), _JS_UNDEFINED))
@@ -348,14 +348,14 @@ class TurnstileVM:
         else:
             self._set(n, _JS_UNDEFINED)
 
-    def _op7_call(self, n, *args: Any) -> None:
+    def _op7_call(self, n: Any, *args: Any) -> None:
         fn = self._get(n)
         self._call_handler(fn, [self._get(a) for a in args])
 
-    def _op8_copy(self, n, e) -> None:
+    def _op8_copy(self, n: Any, e: Any) -> None:
         self._set(n, self._get(e))
 
-    def _op11_find_script(self, n, e) -> None:
+    def _op11_find_script(self, n: Any, e: Any) -> None:
         pattern = self._get(e)
         if isinstance(pattern, str):
             for src in self.script_srcs:
@@ -365,68 +365,68 @@ class TurnstileVM:
                     return
         self._set(n, _JS_NULL)
 
-    def _op12_expose_map(self, n) -> None:
+    def _op12_expose_map(self, n: Any) -> None:
         self._set(n, self.regs)
 
-    def _op13_call_catch(self, n, e, *raw_args: Any) -> None:
+    def _op13_call_catch(self, n: Any, e: Any, *raw_args: Any) -> None:
         fn = self._get(e)
         try:
             self._set(n, self._call_handler(fn, list(raw_args)))
         except Exception as exc:  # noqa: BLE001
             self._set(n, str(exc))
 
-    def _op14_json_parse(self, n, e) -> None:
+    def _op14_json_parse(self, n: Any, e: Any) -> None:
         try:
             self._set(n, json.loads(_to_str(self._get(e))))
         except (json.JSONDecodeError, ValueError):
             self._set(n, _JS_UNDEFINED)
 
-    def _op15_json_stringify(self, n, e) -> None:
+    def _op15_json_stringify(self, n: Any, e: Any) -> None:
         self._set(n, json.dumps(self._get(e), default=_to_str))
 
-    def _op17_async_call(self, n, e, *args: Any) -> None:
+    def _op17_async_call(self, n: Any, e: Any, *args: Any) -> None:
         fn = self._get(e)
         try:
             self._set(n, self._call_handler(fn, [self._get(a) for a in args]))
         except Exception as exc:  # noqa: BLE001
             self._set(n, str(exc))
 
-    def _op18_b64decode(self, n) -> None:
+    def _op18_b64decode(self, n: Any) -> None:
         try:
             self._set(n, _b64decode(_to_str(self._get(n))).decode("utf-8", "replace"))
         except Exception:  # noqa: BLE001
             self._set(n, "")
 
-    def _op19_b64encode(self, n) -> None:
+    def _op19_b64encode(self, n: Any) -> None:
         self._set(n, base64.b64encode(_to_str(self._get(n)).encode()).decode())
 
-    def _op20_cond_call(self, n, e, r, *raw_args: Any) -> None:
+    def _op20_cond_call(self, n: Any, e: Any, r: Any, *raw_args: Any) -> None:
         if _js_strict_eq(self._get(n), self._get(e)):
             self._call_handler(self._get(r), list(raw_args))
 
-    def _op21_cond_delta(self, n, e, r, o, *raw_args: Any) -> None:
+    def _op21_cond_delta(self, n: Any, e: Any, r: Any, o: Any, *raw_args: Any) -> None:
         if abs(_to_num(self._get(n)) - _to_num(self._get(e))) > _to_num(self._get(r)):
             self._call_handler(self._get(o), list(raw_args))
 
-    def _op22_subprogram(self, n, sub) -> None:
+    def _op22_subprogram(self, n: Any, sub: Any) -> None:
         saved = self.regs.get(9)
         self.regs[9] = list(sub) if isinstance(sub, list) else []
         self.run()
         self._set(n, "undefined")
         self.regs[9] = saved if isinstance(saved, list) else []
 
-    def _op23_call_if_defined(self, n, e, *raw_args: Any) -> None:
+    def _op23_call_if_defined(self, n: Any, e: Any, *raw_args: Any) -> None:
         if self._get(n) is not _JS_UNDEFINED:
             self._call_handler(self._get(e), list(raw_args))
 
-    def _op24_bind(self, n, e, r) -> None:
+    def _op24_bind(self, n: Any, e: Any, r: Any) -> None:
         obj, key = self._get(e), self._get(r)
         if isinstance(obj, dict):
             self._set(n, obj.get(_to_str(key), _JS_UNDEFINED))
         else:
             self._set(n, f"{_to_str(obj)}.{_to_str(key)}")
 
-    def _op27_remove(self, n, e) -> None:
+    def _op27_remove(self, n: Any, e: Any) -> None:
         cur, val = self._get(n), self._get(e)
         if isinstance(cur, list):
             try:
@@ -436,17 +436,17 @@ class TurnstileVM:
         else:
             self._set(n, _to_num(cur) - _to_num(val))
 
-    def _op29_less_than(self, n, e, r) -> None:
+    def _op29_less_than(self, n: Any, e: Any, r: Any) -> None:
         self._set(n, _js_lt(self._get(e), self._get(r)))
 
-    def _op30_closure(self, n, e, r, *rest: Any) -> None:
+    def _op30_closure(self, n: Any, e: Any, r: Any, *rest: Any) -> None:
         """Define a closure: reg[n] = function(*call_args) that binds args to
         slots, swaps the program for its body, drains it, and yields reg[e]."""
         has_bind = isinstance(rest[0], list) if rest else False
         bind_slots = rest[0] if has_bind else []
-        body = (rest[1:] if has_bind else rest) or []
+        body: Any = (rest[1:] if has_bind else rest) or []
 
-        def closure(*call_args: Any):
+        def closure(*call_args: Any) -> Any:
             saved = self.regs.get(9)
             for slot, arg in zip(bind_slots, call_args):
                 self._set(slot, arg)
@@ -458,13 +458,13 @@ class TurnstileVM:
 
         self._set(n, closure)
 
-    def _op33_multiply(self, n, e, r) -> None:
+    def _op33_multiply(self, n: Any, e: Any, r: Any) -> None:
         self._set(n, _to_num(self._get(e)) * _to_num(self._get(r)))
 
-    def _op34_await(self, n, e) -> None:
+    def _op34_await(self, n: Any, e: Any) -> None:
         self._set(n, self._get(e))
 
-    def _op35_divide(self, n, e, r) -> None:
+    def _op35_divide(self, n: Any, e: Any, r: Any) -> None:
         divisor = _to_num(self._get(r))
         self._set(n, 0.0 if divisor == 0 else _to_num(self._get(e)) / divisor)
 

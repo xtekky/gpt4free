@@ -9,7 +9,7 @@ import os
 import re
 import uuid
 from time import time
-from typing import Any, Dict, Literal, Mapping, Optional, Union
+from typing import Any, AsyncIterator, Dict, Literal, Mapping, NoReturn, Optional, Union
 from urllib.parse import quote, urlparse
 from http.cookies import SimpleCookie
 
@@ -57,13 +57,13 @@ ImagesCache: Dict[str, dict[str, Any]] = {}
 
 def get_oss_headers(
     method: str, date_str: str, sts_data: dict[str, Any], content_type: str
-) -> dict[str, str]:
+) -> dict[str, Any]:
     bucket_name = sts_data.get("bucketname", "qwen-webui-prod")
     file_path = sts_data.get("file_path", "")
     access_key_id = sts_data.get("access_key_id")
     access_key_secret = sts_data.get("access_key_secret")
     security_token = sts_data.get("security_token")
-    headers = {
+    headers: dict[str, Any] = {
         "Content-Type": content_type,
         "x-oss-content-sha256": "UNSIGNED-PAYLOAD",
         "x-oss-date": date_str,
@@ -98,7 +98,7 @@ def get_oss_headers(
     date_scope = f"{date_parts[0]}/ap-southeast-1/oss/aliyun_v4_request"
     string_to_sign = f"OSS4-HMAC-SHA256\n{date_str}\n{date_scope}\n{hashlib.sha256(canonical_request.encode()).hexdigest()}"
 
-    def sign(key, msg):
+    def sign(key: bytes, msg: Union[str, bytes]) -> bytes:
         return hmac.new(
             key, msg.encode() if isinstance(msg, str) else msg, hashlib.sha256
         ).digest()
@@ -260,7 +260,7 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
         "or an action that you cannot perform yourself.",
     ]
 
-    _midtoken: str = None
+    _midtoken: Optional[str] = None
     _midtoken_uses: int = 0
 
     _har_cookies: Optional[dict[str, Any]] = None
@@ -336,7 +336,11 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
         return cls.models
 
     @classmethod
-    async def prepare_files(cls, media, session: StreamSession, headers=None, auth=None, proxy=None) -> list[Any]:
+    async def prepare_files(
+        cls, media: MediaListType, session: StreamSession,
+        headers: Optional[dict[str, str]] = None, auth: Optional[QwenAuth] = None,
+        proxy: Optional[str] = None,
+    ) -> list[Any]:
         if headers is None:
             headers = {}
         files = []
@@ -368,6 +372,8 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
             data = res_data.get("data") or {}
             file_url = data.get("file_url")
             file_id = data.get("file_id")
+            if not isinstance(file_url, str):
+                raise ResponseError("Qwen upload returned no file_url")
 
             # Put File into Url
             str_date = datetime.datetime.now(datetime.timezone.utc).strftime(
@@ -435,10 +441,10 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
         return files
 
     @classmethod
-    async def get_args(cls, proxy, **kwargs: Any):
-        grecaptcha = []
+    async def get_args(cls, proxy: Optional[str], **kwargs: Any) -> tuple[dict[str, Any], str]:
+        grecaptcha: list[str] = []
 
-        async def callback(page: CDPTab):
+        async def callback(page: CDPTab) -> None:
             while not await page.evaluate(
                 "window.__baxia__ && window.__baxia__.getFYModule"
             ):
@@ -456,7 +462,7 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
         return args, next(iter(grecaptcha))
 
     @classmethod
-    async def raise_for_status(cls, response, message=None):
+    async def raise_for_status(cls, response: Any, message: Optional[str] = None) -> None:
         await raise_for_status(response, message)
         content_type = response.headers.get("content-type", "")
         if content_type.startswith("text/html"):
@@ -552,7 +558,7 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
         return None, None
 
     @classmethod
-    async def _read_browser_fingerprint(cls, session, timeout: float = 30) -> dict[str, Any]:
+    async def _read_browser_fingerprint(cls, session: Any, timeout: float = 30) -> dict[str, Any]:
         """Read initialized Baxia/Fireye SDK values without submitting a chat."""
         request_url = json.dumps(f"{cls.url}/api/v2/chat/completions")
         expression = """(async () => {
@@ -643,7 +649,10 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
             cls._save_auth_har(cookies, headers)
 
     @classmethod
-    def _save_auth_har(cls, cookies: dict[str, Any], headers: dict[str, Any], cookie_records=None) -> None:
+    def _save_auth_har(
+        cls, cookies: dict[str, Any], headers: dict[str, Any],
+        cookie_records: Optional[list[Any]] = None,
+    ) -> None:
         """Persist captured auth data as a HAR file in the cookies dir so it
         survives restarts (newest HAR file wins in `_read_har`)."""
         try:
@@ -678,14 +687,14 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
             debug.log(f"[Qwen] Failed to save auth HAR file: {e}")
 
     @classmethod
-    def _get_headers(cls, token=None, use_har=True):
+    def _get_headers(cls, token: Optional[str] = None, use_har: bool = True) -> dict[str, str]:
         har_cookies, har_headers = (None, None) if token or not use_har else cls._read_har()
         if har_cookies:
             cookie = "; ".join(f"{key}={value}" for key, value in har_cookies.items())
         else:
             data = generate_cookies()
             cookie = f'ssxmod_itna={data["ssxmod_itna"]};ssxmod_itna2={data["ssxmod_itna2"]}'
-        headers = {
+        headers: dict[str, str] = {
             "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36",
             "Accept": "*/*",
             "Accept-Language": "en-US,en;q=0.5",
@@ -717,7 +726,9 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
         return headers
 
     @classmethod
-    async def _auth_context(cls, proxy=None, **kwargs: Any):
+    async def _auth_context(
+        cls, proxy: Optional[str] = None, **kwargs: Any
+    ) -> tuple[QwenAuth, dict[str, str]]:
         """Resolve one credential source; never combine an explicit key with a HAR account."""
         auth = kwargs.get("auth_session")
         token = kwargs.get("token") or kwargs.get("api_key")
@@ -755,7 +766,7 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
             headers.update({k: v for k, v in supplied_headers.items() if k.lower() in cls._HAR_HEADERS_WHITELIST and k.lower() != "authorization"})
             auth = cached_auth(token, refresh, cookies, headers, proxy)
         if persist:
-            def save_updated(updated) -> None:
+            def save_updated(updated: QwenAuth) -> None:
                 records = updated.get_cookies()
                 saved_headers = dict(updated.fingerprint)
                 if updated.access_token:
@@ -805,8 +816,8 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
         raise MissingAuthError("Qwen authentication failed after two attempts")
 
     @classmethod
-    async def _get_req_headers(cls, session, proxy=None):
-        req_headers = session.headers.copy()
+    async def _get_req_headers(cls, session: Any, proxy: Optional[str] = None) -> dict[str, str]:
+        req_headers: dict[str, str] = session.headers.copy()
         if not any(name.lower() == "bx-umidtoken" for name in req_headers):
             if not cls._midtoken:
                 debug.log("[Qwen] INFO: No active midtoken. Fetching a new one...")
@@ -856,7 +867,7 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
             )
 
     @staticmethod
-    def _image_urls(value) -> list[str]:
+    def _image_urls(value: Any) -> list[str]:
         """Read the image payloads used by Qwen's image and tool phases."""
         if isinstance(value, str):
             if value.startswith(("https://", "http://", "data:image/")):
@@ -877,7 +888,7 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
         return []
 
     @classmethod
-    def _check_baxia_response(cls, payload):
+    def _check_baxia_response(cls, payload: dict[str, Any]) -> None:
         codes = payload.get("ret")
         if isinstance(codes, list) and any(
             isinstance(code, str) and any(marker in code for marker in ("FAIL_SYS_USER_VALIDATE", "RGV587_ERROR"))
@@ -891,7 +902,7 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
             )
 
     @classmethod
-    def _raise_api_error(cls, error):
+    def _raise_api_error(cls, error: Any) -> NoReturn:
         if isinstance(error, dict):
             code = str(error.get("code") or error.get("errorCode") or "QwenError")
             details = error.get("details") or error.get("message") or str(error)
@@ -911,7 +922,7 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
         raise ResponseError(message)
 
     @classmethod
-    async def _response_chunks(cls, response):
+    async def _response_chunks(cls, response: Any) -> AsyncIterator[Any]:
         if response.headers.get("content-type", "").startswith("application/json"):
             payload = await response.json()
             if not isinstance(payload, dict):
@@ -934,8 +945,8 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
                 yield chunk
 
     @staticmethod
-    def _format_citations(text: str, citations: dict[str, Any]) -> str:
-        def replace(match):
+    def _format_citations(text: str, citations: dict[int, Any]) -> str:
+        def replace(match: re.Match[str]) -> str:
             url = citations.get(int(match.group(1)))
             return format_link(url, match.group(1)) if url else match.group(0)
 
@@ -943,7 +954,7 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
 
     @classmethod
     async def _read_response(
-        cls, response, conversation: JsonConversation, prompt: str
+        cls, response: Any, conversation: JsonConversation, prompt: str
     ) -> AsyncResult:
         usage = {}
         sources = {}
@@ -1143,7 +1154,7 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
         auto_thinking = thinking_mode == "Auto"
         timeout = kwargs.get("timeout") or 5 * 60
         auth, base_headers = await cls._auth_context(proxy, **kwargs)
-        media = list(merge_media(media, messages))
+        media = list(merge_media(media or [], messages))
         for guest_attempt in range(2):
             emitted = False
             try:
@@ -1198,7 +1209,7 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
                     if "auto_search" in kwargs or chat_type == "search":
                         feature_config["auto_search"] = kwargs.get("auto_search", True)
                     _qwen_image_model: Literal["qwen-image-3.0-pro","qwen-image-2.0-pro", ""] = kwargs.get("qwen_image_model", "")
-                    meta_message = {"meta": {"subChatType": chat_type}}
+                    meta_message: dict[str, dict[str, str]] = {"meta": {"subChatType": chat_type}}
                     if _qwen_image_model:
                         meta_message["meta"]["model"] = _qwen_image_model
                     msg_payload = {

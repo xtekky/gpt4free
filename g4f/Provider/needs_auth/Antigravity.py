@@ -25,7 +25,7 @@ import re
 import webbrowser
 import threading
 from pathlib import Path
-from typing import Any, AsyncGenerator, Dict, List, Optional, Union, Tuple
+from typing import Any, AsyncGenerator, Dict, List, Optional, Union, Tuple, Mapping, Callable, cast
 from urllib.parse import urlencode, parse_qs, urlparse
 from http.server import HTTPServer, BaseHTTPRequestHandler
 
@@ -110,7 +110,7 @@ def _sanitize_schema(schema: dict[str, Any]) -> dict[str, Any]:
     """
     if not isinstance(schema, dict):
         return schema
-    result = {}
+    result: dict[str, Any] = {}
     nullable = False
     for k, v in schema.items():
         if k in _UNSUPPORTED_SCHEMA_KEYS:
@@ -319,7 +319,7 @@ ANTIGRAVITY_CLIENT_MODEL_THINKING_LEVEL = {
     "gemini-3.8-flash-low": "low",
 }
 
-ANTIGRAVITY_MODEL_METADATA = {
+ANTIGRAVITY_MODEL_METADATA: Dict[str, Dict[str, Any]] = {
     "claude-opus-4-6-thinking": {
         "maxOutputTokens": 64000,
         "thinking": {"min": 1024, "max": 64000, "zeroAllowed": True, "dynamicAllowed": True},
@@ -508,7 +508,7 @@ def get_auto_model_candidates(available_models: Optional[List[str]] = None) -> L
             models.append(candidate)
 
     gemini = next((m for m in models if is_midsize_gemini_model(m)), None)
-    claude = None
+    claude: Optional[str] = None
     for preferred in (
         "claude-sonnet-4-6",
         "claude-sonnet-4-5",
@@ -524,7 +524,7 @@ def get_auto_model_candidates(available_models: Optional[List[str]] = None) -> L
     return [model for model in (gemini, claude) if model]
 
 
-def load_antigravity_accounts(env: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+def load_antigravity_accounts(env: Optional[Mapping[str, Any]] = None) -> List[Dict[str, Any]]:
     """Load all configured Antigravity credentials, newest sources last."""
     env = env if env is not None else os.environ
     accounts: List[Dict[str, Any]] = []
@@ -613,9 +613,9 @@ def expand_antigravity_client_models(upstream_model: str) -> List[str]:
     base_model = strip_model_suffix(upstream_model)
     if not base_model:
         return []
-    out = []
+    out: List[str] = []
 
-    def push(m) -> None:
+    def push(m: Optional[str]) -> None:
         if m and m not in out:
             out.append(m)
 
@@ -678,7 +678,7 @@ def normalize_antigravity_text_part(part: dict[str, Any]) -> None:
         part["text"] = ANTIGRAVITY_EMPTY_TEXT_PLACEHOLDER
 
 
-def normalize_antigravity_text_parts(parts: list[Any]) -> None:
+def normalize_antigravity_text_parts(parts: Any) -> None:
     if isinstance(parts, list):
         for p in parts:
             normalize_antigravity_text_part(p)
@@ -802,9 +802,9 @@ def normalize_thinking_budget(model_name: str, budget: int) -> int:
     min_b = thinking_cfg.get("min", DEFAULT_THINKING_MIN)
     max_b = thinking_cfg.get("max", DEFAULT_THINKING_MAX)
     if budget < min_b:
-        return min_b
+        return int(min_b)
     if budget > max_b:
-        return max_b
+        return int(max_b)
     return budget
 
 
@@ -868,7 +868,7 @@ def generate_synthetic_tool_id() -> str:
 def ensure_tool_call_ids(contents: list[Any]) -> None:
     if not isinstance(contents, list):
         return
-    pending_by_name = {}
+    pending_by_name: dict[str, Any] = {}
     for content in contents:
         if not isinstance(content, dict) or not isinstance(
             content.get("parts"), list
@@ -1030,11 +1030,11 @@ def function_call_matches_response(
     call_id = function_call.get("id")
     response_id = function_response.get("id")
     if call_id and response_id:
-        return call_id == response_id
+        return bool(call_id == response_id)
     call_name = function_call.get("name")
     response_name = function_response.get("name")
     if call_name and response_name:
-        return call_name == response_name
+        return bool(call_name == response_name)
     return not any([call_id, response_id, call_name, response_name])
 
 
@@ -1313,7 +1313,7 @@ def convert_stream_to_non_stream(stream_text: str) -> dict[str, Any]:
     response_id = ""
     role = ""
     usage_raw = None
-    parts = []
+    parts: list[dict[str, Any]] = []
 
     pending_kind = ""
     pending_text = ""
@@ -1329,7 +1329,7 @@ def convert_stream_to_non_stream(stream_text: str) -> dict[str, Any]:
                 parts.append({"text": text})
         elif pending_kind == "thought":
             if text.strip() or pending_thought_sig:
-                part = {"thought": True, "text": text}
+                part: dict[str, Any] = {"thought": True, "text": text}
                 if pending_thought_sig:
                     part["thoughtSignature"] = pending_thought_sig
                 parts.append(part)
@@ -1337,7 +1337,7 @@ def convert_stream_to_non_stream(stream_text: str) -> dict[str, Any]:
         pending_text = ""
         pending_thought_sig = ""
 
-    def normalize_part(part):
+    def normalize_part(part: dict[str, Any]) -> dict[str, Any]:
         m = dict(part)
         sig = part.get("thoughtSignature") or part.get("thought_signature")
         if sig:
@@ -1517,7 +1517,7 @@ class OAuthCallbackHandler(BaseHTTPRequestHandler):
     callback_result: Optional[Dict[str, str]] = None
     callback_error: Optional[str] = None
 
-    def log_message(self, format, *args: Any) -> None:
+    def log_message(self, format: str, *args: Any) -> None:
         pass
 
     def do_GET(self) -> None:
@@ -1726,7 +1726,7 @@ class AntigravityAuthManager(AuthFileMixin):
 
     def __init__(
         self,
-        env: Dict[str, Any],
+        env: Mapping[str, Any],
         credentials: Optional[Dict[str, Any]] = None,
         credentials_path: Optional[Path] = None,
         name: Optional[str] = None,
@@ -1739,7 +1739,7 @@ class AntigravityAuthManager(AuthFileMixin):
         )
         self._access_token: Optional[str] = None
         self._expiry: Optional[float] = None
-        self._token_cache = {}
+        self._token_cache: Dict[str, Dict[str, Any]] = {}
         self._working_base_url: Optional[str] = None
         self._project_id: Optional[str] = None
         self.quota_until: Dict[str, float] = {}
@@ -2067,7 +2067,7 @@ class AntigravityAuthManager(AuthFileMixin):
                         if isinstance(project, dict):
                             project = project.get("id")
                         if project:
-                            return project
+                            return str(project)
             except asyncio.TimeoutError:
                 debug.log(f"Project discovery timed out at {base_url}")
                 continue
@@ -2081,7 +2081,7 @@ class AntigravityAuthManager(AuthFileMixin):
         configured_project = os.environ.get("ANTIGRAVITY_PROJECT_ID", "")
 
         if tier_id:
-            onboard_request_body = {
+            onboard_request_body: Dict[str, Any] = {
                 "tier_id": tier_id,
                 "metadata": {
                     "ide_type": "ANTIGRAVITY",
@@ -2127,7 +2127,7 @@ class AntigravityAuthManager(AuthFileMixin):
 
                             done = bool(payload.get("done", False))
                             if done and managed_id:
-                                return managed_id
+                                return str(managed_id)
                             if done and configured_project:
                                 return configured_project
                     except MissingAuthError:
@@ -2291,7 +2291,7 @@ class AntigravityAccountPool:
 
     def __init__(
         self,
-        env: Optional[Dict[str, Any]] = None,
+        env: Optional[Mapping[str, Any]] = None,
         managers: Optional[List[AntigravityAuthManager]] = None,
     ) -> None:
         self.env = env if env is not None else os.environ
@@ -2363,7 +2363,7 @@ class AntigravityProvider:
 
     url = "https://cloud.google.com/code-assist"
 
-    def __init__(self, env: dict[str, Any], auth_manager: AntigravityAuthManager) -> None:
+    def __init__(self, env: Mapping[str, Any], auth_manager: AntigravityAuthManager) -> None:
         self.env = env
         self.auth_manager = auth_manager
         self._project_id: Optional[str] = None
@@ -2371,7 +2371,7 @@ class AntigravityProvider:
 
     async def discover_project_id(self) -> str:
         if self.env.get("ANTIGRAVITY_PROJECT_ID"):
-            return self.env["ANTIGRAVITY_PROJECT_ID"]
+            return str(self.env["ANTIGRAVITY_PROJECT_ID"])
         if self._project_id:
             return self._project_id
 
@@ -2407,7 +2407,7 @@ class AntigravityProvider:
     def _messages_to_gemini_format(
         messages: list[Any], media: MediaListType
     ) -> List[Dict[str, Any]]:
-        format_messages = []
+        format_messages: List[Dict[str, Any]] = []
         tool_names_by_id: Dict[str, str] = {}
         for msg in messages:
             msg_role = msg.get("role")
@@ -2424,7 +2424,7 @@ class AntigravityProvider:
                 message_name = msg.get("name")
                 if not tool_name and message_name and message_name != tool_call_id:
                     tool_name = message_name
-                function_response = {
+                function_response: Dict[str, Any] = {
                     "name": tool_name or "unknown_function",
                     "response": {"result": tool_result},
                 }
@@ -2446,7 +2446,7 @@ class AntigravityProvider:
                 continue
 
             elif msg_role == "assistant" and msg.get("tool_calls"):
-                parts = []
+                parts: List[Dict[str, Any]] = []
                 content = msg.get("content")
                 if isinstance(content, str) and content.strip():
                     parts.append({"text": content})
@@ -2469,7 +2469,7 @@ class AntigravityProvider:
                             func_args = {"input": func_args}
                     if not isinstance(func_args, dict):
                         func_args = {} if func_args is None else {"value": func_args}
-                    func_call = {
+                    func_call: Dict[str, Any] = {
                         "name": func_name,
                         "args": func_args,
                     }
@@ -2568,18 +2568,19 @@ class AntigravityProvider:
         response_format: Optional[Dict[str, Any]] = None,
         **kwargs: Any,
     ) -> AsyncGenerator[Any, Any]:
-        if model in Antigravity.model_aliases:
-            model = Antigravity.model_aliases[model]
+        alias = (Antigravity.model_aliases or {}).get(model, model)
+        if isinstance(alias, str):
+            model = alias
 
         await self.auth_manager.initialize_auth()
         project_id = await self.discover_project_id()
 
         contents = self._messages_to_gemini_format(
             [m for m in messages if m["role"] not in ["developer", "system"]],
-            media=kwargs.get("media", None),
+            media=kwargs.get("media") or [],
         )
         system_prompt = get_system_prompt(messages)
-        request_data = {}
+        request_data: Dict[str, Any] = {}
         if system_prompt:
             request_data["system_instruction"] = {"parts": [{"text": system_prompt}]}
 
@@ -2605,7 +2606,7 @@ class AntigravityProvider:
             if function_declarations:
                 gemini_tools = [{"functionDeclarations": function_declarations}]
 
-        generation_config = {
+        generation_config: Dict[str, Any] = {
             "maxOutputTokens": max_tokens,
             "temperature": temperature,
             "topP": top_p,
@@ -2624,7 +2625,7 @@ class AntigravityProvider:
                 "includeThoughts": True,
             }
 
-        req_body = {
+        req_body: Dict[str, Any] = {
             "contents": contents,
             "generationConfig": generation_config,
             "tools": gemini_tools,
@@ -2633,7 +2634,7 @@ class AntigravityProvider:
 
         if tool_choice and gemini_tools:
             mode = tool_choice.upper()
-            function_calling_config = {"mode": mode}
+            function_calling_config: Dict[str, Any] = {"mode": mode}
             if mode == "ANY":
                 function_calling_config["allowedFunctionNames"] = [
                     fd["name"] for fd in function_declarations
@@ -2642,7 +2643,7 @@ class AntigravityProvider:
                 "functionCallingConfig": function_calling_config
             }
 
-        def clean_none(d):
+        def clean_none(d: Any) -> Any:
             if isinstance(d, dict):
                 return {k: clean_none(v) for k, v in d.items() if v is not None}
             if isinstance(d, list):
@@ -2669,7 +2670,7 @@ class AntigravityProvider:
             stream: aiohttp.StreamReader,
         ) -> AsyncGenerator[Dict[str, Any], None]:
             buffer = ""
-            raw_lines = []
+            raw_lines: List[str] = []
             yield_count = 0
 
             def check_for_quota(data: Dict[str, Any]) -> None:
@@ -2787,7 +2788,7 @@ class AntigravityProvider:
                         message = body_text
                     await raise_for_status(resp, message=body_text)
 
-                usage_metadata = {}
+                usage_metadata: Dict[str, Any] = {}
                 openai_tool_calls = []
                 tool_calls_index = 0
                 async for json_data in parse_sse_stream(resp.content):
@@ -2826,7 +2827,9 @@ class AntigravityProvider:
 
                         elif "fileData" in part:
                             file_data = part["fileData"]
-                            yield ImageResponse(file_data.get("fileUri"))
+                            yield ImageResponse(
+                                file_data.get("fileUri"), format_media_prompt(messages)
+                            )
 
                     if tool_calls:
                         for i, part in enumerate(tool_calls):
@@ -2900,7 +2903,7 @@ class Antigravity(AsyncGeneratorProvider, ProviderModelMixin):
     needs_auth = True
     active_by_default = True
 
-    auth_manager: AntigravityAuthManager = None
+    auth_manager: Optional[AntigravityAuthManager] = None
     account_pool: Optional[AntigravityAccountPool] = None
 
     @classmethod
@@ -2976,10 +2979,11 @@ class Antigravity(AsyncGeneratorProvider, ProviderModelMixin):
         if not access_token or not project_id:
             raise MissingAuthError("Cannot fetch usage without valid authentication")
 
-        return await auth_manager.call_endpoint(
+        result: Dict[str, Any] = await auth_manager.call_endpoint(
             method="fetchAvailableModels",
             body={"project": project_id},
         )
+        return result
 
     @classmethod
     async def get_health(cls, api_key: Optional[str] = None, **kwargs: Any) -> dict[str, Any]:
@@ -2996,7 +3000,9 @@ class Antigravity(AsyncGeneratorProvider, ProviderModelMixin):
         **kwargs: Any,
     ) -> AsyncResult:
         pool = cls._get_account_pool()
-        model = cls.model_aliases.get(model, model)
+        alias = (cls.model_aliases or {}).get(model, model)
+        if isinstance(alias, str):
+            model = alias
         if model == AUTO_MODEL:
             models = get_auto_model_candidates(cls.models) or get_auto_model_candidates(
                 cls.fallback_models
@@ -3086,7 +3092,7 @@ class Antigravity(AsyncGeneratorProvider, ProviderModelMixin):
     def get_credentials_path(cls) -> Path:
         accounts = load_antigravity_accounts(os.environ)
         if accounts and accounts[0]["path"] is not None:
-            return accounts[0]["path"]
+            return Path(accounts[0]["path"])
         cache_path = AntigravityAuthManager.get_cache_file()
         if cache_path.exists():
             return cache_path
@@ -3144,14 +3150,14 @@ Examples:
         help="Account name or email to remove (default: all accounts)",
     )
 
-    args = parser.parse_args(args)
+    parsed = parser.parse_args(args)
 
-    if args.command == "login":
+    if parsed.command == "login":
         try:
             await Antigravity.login(
-                project_id=args.project_id,
-                no_browser=args.no_browser,
-                account=args.account,
+                project_id=parsed.project_id,
+                no_browser=parsed.no_browser,
+                account=parsed.account,
             )
         except KeyboardInterrupt:
             print("\n\nLogin cancelled.")
@@ -3160,7 +3166,7 @@ Examples:
             print(f"\n❌ Login failed: {e}")
             sys.exit(1)
 
-    elif args.command == "status":
+    elif parsed.command == "status":
         print("\nAntigravity Authentication Status")
         print("=" * 40)
 
@@ -3189,19 +3195,19 @@ Examples:
             print("\nRun 'antigravity login' to authenticate.")
         print()
 
-    elif args.command == "logout":
+    elif parsed.command == "logout":
         print("\nAntigravity Logout")
         print("=" * 40)
         removed = False
 
-        if args.account:
+        if parsed.account:
             paths = [
                 account["path"]
                 for account in load_antigravity_accounts(os.environ)
-                if account["name"] == args.account
-                or account["credentials"].get("email") == args.account
+                if account["name"] == parsed.account
+                or account["credentials"].get("email") == parsed.account
             ]
-            named_path = get_antigravity_account_credentials_path(args.account)
+            named_path = get_antigravity_account_credentials_path(parsed.account)
             if named_path.exists() and named_path not in paths:
                 paths.append(named_path)
         else:
