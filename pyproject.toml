@@ -187,9 +187,9 @@ g4f = ["providers.json", "py.typed"]
 [tool.setuptools_scm]
 fallback_version = "0.0.0"
 
-# Strict typing: `mypy` (config below) checks the whole package. Modules
-# still listed under "not yet strict" are skipped; remove a module from
-# that list once it passes, and never add new ones.
+# Strict typing: `mypy` (config below) checks the whole package in strict
+# mode, with no per-module exemptions. Keep it that way: fix new errors
+# rather than adding [[tool.mypy.overrides]] with ignore_errors.
 [tool.mypy]
 python_version = "3.10"
 files = ["g4f"]
@@ -202,25 +202,3 @@ warn_unused_configs = true
 disallow_subclassing_any = false
 disallow_untyped_decorators = false
 
-# Not yet strict: modules with type errors left. Only remove entries.
-[[tool.mypy.overrides]]
-module = [
-    "g4f.Provider.free.Qwen",
-    "g4f.Provider.needs_auth.Antigravity",
-    "g4f.Provider.needs_auth.Gemini",
-    "g4f.Provider.needs_auth.GeminiCLI",
-    "g4f.Provider.needs_auth.OpenaiChat",
-    "g4f.Provider.needs_auth.gemini_utils",
-    "g4f.Provider.openai.turnstile_vm",
-    "g4f.api",
-    "g4f.api.cdp_relay",
-    "g4f.browsing.browse",
-    "g4f.client",
-    "g4f.gui.server.api",
-    "g4f.gui.server.backend_api",
-    "g4f.models",
-    "g4f.providers.any_provider",
-    "g4f.requests.cdp",
-    "g4f.requests.curl_cffi",
-]
-ignore_errors = true

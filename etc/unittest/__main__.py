@@ -74,6 +74,11 @@ from .test_web_search_skip import *
 from .test_locals_provider import *
 from .test_authed_provider import *
 from .test_provider_fixes import *
+from .test_strict_api import *
+from .test_strict_browsing import *
+from .test_strict_core import *
+from .test_strict_gemini import *
+from .test_strict_misc_providers import *
 # from .test_cdp_parallel import *
 
 unittest.main()
