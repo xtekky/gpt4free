@@ -38,7 +38,7 @@ import base64
 import codecs
 import json
 import logging
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Literal, Optional, overload
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
@@ -103,14 +103,14 @@ class _Connection:
         self.websocket = websocket
         self.app = websocket.scope.get("app")
         self.session_headers: Dict[str, str] = {}
-        self.tasks: Dict[str, asyncio.Task] = {}
+        self.tasks: Dict[str, asyncio.Task[Any]] = {}
         self.send_lock = asyncio.Lock()
 
-    async def send(self, message: dict) -> None:
+    async def send(self, message: dict[str, Any]) -> None:
         async with self.send_lock:
             await self.websocket.send_text(json.dumps(message, ensure_ascii=False))
 
-    def _scope(self, method: str, path: str, headers: Dict[str, str], body: bytes) -> dict:
+    def _scope(self, method: str, path: str, headers: Dict[str, str], body: bytes) -> dict[str, Any]:
         path, _, query = path.partition("?")
         ws_scope = self.websocket.scope
         merged = {**self.session_headers, **headers}
@@ -135,16 +135,22 @@ class _Connection:
             "server": ws_scope.get("server"),
         }
 
+    @overload
     async def call(self, request_id: Optional[str], method: str, path: str,
-                   headers: Dict[str, str], body: bytes, collect: bool = False):
+                   headers: Dict[str, str], body: bytes, collect: Literal[False] = False) -> None: ...
+    @overload
+    async def call(self, request_id: Optional[str], method: str, path: str,
+                   headers: Dict[str, str], body: bytes, collect: Literal[True]) -> tuple[int, bytes]: ...
+    async def call(self, request_id: Optional[str], method: str, path: str,
+                   headers: Dict[str, str], body: bytes, collect: bool = False) -> Any:
         """Run one request through the app. Streams it to the client, or
         with ``collect`` returns (status, body) instead."""
         scope = self._scope(method, path, headers, body)
         disconnected = asyncio.Event()
         body_sent = False
-        state = {"status": 500, "decoder": None, "chunks": []}
+        state: dict[str, Any] = {"status": 500, "decoder": None, "chunks": []}
 
-        async def receive():
+        async def receive() -> dict[str, Any]:
             nonlocal body_sent
             if not body_sent:
                 body_sent = True
@@ -152,7 +158,7 @@ class _Connection:
             await disconnected.wait()
             return {"type": "http.disconnect"}
 
-        async def send(message):
+        async def send(message: dict[str, Any]) -> None:
             kind = message["type"]
             if kind == "http.response.start":
                 state["status"] = message["status"]
@@ -192,7 +198,7 @@ class _Connection:
         await self.send({"type": "end", "id": request_id})
         return None
 
-    async def hello(self, message: dict) -> bool:
+    async def hello(self, message: dict[str, Any]) -> bool:
         headers = _clean_headers(message.get("headers"))
         if not _validate_hello_secret(headers):
             await self.send({"type": "error", "message": "Invalid or missing secret"})
@@ -218,7 +224,7 @@ class _Connection:
                          "user": self.session_headers.get("x-user")})
         return True
 
-    async def run_request(self, message: dict) -> None:
+    async def run_request(self, message: dict[str, Any]) -> None:
         request_id = str(message.get("id", ""))
         try:
             method = str(message.get("method") or "GET").upper()

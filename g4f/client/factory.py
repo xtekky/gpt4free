@@ -5,15 +5,18 @@ import re
 import requests
 from pathlib import Path
 from datetime import datetime
-from typing import Any, Union, List, Dict, Type, Optional
+from typing import Any, Union, List, Dict, Type, Optional, TYPE_CHECKING, overload, cast
 
 from ..providers.types import ProviderType, BaseProvider
 from ..errors import ProviderNotFoundError
 from ..Provider import ProviderUtils
-from ..Provider.template import OpenaiTemplate
+from ..Provider.template.OpenaiTemplate import OpenaiTemplate
 from ..config import get_cache_dir
 from ..config import AppConfig
 from .. import debug
+
+if TYPE_CHECKING:
+    from . import Client, AsyncClient
 
 
 def create_custom_provider(
@@ -24,7 +27,7 @@ def create_custom_provider(
     default_model: str = "",
     models: Optional[List[str]] = None,
     **kwargs: Any,
-) -> ProviderType:
+) -> Type[OpenaiTemplate]:
     """
     Create a custom provider class based on OpenaiTemplate.
 
@@ -62,7 +65,7 @@ def create_custom_provider(
         **kwargs,
     }
 
-    CustomProvider = type(name, (OpenaiTemplate,), class_attrs)
+    CustomProvider: Type[OpenaiTemplate] = cast(Type[OpenaiTemplate], type(name, (OpenaiTemplate,), class_attrs))
     return CustomProvider
 
 
@@ -121,6 +124,7 @@ class AbstractClientFactory:
         return data
 
     @classmethod
+    @overload
     def create_provider(
         cls,
         name: Optional[str],
@@ -128,7 +132,28 @@ class AbstractClientFactory:
         base_url: Optional[str] = None,
         api_key: Optional[str] = None,
         **kwargs: Any,
-    ) -> Type[BaseProvider]:
+    ) -> Type[BaseProvider]: ...
+
+    @classmethod
+    @overload
+    def create_provider(
+        cls,
+        name: Optional[str],
+        provider: None,
+        base_url: Optional[str] = None,
+        api_key: Optional[str] = None,
+        **kwargs: Any,
+    ) -> None: ...
+
+    @classmethod
+    def create_provider(
+        cls,
+        name: Optional[str],
+        provider: Optional[Union[Type[BaseProvider], str]],
+        base_url: Optional[str] = None,
+        api_key: Optional[str] = None,
+        **kwargs: Any,
+    ) -> Optional[Type[BaseProvider]]:
         """
         Register a live/custom provider that can be used by name.
 
@@ -175,7 +200,7 @@ class AbstractClientFactory:
                     "provider" in config
                     and config.get("provider") in ProviderUtils.convert
                 ):
-                    return ProviderUtils.convert[config.get("provider")]
+                    return cast(Type[BaseProvider], ProviderUtils.convert[config.get("provider")])
                 if (
                     not api_key
                     and not cls.is_provider_api_key(AppConfig.g4f_api_key)
@@ -187,7 +212,7 @@ class AbstractClientFactory:
                     provider_label = config.get("provider")
                     if provider_label:
                         try:
-                            return ProviderUtils.get_by_label(provider_label)
+                            return cast(Type[BaseProvider], ProviderUtils.get_by_label(provider_label))
                         except ValueError as e:
                             raise ValueError(
                                 "No valid base URL found for provider."
@@ -207,7 +232,7 @@ class AbstractClientFactory:
                 )
             else:
                 try:
-                    provider = ProviderUtils.get_by_label(provider)
+                    return cast(Type[BaseProvider], ProviderUtils.get_by_label(provider))
                 except ValueError as e:
                     from g4f.mcp.pa_provider import get_pa_registry
 
@@ -217,13 +242,13 @@ class AbstractClientFactory:
                             provider = provider[3:]
                         provider_cls = registry.get_provider_class(provider)
                         if provider_cls:
-                            return provider_cls
+                            return cast(Type[BaseProvider], provider_cls)
                     raise ProviderNotFoundError(str(e)) from e
-        return provider
+        return cast(Type[BaseProvider], provider)
 
     @classmethod
-    def is_provider_api_key(cls, api_key: str) -> bool:
-        return (
+    def is_provider_api_key(cls, api_key: Optional[str]) -> bool:
+        return bool(
             api_key
             and not api_key.startswith("g4f_")
             and not api_key.startswith("gfs_")
@@ -291,7 +316,7 @@ class ClientFactory(AbstractClientFactory):
 
         return Client(
             provider=cls.create_provider(None, provider, base_url, api_key, **kwargs),
-            media_provider=media_provider,
+            media_provider=cast(Optional[ProviderType], media_provider),
             api_key=api_key,
             base_url=base_url,
             proxies=proxies,
@@ -336,7 +361,7 @@ class ClientFactory(AbstractClientFactory):
 
         return AsyncClient(
             provider=cls.create_provider(None, provider, base_url, api_key, **kwargs),
-            media_provider=media_provider,
+            media_provider=cast(Optional[ProviderType], media_provider),
             api_key=api_key,
             base_url=base_url,
             proxies=proxies,

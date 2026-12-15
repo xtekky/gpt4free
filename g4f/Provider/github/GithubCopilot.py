@@ -184,8 +184,9 @@ class GithubCopilot(OpenaiTemplate):
         Models without the list (older ones) use /chat/completions; newer
         models (GPT-5.x and later, Grok, MAI) are served on /responses only.
         """
-        info = cls.models.get(model) if isinstance(cls.models, dict) else None
-        endpoints = (info or {}).get("supported_endpoints") or []
+        models: Any = cls.models
+        info = models.get(model) if isinstance(models, dict) else None
+        endpoints: list[str] = (info or {}).get("supported_endpoints") or []
         if not endpoints or "/chat/completions" in endpoints:
             return "/chat/completions"
         for endpoint in ("/responses", "/v1/images/generations"):
@@ -226,7 +227,7 @@ class GithubCopilot(OpenaiTemplate):
         base_url: Optional[str] = None,
         timeout: Optional[int] = None,
         **kwargs: Any,
-    ):
+    ) -> Any:
         # If no API key provided, use OAuth token
         if not api_key:
             try:
@@ -312,7 +313,7 @@ class GithubCopilot(OpenaiTemplate):
         return shared_manager
 
     @classmethod
-    async def oauth_start(cls):
+    async def oauth_start(cls) -> dict[str, Any]:
         """Initiate Copilot device code flow and return code/url to client."""
         client = GithubOAuth2Client()
         device_auth = await client.requestDeviceAuthorization(
@@ -335,7 +336,7 @@ class GithubCopilot(OpenaiTemplate):
         }
 
     @classmethod
-    async def oauth_poll(cls, device_code: str):
+    async def oauth_poll(cls, device_code: str) -> dict[str, Any]:
         """Poll GitHub token endpoint; save credentials once access_token is available."""
         if not device_code:
             raise ValueError("device_code is required for polling")
@@ -416,7 +417,7 @@ class GithubCopilot(OpenaiTemplate):
                     raise RuntimeError(
                         f"Failed to fetch Copilot usage: {resp.status} {text}"
                     )
-                usage = await resp.json()
+                usage: dict[str, Any] = await resp.json()
         return usage
 
 
@@ -446,9 +447,9 @@ Examples:
     # Logout command
     subparsers.add_parser("logout", help="Remove saved credentials")
 
-    args = parser.parse_args(args)
+    parsed = parser.parse_args(args)
 
-    if args.command == "login":
+    if parsed.command == "login":
         try:
             await GithubCopilot.login()
         except KeyboardInterrupt:
@@ -458,7 +459,7 @@ Examples:
             print(f"\n❌ Login failed: {e}")
             sys.exit(1)
 
-    elif args.command == "status":
+    elif parsed.command == "status":
         print("\nGitHub Copilot OAuth Status")
         print("=" * 40)
 
@@ -467,6 +468,7 @@ Examples:
             print(f"✓ Credentials found at: {creds_path}")
 
             try:
+                assert creds_path is not None
                 with creds_path.open() as f:
                     creds = json.load(f)
 
@@ -490,7 +492,7 @@ Examples:
 
         print()
 
-    elif args.command == "logout":
+    elif parsed.command == "logout":
         print("\nGitHub Copilot OAuth Logout")
         print("=" * 40)
 

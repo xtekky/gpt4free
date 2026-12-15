@@ -205,13 +205,10 @@ disallow_untyped_decorators = false
 # Not yet strict: modules with type errors left. Only remove entries.
 [[tool.mypy.overrides]]
 module = [
-    "g4f.Provider",
     "g4f.Provider.free.AgentTools",
     "g4f.Provider.free.CopilotLeagcy",
     "g4f.Provider.free.Pollinations",
     "g4f.Provider.free.Qwen",
-    "g4f.Provider.github.GithubCopilot",
-    "g4f.Provider.github.sharedTokenManager",
     "g4f.Provider.local.OmniRoute",
     "g4f.Provider.needs_auth.Antigravity",
     "g4f.Provider.needs_auth.Arena",
@@ -230,14 +227,12 @@ module = [
     "g4f.Provider.qwen.sharedTokenManager",
     "g4f.Provider.template.OpenaiTemplate",
     "g4f.api",
-    "g4f.api.backend_ws",
     "g4f.api.browsing",
     "g4f.api.cdp_relay",
     "g4f.api.harness_routes",
     "g4f.browsing.browse",
     "g4f.cli.client",
     "g4f.client",
-    "g4f.client.factory",
     "g4f.client.response",
     "g4f.client.stubs",
     "g4f.gui.server.api",
