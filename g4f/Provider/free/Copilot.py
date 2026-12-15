@@ -165,8 +165,9 @@ SIGNED_IN_JS = """
 """
 
 
-class Copilot(AsyncGeneratorProvider, ProviderModelMixin):
-    label = "Microsoft Copilot"
+class _CopilotBrowser(AsyncGeneratorProvider, ProviderModelMixin):
+    """Chat with copilot.com through the shared CDP browser profile."""
+
     url = "https://copilot.com"
 
     working = True
@@ -184,33 +185,10 @@ class Copilot(AsyncGeneratorProvider, ProviderModelMixin):
         "gpt-5": "GPT-5",
         "study": "Study",
     }
-    
-    @classmethod
-    async def login(cls, proxy: Optional[str] = None, timeout: int = 300) -> dict[str, Any]:
-        """Sign in to Copilot in the visible CDP browser.
 
-        Wired to the chat UI's Login button (backend OAuth endpoint).
-        Copilot chats run in the same shared browser profile, so the
-        Microsoft (or Google) session stays there; this only waits until
-        copilot.com holds an account token.
-        """
-        async with CDPSession(proxy=proxy, headless=False) as session:
-            await session.navigate(cls.url)
-            deadline = time.monotonic() + timeout
-            while True:
-                try:
-                    signed_in = await session.evaluate_js(SIGNED_IN_JS)
-                except Exception:
-                    # The page is navigating (Microsoft login redirects).
-                    signed_in = False
-                if signed_in:
-                    debug.log("Copilot: signed in")
-                    return {"success": True, "message": "Login successful"}
-                if time.monotonic() >= deadline:
-                    raise MissingAuthError(
-                        "Copilot: login was not completed in the browser window in time"
-                    )
-                await asyncio.sleep(2)
+    # Prefix of a consumer-chat websocket to track exclusively. Without one,
+    # only the M365 Chathub socket is pinned and other frames pass through.
+    chat_ws_prefix: Optional[str] = None
 
     @classmethod
     async def create_async_generator(
@@ -291,7 +269,9 @@ class Copilot(AsyncGeneratorProvider, ProviderModelMixin):
                 if method == "Network.webSocketCreated":
                     # Track the chat websocket, so only its frames are processed
                     ws_url = event.get("url", "")
-                    if ws_url.startswith("wss://substrate.office.com/m365Copilot/Chathub"):
+                    if cls.chat_ws_prefix and ws_url.startswith(cls.chat_ws_prefix):
+                        ws_request_id = event.get("requestId")
+                    elif ws_url.startswith("wss://substrate.office.com/m365Copilot/Chathub"):
                         # The office web client streams via the M365 Chathub
                         ws_request_id = event.get("requestId")
                         ws_is_chathub = True
@@ -398,3 +378,34 @@ class Copilot(AsyncGeneratorProvider, ProviderModelMixin):
                     raise MissingAuthError(f"Invalid response: {last_msg}")
             if sources:
                 yield Sources(list(sources.values()))
+
+
+class Copilot(_CopilotBrowser):
+    label = "Microsoft Copilot"
+
+    @classmethod
+    async def login(cls, proxy: Optional[str] = None, timeout: int = 300) -> dict[str, Any]:
+        """Sign in to Copilot in the visible CDP browser.
+
+        Wired to the chat UI's Login button (backend OAuth endpoint).
+        Copilot chats run in the same shared browser profile, so the
+        Microsoft (or Google) session stays there; this only waits until
+        copilot.com holds an account token.
+        """
+        async with CDPSession(proxy=proxy, headless=False) as session:
+            await session.navigate(cls.url)
+            deadline = time.monotonic() + timeout
+            while True:
+                try:
+                    signed_in = await session.evaluate_js(SIGNED_IN_JS)
+                except Exception:
+                    # The page is navigating (Microsoft login redirects).
+                    signed_in = False
+                if signed_in:
+                    debug.log("Copilot: signed in")
+                    return {"success": True, "message": "Login successful"}
+                if time.monotonic() >= deadline:
+                    raise MissingAuthError(
+                        "Copilot: login was not completed in the browser window in time"
+                    )
+                await asyncio.sleep(2)

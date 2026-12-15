@@ -177,5 +177,78 @@ class TestCopilotLogin(unittest.IsolatedAsyncioTestCase):
                 await Copilot.login(timeout=0)
 
 
+
+class FakeChatCDPSession:
+    """Replays websocket events into the queue the provider registers."""
+
+    def __init__(self, events, **kwargs):
+        self.events = events
+        self.kwargs = kwargs
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    def set_event_filter(self, _methods):
+        pass
+
+    def add_event_handler(self, method, queue):
+        if method == "Network.webSocketCreated":
+            for event in self.events:
+                queue.put_nowait(event)
+
+    def remove_event_handler(self, _method, _queue):
+        pass
+
+    async def navigate(self, url):
+        self.navigated = url
+
+    async def evaluate_js(self, _expression):
+        return True
+
+    async def insert_text_and_submit(self, prompt):
+        self.prompt = prompt
+
+
+class TestCopilotChatSocket(unittest.IsolatedAsyncioTestCase):
+    CHAT_WS = "wss://copilot.microsoft.com/c/api/chat?api-version=2"
+    EVENTS = [
+        {"_method": "Network.webSocketCreated", "requestId": "chat", "url": CHAT_WS},
+        {"_method": "Network.webSocketCreated", "requestId": "other", "url": "wss://example.invalid/ws"},
+        {"_method": "Network.webSocketFrameReceived", "requestId": "other",
+         "response": {"payloadData": json.dumps({"event": "appendText", "text": "noise "})}},
+        {"_method": "Network.webSocketFrameReceived", "requestId": "chat",
+         "response": {"payloadData": json.dumps({"event": "appendText", "text": "hello"})}},
+        {"_method": "Network.webSocketFrameReceived", "requestId": "chat",
+         "response": {"payloadData": json.dumps({"event": "done"})}},
+    ]
+
+    async def collect_text(self, provider):
+        with patch.object(copilot_module, "CDPSession",
+                          side_effect=lambda **kw: FakeChatCDPSession(self.EVENTS, **kw)):
+            chunks = [
+                chunk async for chunk in provider.create_async_generator(
+                    "Copilot", [{"role": "user", "content": "hi"}], timeout=1
+                )
+            ]
+        return "".join(chunk for chunk in chunks if isinstance(chunk, str))
+
+    async def test_session_pins_the_consumer_chat_socket(self):
+        from g4f.Provider.free.CopilotSession import CopilotSession
+
+        self.assertEqual(await self.collect_text(CopilotSession), "hello")
+
+    async def test_copilot_reads_every_socket(self):
+        self.assertEqual(await self.collect_text(Copilot), "noise hello")
+
+    def test_only_copilot_offers_login(self):
+        from g4f.Provider.free.CopilotSession import CopilotSession
+
+        self.assertTrue(hasattr(Copilot, "login"))
+        self.assertFalse(hasattr(CopilotSession, "login"))
+
+
 if __name__ == "__main__":
     unittest.main()
