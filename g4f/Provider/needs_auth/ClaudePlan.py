@@ -265,7 +265,7 @@ class ClaudePlan(AsyncGeneratorProvider, ProviderModelMixin):
             return {"loggedIn": False}
 
     @classmethod
-    async def get_quota(cls, api_key: Optional[str] = None) -> dict[str, Any]:
+    async def get_quota(cls, api_key: Optional[str] = None, **kwargs: Any) -> dict[str, Any]:
         status = await cls.get_auth_status()
         return {
             "logged_in": status.get("loggedIn", False),

@@ -24,7 +24,7 @@ class Local(AbstractProvider, ProviderModelMixin):
     supports_stream = True
 
     @classmethod
-    def get_models(cls):
+    def get_models(cls, **kwargs: Any):
         if not cls.models:
             cls.models = list(get_models())
             cls.default_model = cls.models[0]

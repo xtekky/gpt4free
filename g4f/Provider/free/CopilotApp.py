@@ -31,7 +31,7 @@ class CopilotApp(AsyncGeneratorProvider, ProviderModelMixin):
     }
 
     @classmethod
-    async def get_quota(cls, **kwargs: Any) -> int:
+    async def get_quota(cls, **kwargs: Any) -> dict[str, Any]:
         return {"live": cls.live}
 
     @classmethod

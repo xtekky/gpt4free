@@ -87,7 +87,7 @@ class LlamaCpp(OpenaiTemplate):
         cls,
         model: str,
         messages: Messages,
-        stream: bool = True,
+        stream: Optional[bool] = True,
         **kwargs: Any,
     ) -> AsyncResult:
         local_llm = android_local_llm()

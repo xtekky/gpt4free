@@ -113,7 +113,9 @@ class AnyModelProviderMixin(ProviderModelMixin):
         return ignored
 
     @classmethod
-    async def get_models(cls, ignored: list[str] = [], **kwargs: Any) -> list[str]:
+    async def get_models(  # type: ignore[override]  # async: callers await it
+        cls, ignored: list[str] = [], **kwargs: Any
+    ) -> list[str]:
         if not cls.models:
             await cls.update_model_map()
         if not ignored:

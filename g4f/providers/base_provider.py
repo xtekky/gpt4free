@@ -178,7 +178,7 @@ def get_provider_method(provider: Any) -> Callable[..., Iterator[Any]]:
 
 class AbstractProvider(BaseProvider):
     @classmethod
-    def get_parameters(cls, as_json: bool = False) -> dict[str, Any]:
+    def get_parameters(cls, *, as_json: bool = False) -> dict[str, Any]:
         params: dict[str, Any] = {
             name: parameter
             for name, parameter in signature(
@@ -323,7 +323,7 @@ class AsyncGeneratorProvider(AbstractProvider):
     default_reasoning_effort = "none"
 
     @classmethod
-    async def get_quota(cls, api_key: Optional[str] = None, **kwargs: Any) -> dict[str, Any]:
+    async def get_quota(cls, *, api_key: Optional[str] = None, **kwargs: Any) -> dict[str, Any]:
         """Get the quota information for the API key."""
         if not api_key and cls.needs_auth:
             raise MissingAuthError("API key is required.")
@@ -341,7 +341,7 @@ class AsyncGeneratorProvider(AbstractProvider):
     async def probe_health(cls, url: str, api_key: Optional[str] = None) -> dict[str, Any]:
         """GET a single health URL and report the outcome without raising."""
         if cls.quota_url:
-            return {"url": cls.quota_url, "status": 0, "ok": True, "quota": await cls.get_quota(api_key)}
+            return {"url": cls.quota_url, "status": 0, "ok": True, "quota": await cls.get_quota(api_key=api_key)}
         try:
             async with ClientSession() as session:
                 async with session.get(url, headers={"Authorization": f"Bearer {api_key}"} if api_key else None) as response:
@@ -363,7 +363,7 @@ class AsyncGeneratorProvider(AbstractProvider):
             return {"url": url, "status": 0, "ok": False, "quota": None, "error": str(e)}
 
     @classmethod
-    async def get_health(cls, api_key: Optional[str] = None, **kwargs: Any) -> dict[str, Any]:
+    async def get_health(cls, *, api_key: Optional[str] = None, **kwargs: Any) -> dict[str, Any]:
         """Check provider availability.
 
         Only ever issues a GET against ``health_url`` (falling back to
@@ -416,7 +416,7 @@ class ProviderModelMixin:
     models_tags: Optional[dict[str, list[str]]] = None
 
     @classmethod
-    def get_models(cls, api_key: Optional[str] = None, **kwargs: Any) -> list[str]:
+    def get_models(cls, *, api_key: Optional[str] = None, **kwargs: Any) -> list[str]:
         if not cls.models and cls.default_model is not None:
             cls.models = [cls.default_model]
         if not cls.models_loaded and hasattr(cls, "get_cache_file"):

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from ...typing import CreateResult, Messages
+from ...typing import AsyncResult, CreateResult, Messages
 from ..helper import filter_none
 from ..template import OpenaiTemplate
 from typing import Any, Optional
@@ -41,7 +41,7 @@ class ThebApi(OpenaiTemplate):
         temperature: Optional[float] = None,
         top_p: Optional[float] = None,
         **kwargs: Any,
-    ) -> CreateResult:
+    ) -> AsyncResult:
         system_message = "\n".join(
             [message["content"] for message in messages if message["role"] == "system"]
         )

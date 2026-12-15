@@ -660,7 +660,7 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
         return {"sid": cls._sid, "bl": cls._bl, "push_id": cls._upload_push_id, "pctx": cls._pctx}
 
     @classmethod
-    async def get_models(
+    async def get_models(  # type: ignore[override]  # async: callers await it
         cls,
         proxy: str | None = None,
         cookies: Cookies | None = None,

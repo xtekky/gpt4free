@@ -220,7 +220,9 @@ class Ollama(OpenaiTemplate):
             return False
 
     @classmethod
-    async def get_quota(cls, api_key: Optional[str] = None) -> Optional[dict[str, Any]]:
+    async def get_quota(  # type: ignore[override]  # None: no signed-in session
+        cls, api_key: Optional[str] = None, **kwargs: Any
+    ) -> Optional[dict[str, Any]]:
         session_cookies = get_cookies("ollama.com", cache_result=False)
         # Only a signed-in session counts ("__Secure-session" before,
         # "wos-session" since WorkOS), not e.g. the anonymous "aid" cookie.

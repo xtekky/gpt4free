@@ -1059,7 +1059,7 @@ class GeminiCLI(AsyncGeneratorProvider, ProviderModelMixin):
         return cls.models if cls.models else cls.fallback_models
 
     @classmethod
-    async def get_quota(cls, api_key: Optional[str] = None) -> dict[str, Any]:
+    async def get_quota(cls, api_key: Optional[str] = None, **kwargs: Any) -> dict[str, Any]:
         if cls.auth_manager is None:
             cls.auth_manager = AuthManager(env=os.environ)
         provider = GeminiCLIProvider(env=os.environ, auth_manager=cls.auth_manager)

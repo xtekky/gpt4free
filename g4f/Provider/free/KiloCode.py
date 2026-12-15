@@ -46,7 +46,7 @@ class KiloCode(OpenaiTemplate):
     _catalogue_lock = threading.Lock()
 
     @classmethod
-    def get_models(cls, api_key: Optional[str] = None, base_url: Optional[str] = None, timeout: Optional[int] = None):
+    def get_models(cls, api_key: Optional[str] = None, base_url: Optional[str] = None, timeout: Optional[int] = None, **kwargs: Any):
         api_key, _ = AuthManager.resolve_api_key(cls, api_key)
         base_url = (base_url or cls._base_url_for(api_key)).rstrip("/")
         with cls._catalogue_lock:

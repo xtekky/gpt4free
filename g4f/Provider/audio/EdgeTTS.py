@@ -30,7 +30,7 @@ class EdgeTTS(AsyncGeneratorProvider, ProviderModelMixin):
     default_format = "mp3"
 
     @classmethod
-    def get_models(cls) -> list[str]:
+    def get_models(cls, **kwargs: Any) -> list[str]:
         if not cls.models:
             voices = run_async(VoicesManager.create())
             cls.default_model = voices.find(Locale=cls.default_locale)[0]["Name"]

@@ -40,7 +40,7 @@ class CohereForAI_C4AI_Command(AsyncGeneratorProvider, ProviderModelMixin):
     }
 
     @classmethod
-    def get_model(cls, model: str) -> str:
+    def get_model(cls, model: str, **kwargs: Any) -> str:
         """Get the internal model name from the user-provided model name."""
 
         if not model:

@@ -203,7 +203,9 @@ class OpenaiAccount(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixi
                 return {"id": user.get("id"), "name": user.get("name")}
 
     @classmethod
-    async def get_models(cls, **kwargs: Any) -> list[dict[str, Any]]:
+    async def get_models(  # type: ignore[override]  # async: callers await it
+        cls, **kwargs: Any
+    ) -> list[dict[str, Any]]:
         """List the models the account can use (backend-api/models)."""
         auth = cls._explicit_auth(kwargs) or cls.get_auth_result()
         async with StreamSession(

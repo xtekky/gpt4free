@@ -63,8 +63,9 @@ class Anthropic(OpenaiTemplate):
             cls.models = [model["id"] for model in models["data"]]
         return cls.models
 
+    # Anthropic Messages API parameters, not the OpenAI ones of the template.
     @classmethod
-    async def create_async_generator(
+    async def create_async_generator(  # type: ignore[override]
         cls,
         model: str,
         messages: Messages,

@@ -61,7 +61,7 @@ class Azure(OpenaiTemplate):
         cls,
         model: str,
         messages: Messages,
-        stream: bool = True,
+        stream: Optional[bool] = True,
         media: Optional[MediaListType] = None,
         api_key: Optional[str] = None,
         api_endpoint: Optional[str] = None,

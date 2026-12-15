@@ -225,6 +225,7 @@ class GithubCopilot(OpenaiTemplate):
         api_key: Optional[str] = None,
         base_url: Optional[str] = None,
         timeout: Optional[int] = None,
+        **kwargs: Any,
     ):
         # If no API key provided, use OAuth token
         if not api_key:
@@ -241,7 +242,7 @@ class GithubCopilot(OpenaiTemplate):
                         "Please run 'g4f auth github-copilot' to authenticate."
                     ) from e
                 raise
-        response = super().get_models(api_key, base_url, timeout)
+        response = super().get_models(api_key=api_key, base_url=base_url, timeout=timeout)
         if isinstance(response, dict):
             image_models = []
             for key, info in list(response.items()):
@@ -384,7 +385,7 @@ class GithubCopilot(OpenaiTemplate):
         return None
 
     @classmethod
-    async def get_quota(cls, api_key: Optional[str] = None) -> dict[str, Any]:
+    async def get_quota(cls, api_key: Optional[str] = None, **kwargs: Any) -> dict[str, Any]:
         """
         Fetch and summarize current GitHub Copilot usage/quota information.
         Returns a dictionary with usage details or raises an exception on failure.

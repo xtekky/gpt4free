@@ -2967,7 +2967,7 @@ class Antigravity(AsyncGeneratorProvider, ProviderModelMixin):
             return ANTIGRAVITY_MODELS
 
     @classmethod
-    async def get_quota(cls, api_key: Optional[str] = None) -> dict[str, Any]:
+    async def get_quota(cls, api_key: Optional[str] = None, **kwargs: Any) -> dict[str, Any]:
         auth_manager = cls._get_auth_manager()
         await auth_manager.initialize_auth()
 
@@ -2982,7 +2982,7 @@ class Antigravity(AsyncGeneratorProvider, ProviderModelMixin):
         )
 
     @classmethod
-    async def get_health(cls, api_key: Optional[str] = None) -> dict[str, Any]:
+    async def get_health(cls, api_key: Optional[str] = None, **kwargs: Any) -> dict[str, Any]:
         return {"url": cls.url, "status": 200, "ok": True, "quota": await cls.get_quota(api_key)}
 
     @classmethod

@@ -44,7 +44,7 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
     }
 
     @classmethod
-    async def get_quota(cls, api_key: Optional[str] = None, **kwargs: Any) -> dict[str, Any]:
+    async def get_quota(cls, *, api_key: Optional[str] = None, **kwargs: Any) -> dict[str, Any]:
         """Get the quota information for the API key."""
         if not api_key:
             from ...tools.run_tools import AuthManager
@@ -144,7 +144,12 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
 
     @classmethod
     def get_models(
-        cls, api_key: Optional[str] = None, base_url: Optional[str] = None, timeout: Optional[int] = None
+        cls,
+        *,
+        api_key: Optional[str] = None,
+        base_url: Optional[str] = None,
+        timeout: Optional[int] = None,
+        **kwargs: Any,
     ) -> list[str]:
         if not cls.models:
             try:
@@ -254,6 +259,7 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
         cls,
         model: str,
         messages: Messages,
+        *,
         proxy: Optional[str] = None,
         conversation: Optional[JsonConversation] = None,
         media: Optional[MediaListType] = None,

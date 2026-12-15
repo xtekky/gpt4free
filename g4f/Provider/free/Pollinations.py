@@ -140,7 +140,7 @@ class Pollinations(AsyncGeneratorProvider, ProviderModelMixin):
 
     @classmethod
     def get_models(
-        cls, api_key: Optional[str] = None, timeout: Optional[float] = None, **kwargs: Any
+        cls, *, api_key: Optional[str] = None, timeout: Optional[float] = None, **kwargs: Any
     ):
         if not api_key or AppConfig.disable_custom_api_key:
             api_key = AuthManager.load_api_key(cls)

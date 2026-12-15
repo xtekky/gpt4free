@@ -29,7 +29,7 @@ class Pi(AsyncGeneratorProvider):
         cls,
         model: str,
         messages: Messages,
-        stream: bool,
+        stream: bool = True,
         proxy: Optional[str] = None,
         timeout: int = 180,
         conversation_id: Optional[str] = None,

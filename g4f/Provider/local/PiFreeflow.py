@@ -87,7 +87,7 @@ class PiFreeflow(OpenaiTemplate):
 
     @classmethod
     def get_models(
-        cls, api_key: Optional[str] = None, base_url: Optional[str] = None, timeout: int = 2, **kwargs: Any
+        cls, api_key: Optional[str] = None, base_url: Optional[str] = None, timeout: Optional[int] = 2, **kwargs: Any
     ) -> list[str]:
         if cls.models:
             return list(cls.models)

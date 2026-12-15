@@ -32,7 +32,7 @@ class DeepAI(AsyncGeneratorProvider, ProviderModelMixin):
     model_aliases = {"gpt-4": "standard"}
 
     @classmethod
-    def get_model(cls, model: str) -> str:
+    def get_model(cls, model: str, **kwargs: Any) -> str:
         if model in cls.models:
             return model
         return cls.default_model

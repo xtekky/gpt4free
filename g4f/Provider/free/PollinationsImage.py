@@ -24,14 +24,14 @@ class PollinationsImage(Pollinations):
         return cls.models
 
     @classmethod
-    def get_grouped_models(cls) -> dict[str, list[str]]:
+    def get_grouped_models(cls, **kwargs: Any) -> dict[str, list[str]]:
         cls.get_models()
         return [
             {"group": "Image Generation", "models": cls.image_models},
         ]
 
     @classmethod
-    async def create_async_generator(
+    async def create_async_generator(  # type: ignore[override]  # image-only parameters
         cls,
         model: str,
         messages: Messages,
