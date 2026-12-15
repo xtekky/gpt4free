@@ -253,7 +253,7 @@
     "auth": true,
     "login_url": null,
     "live": 0,
-    "login": false
+    "login": true
   },
   {
     "name": "DeepInfra",
@@ -333,7 +333,7 @@
     "auth": false,
     "login_url": null,
     "live": 0,
-    "login": false
+    "login": true
   },
   {
     "name": "Gemini",
@@ -445,7 +445,7 @@
     "auth": true,
     "login_url": null,
     "live": 0,
-    "login": false
+    "login": true
   },
   {
     "name": "Groq",
@@ -554,6 +554,22 @@
     "nodriver": false,
     "hf_space": false,
     "active_by_default": true,
+    "auth": false,
+    "login_url": null,
+    "live": 0,
+    "login": true
+  },
+  {
+    "name": "LlamaCpp",
+    "label": "llama.cpp (local)",
+    "parent": null,
+    "image": 0,
+    "audio": 0,
+    "video": 0,
+    "vision": false,
+    "nodriver": false,
+    "hf_space": false,
+    "active_by_default": false,
     "auth": false,
     "login_url": null,
     "live": 0,
@@ -669,7 +685,7 @@
     "auth": false,
     "login_url": "https://ollama.com/settings/keys",
     "live": 0,
-    "login": false
+    "login": true
   },
   {
     "name": "OmniRoute",
@@ -717,7 +733,7 @@
     "auth": true,
     "login_url": null,
     "live": 0,
-    "login": false
+    "login": true
   },
   {
     "name": "OpenAIFM",
@@ -736,6 +752,22 @@
     "login": false
   },
   {
+    "name": "OpenCodeFree",
+    "label": "OpenCode (free, via opencode CLI)",
+    "parent": null,
+    "image": 0,
+    "audio": 0,
+    "video": 0,
+    "vision": false,
+    "nodriver": false,
+    "hf_space": false,
+    "active_by_default": false,
+    "auth": false,
+    "login_url": "https://opencode.ai/docs/#install",
+    "live": 0,
+    "login": false
+  },
+  {
     "name": "OpenRouterFree",
     "label": "OpenRouter (free)",
     "parent": null,
@@ -748,6 +780,22 @@
     "active_by_default": true,
     "auth": false,
     "login_url": "https://openrouter.ai/settings/keys",
+    "live": 0,
+    "login": false
+  },
+  {
+    "name": "OVHcloud",
+    "label": "OVHcloud AI Endpoints",
+    "parent": null,
+    "image": 0,
+    "audio": 0,
+    "video": 0,
+    "vision": false,
+    "nodriver": false,
+    "hf_space": false,
+    "active_by_default": false,
+    "auth": false,
+    "login_url": "https://www.ovh.com/manager/#/public-cloud/pci/projects",
     "live": 0,
     "login": false
   },
