@@ -41,6 +41,7 @@ from .test_provider_login import *
 from .test_explicit_auth_siblings import *
 from .test_github_copilot_responses import *
 from .test_local_llamacpp import *
+from .test_cli_cmd import *
 from .test_harness_opencode import *
 try:
     from .test_api_auth import *
