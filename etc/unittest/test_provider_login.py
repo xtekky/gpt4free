@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import json
 import sys
+import types
 import unittest
 from unittest.mock import AsyncMock, patch
 
@@ -71,6 +72,27 @@ class FakeBrowser:
 
     async def get(self, _url):
         return self.page
+
+
+class TestProviderSubmoduleAttributes(unittest.TestCase):
+    def test_submodule_names_are_not_shadowed_by_providers(self):
+        # g4f.Provider.local is the subpackage, g4f.Provider.Local the
+        # provider.  Returning the class for the lowercase name breaks
+        # dotted traversal such as the mock.patch target below on
+        # Python 3.10 (same for glm/GLM and qwen/Qwen).
+        import g4f.Provider as provider_pkg
+
+        for submodule, provider in [
+            ("local", "Local"),
+            ("glm", "GLM"),
+            ("qwen", "Qwen"),
+        ]:
+            module = getattr(provider_pkg, submodule)
+            self.assertIsInstance(module, types.ModuleType, submodule)
+            self.assertIs(module, sys.modules[f"g4f.Provider.{submodule}"])
+            self.assertEqual(getattr(provider_pkg, provider).__name__, provider)
+        with patch("g4f.Provider.local.Ollama.get_cookies_dir"):
+            pass
 
 
 class TestOllamaLogin(unittest.IsolatedAsyncioTestCase):
