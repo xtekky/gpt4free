@@ -64,6 +64,7 @@ public final class ContainerActivity extends Activity {
     private ContainerService service;
     private boolean bound;
     private WebView contentView;
+    private dev.g4f.android.hash.NativeHasher cakeHasher;
     private StoreView storeView;
     private AddressBar closeButton;
     private Button fullscreenExitButton;
@@ -184,6 +185,7 @@ public final class ContainerActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (cakeHasher != null) cakeHasher.setPaused(false);
         // Picks up a downloaded update after the user grants the
         // "install unknown apps" permission in Settings.
         AppUpdater.onResume(this);
@@ -967,6 +969,9 @@ public final class ContainerActivity extends Activity {
         });
         contentView.addJavascriptInterface(new DesktopBridge(), "AndroidDesktop");
         contentView.addJavascriptInterface(new AutomationBridge(), "G4FAutomation");
+        // Native cake baking (credits) for WebViews without WebGPU.
+        cakeHasher = new dev.g4f.android.hash.NativeHasher(contentView, "http://127.0.0.1:1337/chat");
+        contentView.addJavascriptInterface(cakeHasher, dev.g4f.android.hash.NativeHasher.JS_NAME);
         contentView.setVisibility(View.GONE);
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
@@ -982,7 +987,13 @@ public final class ContainerActivity extends Activity {
             private boolean probed;
 
             @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                cakeHasher.onPage(url);
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
+                cakeHasher.onPage(url);
                 // Check WebGPU once the container's chat UI is up.
                 if (!probed && url != null && url.startsWith("http://127.0.0.1:1337/chat")) {
                     probed = true;
@@ -1405,7 +1416,14 @@ public final class ContainerActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        super.onPause();
+        if (cakeHasher != null) cakeHasher.setPaused(true);
+    }
+
+    @Override
     protected void onDestroy() {
+        if (cakeHasher != null) cakeHasher.destroy();
         if (bound) {
             if (service != null) service.unregisterListener(serviceListener);
             unbindService(connection);

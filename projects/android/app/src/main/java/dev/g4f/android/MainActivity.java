@@ -54,6 +54,8 @@ import com.chaquo.python.android.AndroidPlatform;
 public class MainActivity extends Activity {
 
     private WebView webView;
+
+    private dev.g4f.android.hash.NativeHasher cakeHasher;
     private FrameLayout rootLayout;
     private ExecutorService executor;
     // Text from a selection menu, Share sheet or opened link, queued until the
@@ -135,7 +137,16 @@ public class MainActivity extends Activity {
 
         webView.addJavascriptInterface(new ClipboardBridge(), "AndroidClipboard");
         webView.addJavascriptInterface(new AutomationBridge(), "G4FAutomation");
+        // Native cake baking (credits) for WebViews without WebGPU.
+        cakeHasher = new dev.g4f.android.hash.NativeHasher(webView,
+                LocalOrigin.baseUrl(PORT) + "/chat", "http://127.0.0.1:" + PORT + "/chat");
+        webView.addJavascriptInterface(cakeHasher, dev.g4f.android.hash.NativeHasher.JS_NAME);
         WebViewClient chatClient = new WebViewClient() {
+            @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                if (view == webView) cakeHasher.onPage(url);
+            }
+
             @Override
             public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
                 // Accepts only the in-memory g4f.local certificate.
@@ -144,6 +155,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
+                if (view == webView) cakeHasher.onPage(url);
                 // Patch navigator.clipboard to use the native bridge (reliable
                 // read+write in WebView, no permission quirks)
                 view.evaluateJavascript(CLIPBOARD_PATCH_JS, null);
@@ -827,7 +839,20 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        super.onPause();
+        if (cakeHasher != null) cakeHasher.setPaused(true);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (cakeHasher != null) cakeHasher.setPaused(false);
+    }
+
+    @Override
     protected void onDestroy() {
+        if (cakeHasher != null) cakeHasher.destroy();
         if (executor != null) executor.shutdown();
         // Tear down any leftover automation WebViews
         for (WebView aw : automationWebViews.values()) {
