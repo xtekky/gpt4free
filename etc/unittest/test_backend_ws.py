@@ -193,5 +193,22 @@ class TestBackendSocketWithGui(unittest.TestCase):
             self.assertEqual(client.get("/backend-api/v2/providers").status_code, 401)
 
 
+class TestPublicKeyOnlyInDemoMode(unittest.TestCase):
+    """The RSA keys exist only for demo mode's x-secret check."""
+
+    def test_public_key_route(self):
+        from g4f.gui.server import backend_api
+        if not backend_api.has_crypto:
+            self.skipTest("cryptography is not installed")
+        from g4f.gui import get_gui_app
+        with patch.object(backend_api, "get_session_key",
+                          side_effect=AssertionError("key created outside demo mode")):
+            client = get_gui_app(demo=False).test_client()
+            self.assertEqual(client.get("/backend-api/v2/public-key").status_code, 404)
+        response = get_gui_app(demo=True).test_client().get("/backend-api/v2/public-key")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("BEGIN PUBLIC KEY", response.get_json()["public_key"])
+
+
 if __name__ == "__main__":
     unittest.main()

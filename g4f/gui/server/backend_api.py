@@ -184,7 +184,10 @@ class Backend_Api(Api):
         except Exception as error:  # pragma: no cover - optional dependencies
             logging.getLogger(__name__).debug("MCP warm-up skipped: %s", error)
 
-        if has_crypto:
+        # Only demo mode checks the client's x-secret: create the RSA keys
+        # (a fresh 4096-bit session key, plus the stored key pair) and serve
+        # /backend-api/v2/public-key only there.
+        if has_crypto and getattr(app, "demo", False):
             private_key_obj = get_session_key()
             public_key_obj = private_key_obj.public_key()
             public_key_pem = public_key_obj.public_bytes(
