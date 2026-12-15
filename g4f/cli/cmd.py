@@ -184,6 +184,10 @@ def default_ask_model(provider: str, model: Optional[str]) -> AskModel:
         response = client.chat.completions.create(
             messages=messages,  # type: ignore[arg-type]
             model=model or "",
+            # One short command: near-greedy, capped output. Small
+            # local models otherwise ramble to the token limit.
+            temperature=0.1,
+            max_tokens=64,
         )
         return response.choices[0].message.content or ""
 

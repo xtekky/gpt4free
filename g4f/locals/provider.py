@@ -70,27 +70,78 @@ class LocalProvider:
         system_message = "\n".join(
             to_string(message["content"]) for message in messages if message["role"] == "system"
         )
-        if not system_message:
-            system_message = "A chat between a curious user and an artificial intelligence assistant."
 
-        prompt_template = "USER: {0}\nASSISTANT: "
-        conversation = (
-            "\n".join(
-                f"{message['role'].upper()}: {message['content']}"
-                for message in messages
-                if message["role"] != "system"
+        # Use the model's own catalog prompt template (e.g. Llama 3
+        # header tokens) instead of a generic USER/ASSISTANT wrapper:
+        # instruct models prompted off-template ramble instead of
+        # answering. Catalog templates use %1 (user) / %2 (assistant);
+        # gpt4all's chat_session wants {0} / {1}.
+        catalog_template = model_info.get("prompt")
+        catalog_system = model_info.get("system") or ""
+        if catalog_template:
+            prompt_template = (
+                catalog_template.replace("{", "{{").replace("}", "}}")
+                .replace("%1", "{0}")
+                .replace("%2", "{1}")
             )
-            + "\nASSISTANT: "
-        )
+            if "{0}" not in prompt_template:
+                prompt_template += "{0}"
+            if system_message and catalog_system:
+                # Keep the model's system framing (headers/eot), swap
+                # in the caller's instruction where the catalog has
+                # its default assistant line, else append it.
+                if "You are a helpful assistant." in catalog_system:
+                    system_message = catalog_system.replace(
+                        "You are a helpful assistant.", system_message
+                    )
+                else:
+                    system_message = catalog_system.rstrip() + "\n" + system_message
+            elif not system_message:
+                system_message = catalog_system
+            turns = [m for m in messages if m["role"] != "system"]
+            if len(turns) == 1:
+                conversation = to_string(turns[0]["content"])
+            else:
+                conversation = "\n".join(
+                    f"{m['role'].upper()}: {to_string(m['content'])}" for m in turns
+                )
+        else:
+            if not system_message:
+                system_message = (
+                    "A chat between a curious user and an artificial "
+                    "intelligence assistant."
+                )
+            prompt_template = "USER: {0}\nASSISTANT: "
+            conversation = (
+                "\n".join(
+                    f"{message['role'].upper()}: {message['content']}"
+                    for message in messages
+                    if message["role"] != "system"
+                )
+                + "\nASSISTANT: "
+            )
 
         def should_not_stop(token_id: int, token: str) -> bool:
             return "USER" not in token
 
+        generate_kwargs: dict[str, Any] = {}
+        if kwargs.get("temperature") is not None:
+            generate_kwargs["temp"] = float(kwargs["temperature"])
+        if kwargs.get("max_tokens"):
+            generate_kwargs["max_tokens"] = int(kwargs["max_tokens"])
+
         with gpt4all.chat_session(system_message, prompt_template):
             if stream:
                 for token in gpt4all.generate(
-                    conversation, streaming=True, callback=should_not_stop
+                    conversation,
+                    streaming=True,
+                    callback=should_not_stop,
+                    **generate_kwargs,
                 ):
                     yield str(token)
             else:
-                yield str(gpt4all.generate(conversation, callback=should_not_stop))
+                yield str(
+                    gpt4all.generate(
+                        conversation, callback=should_not_stop, **generate_kwargs
+                    )
+                )

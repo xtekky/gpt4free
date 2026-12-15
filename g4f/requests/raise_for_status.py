@@ -145,7 +145,9 @@ def raise_for_status(
 ) -> Union[None, Coroutine[Any, Any, None]]:
     if hasattr(response, "status"):
         return raise_for_status_async(cast(_AsyncResponse, response), message)
-    sync_response = response
+    sync_response = cast(_SyncResponse, response)
+    if sync_response.ok:
+        return
     detail: Any = message
     if sync_response.headers.get("content-type", "").startswith(
             "text/html"
