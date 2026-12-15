@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any, Optional, Union, cast
 from functools import partial
 from dataclasses import dataclass, field
 
@@ -21,6 +21,7 @@ pydantic_ai.models.openai.NOT_GIVEN = None
 
 from ..client import AsyncClient
 from ..client.stubs import ChatCompletion
+from ..providers.types import ProviderType
 
 
 @dataclass(init=False)
@@ -28,16 +29,16 @@ class AIModel(OpenAIChatModel):
     """A model that uses the G4F API."""
 
     client: AsyncClient = field(repr=False)
-    system_prompt_role: OpenAISystemPromptRole | None = field(default=None)
 
     _model_name: str = field(repr=False)
-    _provider: str = field(repr=False)
+    _provider: Optional[str] = field(repr=False)
     _system: Optional[str] = field(repr=False)
+    system_prompt_role: OpenAISystemPromptRole | None = field(default=None)
 
     def __init__(
         self,
         model_name: str,
-        provider: str | None = None,
+        provider: Optional[Union[ProviderType, str]] = None,
         *,
         system_prompt_role: OpenAISystemPromptRole | None = None,
         system: str | None = "g4f",
@@ -55,8 +56,8 @@ class AIModel(OpenAIChatModel):
                 customize the `base_url` and `api_key` to use a different provider.
         """
         self._model_name = model_name
-        self._provider = getattr(provider, "__name__", provider)
-        self.client = AsyncClient(provider=provider, **kwargs)
+        self._provider = cast(Optional[str], getattr(provider, "__name__", provider))
+        self.client = AsyncClient(provider=cast(Optional[ProviderType], provider), **kwargs)
         self.system_prompt_role = system_prompt_role
         self._system = system
 
@@ -67,6 +68,7 @@ class AIModel(OpenAIChatModel):
 
     def _process_response(self, response: ChatCompletion | str) -> ModelResponse:
         """Process a non-streamed response, and prepare a message to return."""
+        response = cast(ChatCompletion, response)
         choice = response.choices[0]
         items: list[ModelResponsePart] = []
 
@@ -90,6 +92,8 @@ class AIModel(OpenAIChatModel):
             )
         if choice.message.tool_calls is not None:
             for c in choice.message.tool_calls:
+                if c.function is None:
+                    continue
                 items.append(
                     ToolCallPart(
                         c.function.name, c.function.arguments, tool_call_id=c.id

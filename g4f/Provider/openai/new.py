@@ -368,7 +368,7 @@ window_keys = [
 ]
 
 
-def get_parse_time():
+def get_parse_time() -> str:
     now = datetime.now(timezone(timedelta(hours=-5)))
     return (
         now.strftime("%a %b %d %Y %H:%M:%S")
@@ -376,7 +376,7 @@ def get_parse_time():
     )
 
 
-def get_config(user_agent):
+def get_config(user_agent: str) -> list[Any]:
     core = random.choice(cores)
     screen = random.choice(screens)
 
@@ -405,7 +405,7 @@ def get_config(user_agent):
     return config
 
 
-def get_answer_token(seed, diff, config):
+def get_answer_token(seed: str, diff: str, config: list[Any]) -> str:
     answer, solved = generate_answer(seed, diff, config)
 
     if solved:
@@ -414,7 +414,7 @@ def get_answer_token(seed, diff, config):
         raise Exception("Failed to solve 'gAAAAAB' challenge")
 
 
-def generate_answer(seed, diff, config):
+def generate_answer(seed: str, diff: str, config: list[Any]) -> tuple[str, bool]:
     diff_len = len(diff)
     seed_encoded = seed.encode()
     p1 = (
@@ -464,12 +464,12 @@ def get_requirements_token(config: Any) -> str:
 
 class OrderedMap:
     def __init__(self) -> None:
-        self.map = OrderedDict()
+        self.map: OrderedDict[str, Any] = OrderedDict()
 
     def add(self, key: str, value: Any) -> None:
         self.map[key] = value
 
-    def to_json(self):
+    def to_json(self) -> str:
         return json.dumps(self.map)
 
     def __str__(self) -> str:
@@ -517,7 +517,7 @@ def to_str(input_val: Any) -> str:
         return "undefined"
     elif is_float(input_val):
         return f"{input_val:.16g}"
-    elif is_string(input_val):
+    elif isinstance(input_val, str):
         special_cases = {
             "window.Math": "[object Math]",
             "window.Reflect": "[object Reflect]",
@@ -610,7 +610,7 @@ def get_func_map() -> FloatMap:
     def func_17(e: float, t: float, *args: Any) -> None:
         i = [process_map[arg] for arg in args]
         tv = process_map[t]
-        res = None
+        res: Any = None
         if isinstance(tv, str):
             if tv == "window.performance.now":
                 current_time = time.time_ns()

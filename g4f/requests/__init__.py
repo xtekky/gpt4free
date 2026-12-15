@@ -4,7 +4,7 @@ import asyncio
 import json
 from contextlib import asynccontextmanager
 from http.cookies import Morsel
-from typing import Any, Iterator, AsyncIterator, Optional
+from typing import Any, AsyncIterator, Awaitable, Callable, Coroutine, Iterator, Optional
 from urllib.parse import urlparse
 
 try:
@@ -14,7 +14,7 @@ try:
     has_curl_cffi = True
 except ImportError:
     from typing import Type as Response
-    from .aiohttp import StreamResponse as StreamResponse, StreamSession as StreamSession, FormData as FormData
+    from .aiohttp import StreamResponse as StreamResponse, StreamSession as StreamSession, FormData as FormData  # type: ignore[assignment]  # backend fallback
 
     has_curl_cffi = False
 try:
@@ -57,7 +57,7 @@ from .aiohttp import get_shared_connector, close_shared_connectors
 
 if not has_curl_cffi:
 
-    class Session:
+    class Session:  # type: ignore[no-redef]  # fallback when curl_cffi is missing
         def __init__(self, **kwargs: Any) -> None:
             raise MissingRequirementsError(
                 'Install "curl_cffi" package | pip install -U curl_cffi'
@@ -82,8 +82,8 @@ async def get_args_from_webview(url: str) -> dict[str, Any]:
         "Accept-Language": window.evaluate_js("this.navigator.language"),
         "Referer": window.real_url,
     }
-    cookies = [list(*cookie.items()) for cookie in window.get_cookies()]
-    cookies = {name: cookie.value for name, cookie in cookies}
+    raw_cookies: list[Any] = [list(*cookie.items()) for cookie in window.get_cookies()]
+    cookies: dict[str, Any] = {name: cookie.value for name, cookie in raw_cookies}
     window.destroy()
     return {"headers": headers, "cookies": cookies}
 
@@ -100,8 +100,8 @@ def get_cookie_params_from_dict(
 
 
 async def clear_cookies_for_url(
-    browser, url: str, ignore_cookies: Optional[list[str]] = None
-):
+    browser: Any, url: str, ignore_cookies: Optional[list[str]] = None
+) -> None:
     host = urlparse(url).hostname
     if not host:
         raise ValueError(f"Bad url: {url}")
@@ -131,7 +131,7 @@ async def get_args_from_nodriver(
     proxy: Optional[str] = None,
     timeout: int = 120,
     wait_for: Optional[str] = None,
-    callback: Optional[callable] = None,
+    callback: Optional[Callable[[Any], Awaitable[Any]]] = None,
     cookies: Optional[Cookies] = None,
     browser: Optional[Browser] = None,
     user_data_dir: str = "nodriver",
@@ -262,7 +262,7 @@ def merge_cookies(cookies: Optional[Cookies], response: Any) -> Cookies:
 _shared_cdp_browsers: dict[str, tuple[Any, ...]] = {}  # user_data_dir -> (CDPBrowser, refcount)
 _shared_cdp_lock = asyncio.Lock()
 
-def _make_cdp_on_stop(user_data_dir: str):
+def _make_cdp_on_stop(user_data_dir: str) -> Callable[[], Coroutine[Any, Any, None]]:
     """Create an on_stop callback that releases the shared CDP browser ref."""
     async def on_stop() -> None:
         async with _shared_cdp_lock:
@@ -282,7 +282,7 @@ def set_browser_executable_path(browser_executable_path: str) -> None:
 
 async def get_nodriver(
     proxy: Optional[str] = None,
-    user_data_dir="nodriver",
+    user_data_dir: str = "nodriver",
     browser_executable_path: Optional[str] = None,
     browser_args: Optional[list[Any]] = None,
     **kwargs: Any,
@@ -328,11 +328,11 @@ async def get_nodriver(
     debug.log(f"CDP: Started shared browser for {ud_key} (#1 active)")
 
     on_stop = _make_cdp_on_stop(ud_key)
-    BrowserConfig.stop_browser = on_stop
+    BrowserConfig.stop_browser = on_stop  # type: ignore[method-assign]  # per-browser cleanup hook
     return browser, on_stop
 
 @asynccontextmanager
-async def get_nodriver_session(**kwargs: Any):
+async def get_nodriver_session(**kwargs: Any) -> AsyncIterator[Any]:
     browser, stop_browser = await get_nodriver(**kwargs)
     try:
         yield browser
@@ -356,10 +356,10 @@ async def sse_stream(iter_lines: AsyncIterator[bytes]) -> AsyncIterator[dict[str
             try:
                 yield json.loads(rest)
             except json.JSONDecodeError:
-                raise ValueError(f"Invalid JSON data: {rest}")
+                raise ValueError(f"Invalid JSON data: {rest!r}")
 
 
-async def iter_lines(iter_response: AsyncIterator[bytes], delimiter=None):
+async def iter_lines(iter_response: AsyncIterator[bytes], delimiter: Optional[bytes] = None) -> AsyncIterator[Any]:
     """
     iterate streaming content line by line, separated by ``\\n``.
 

@@ -27,7 +27,7 @@ import json
 import secrets
 import time
 from collections import OrderedDict
-from typing import Any, Iterable, Iterator, Optional
+from typing import Any, Iterable, Iterator, Optional, cast
 
 __all__ = [
     "normalize_chunk",
@@ -178,7 +178,7 @@ def normalize_chunk(chunk: Any) -> dict[str, Any]:
     "model"}.  Missing values are None / empty.
     """
     if is_normalized(chunk):
-        return chunk
+        return cast(dict[str, Any], chunk)
     out = {
         "text": None,
         "reasoning": None,
@@ -252,8 +252,8 @@ class _ToolCallAccumulator:
     """
 
     def __init__(self) -> None:
-        self.calls = OrderedDict()
-        self._by_index: dict[str, Any] = {}
+        self.calls: OrderedDict[str, dict[str, Any]] = OrderedDict()
+        self._by_index: dict[Any, str] = {}
 
     def feed(self, tool_calls: Iterable[dict[str, Any]]) -> Iterator[tuple[Any, ...]]:
         for tc in tool_calls:
@@ -753,7 +753,8 @@ def responses_request_to_chat(body: dict[str, Any], history: Optional[list[Any]]
     }
     reasoning = body.get("reasoning") or {}
     effort = reasoning.get("effort") if isinstance(reasoning, dict) else None
-    effort = {"minimal": "low", "xhigh": "xhigh"}.get(effort, effort)
+    if isinstance(effort, str):
+        effort = {"minimal": "low", "xhigh": "xhigh"}.get(effort, effort)
     if effort in ("none", "low", "medium", "high", "xhigh"):
         kwargs["reasoning_effort"] = effort
     text = body.get("text") or {}
@@ -772,7 +773,7 @@ class ResponseStore:
 
     def __init__(self, maxsize: int = 256) -> None:
         self.maxsize = maxsize
-        self._items = OrderedDict()
+        self._items: OrderedDict[str, list[Any]] = OrderedDict()
 
     def get(self, response_id: Optional[str]) -> Optional[list[Any]]:
         if not response_id or response_id not in self._items:
@@ -940,6 +941,7 @@ class ResponsesStreamEncoder:
                     "id": _new_id("rs_", 32), "type": "reasoning",
                     "summary": [{"type": "summary_text", "text": ""}],
                 })
+            assert self.current is not None
             self.current["summary"][0]["text"] += part["reasoning"]
             tokens = estimate_tokens(part["reasoning"])
             self.output_tokens += tokens
@@ -952,6 +954,7 @@ class ResponsesStreamEncoder:
                     "id": _new_id("msg_", 32), "type": "message", "status": "in_progress", "role": "assistant",
                     "content": [{"type": "output_text", "text": "", "annotations": [], "logprobs": []}],
                 })
+            assert self.current is not None
             self.current["content"][0]["text"] += part["text"]
             self.output_tokens += estimate_tokens(part["text"])
             yield self._event("response.output_text.delta", item_id=self.current["id"],
@@ -1052,7 +1055,7 @@ def gemini_schema_to_json_schema(schema: Any) -> Any:
         return [gemini_schema_to_json_schema(s) for s in schema]
     if not isinstance(schema, dict):
         return schema
-    out = {}
+    out: dict[str, Any] = {}
     for key, value in schema.items():
         if key == "type" and isinstance(value, str):
             out[key] = value.lower()
@@ -1255,7 +1258,7 @@ class GeminiStreamEncoder:
         candidate: dict[str, Any] = {"content": {"role": "model", "parts": parts}, "index": 0}
         if finish:
             candidate["finishReason"] = finish
-        payload = {"candidates": [candidate], "modelVersion": self.model, "responseId": self.response_id}
+        payload: dict[str, Any] = {"candidates": [candidate], "modelVersion": self.model, "responseId": self.response_id}
         if usage:
             payload["usageMetadata"] = _gemini_usage(self.input_tokens, self.output_tokens, self.reasoning_tokens)
         return payload
