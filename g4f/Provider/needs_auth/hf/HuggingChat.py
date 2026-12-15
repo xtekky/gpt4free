@@ -52,7 +52,7 @@ class HuggingChat(AsyncAuthedProvider, ProviderModelMixin):
     needs_auth = True
 
     @classmethod
-    def get_models(cls, **kwargs) -> list[str]:
+    def get_models(cls, **kwargs: Any) -> list[str]:
         if not cls.models:
             try:
                 models = (
@@ -75,7 +75,7 @@ class HuggingChat(AsyncAuthedProvider, ProviderModelMixin):
 
     @classmethod
     async def on_auth_async(
-        cls, cookies: Optional[Cookies] = None, proxy: Optional[str] = None, **kwargs
+        cls, cookies: Optional[Cookies] = None, proxy: Optional[str] = None, **kwargs: Any
     ) -> AsyncIterator[Any]:
         if cookies is None:
             cookies = get_cookies(
@@ -104,7 +104,7 @@ class HuggingChat(AsyncAuthedProvider, ProviderModelMixin):
         return_conversation: bool = True,
         conversation: Optional[Conversation] = None,
         web_search: bool = False,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         if not has_curl_cffi:
             raise MissingRequirementsError(

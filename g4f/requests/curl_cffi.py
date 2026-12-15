@@ -8,7 +8,7 @@ try:
 except ImportError:
     # Fallback for systems where curl_cffi is not available or causes illegal instruction errors
     class AsyncSession:
-        def __init__(self, *args, **kwargs) -> None:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
             raise ImportError("curl_cffi is not available on this platform")
 
     class Response:
@@ -83,7 +83,7 @@ if has_curl_cffi:
             """Raise an HTTPError if one occurred."""
             self.inner.raise_for_status()
 
-        async def json(self, **kwargs) -> Any:
+        async def json(self, **kwargs: Any) -> Any:
             """Asynchronously parse the JSON response content."""
             return json.loads(await self.inner.acontent(), **kwargs)
 
@@ -132,7 +132,7 @@ if has_curl_cffi:
                 )
             return self
 
-        async def __aexit__(self, *args) -> None:
+        async def __aexit__(self, *args: Any) -> None:
             """Asynchronously exit the runtime context for the response object."""
             await self.inner.aclose()
 
@@ -144,7 +144,7 @@ if has_curl_cffi:
         """
 
         def __init__(
-            self, impersonate: Optional[str] = None, ca_bundle: Optional[str] = None, **kwargs
+            self, impersonate: Optional[str] = None, ca_bundle: Optional[str] = None, **kwargs: Any
         ) -> None:
             if impersonate == "chrome":
                 impersonate = BrowserConfig.impersonate
@@ -158,7 +158,7 @@ if has_curl_cffi:
                 kwargs["verify"] = self._ca_bundle
             super().__init__(impersonate=impersonate, **kwargs)
 
-        def request(self, method: str, url: str, ssl=None, **kwargs) -> StreamResponse:
+        def request(self, method: str, url: str, ssl=None, **kwargs: Any) -> StreamResponse:
             if (
                 has_curl_mime
                 and kwargs.get("data")
@@ -186,10 +186,10 @@ if has_curl_cffi:
                 raise
             return StreamResponse(inner, tracker=tracker)
 
-        def ws_connect(self, url, *args, **kwargs):
+        def ws_connect(self, url, *args: Any, **kwargs: Any):
             return WebSocket(self, url, **kwargs)
 
-        def _ws_connect(self, url, **kwargs):
+        def _ws_connect(self, url, **kwargs: Any):
             return super().ws_connect(url, **kwargs)
 
         # Defining HTTP methods as partial methods of the request method.
@@ -204,11 +204,11 @@ if has_curl_cffi:
 else:
     # Fallback classes when curl_cffi is not available
     class StreamResponse:
-        def __init__(self, *args, **kwargs) -> None:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
             raise ImportError("curl_cffi is not available on this platform")
 
     class StreamSession:
-        def __init__(self, *args, **kwargs) -> None:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
             raise ImportError("curl_cffi is not available on this platform")
 
 
@@ -237,7 +237,7 @@ if has_curl_cffi and has_curl_ws:
         wrapper is awaitable directly and also usable as async context manager.
         """
 
-        def __init__(self, session, url, **kwargs) -> None:
+        def __init__(self, session, url, **kwargs: Any) -> None:
             self.session: StreamSession = session
             self.url: str = url
             if "autoping" in kwargs:
@@ -257,7 +257,7 @@ if has_curl_cffi and has_curl_ws:
         async def __aenter__(self):
             return await self._connect()
 
-        async def __aexit__(self, *args) -> None:
+        async def __aexit__(self, *args: Any) -> None:
             await self.close()
 
         @property
@@ -281,7 +281,7 @@ if has_curl_cffi and has_curl_ws:
                         await result
                 self.inner = None
 
-        async def receive_str(self, **kwargs) -> str:
+        async def receive_str(self, **kwargs: Any) -> str:
             await self._connect()
             timeout = kwargs.get("timeout")
             if hasattr(self.inner, "recv_str"):
@@ -297,7 +297,7 @@ if has_curl_cffi and has_curl_ws:
                 data = data[0]
             return data.decode(errors="ignore") if isinstance(data, bytes) else data
 
-        async def recv(self, **kwargs):
+        async def recv(self, **kwargs: Any):
             """Return (data, flags) like the legacy curl_cffi recv API."""
             await self._connect()
             timeout = kwargs.get("timeout")
@@ -338,5 +338,5 @@ if has_curl_cffi and has_curl_ws:
 else:
 
     class WebSocket:
-        def __init__(self, *args, **kwargs) -> None:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
             raise RuntimeError("curl_cffi WebSocket is not available on this platform")

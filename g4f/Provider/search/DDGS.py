@@ -208,7 +208,7 @@ class DDGS(AsyncGeneratorProvider):
         max_results: int = 5,
         max_words: int = 2500,
         add_text: bool = True,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         if not has_requirements:
             raise MissingRequirementsError(

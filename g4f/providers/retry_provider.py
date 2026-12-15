@@ -118,7 +118,7 @@ class RotatedProvider(BaseRetryProvider):
         ignored: list[str] = [],
         api_key: Optional[str] = None,
         conversation: Optional[JsonConversation] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         """
         Asynchronously create a completion, rotating through providers on failure.
@@ -244,7 +244,7 @@ class IterListProvider(BaseRetryProvider):
         ignored: list[str] = [],
         api_key: Optional[str] = None,
         conversation: Optional[JsonConversation] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         exceptions = {}
         started: bool = False
@@ -331,7 +331,7 @@ class RetryProvider(IterListProvider):
         self.max_retries = max_retries
 
     async def create_async_generator(
-        self, model: str, messages: Messages, **kwargs
+        self, model: str, messages: Messages, **kwargs: Any
     ) -> AsyncResult:
         exceptions = {}
         started = False

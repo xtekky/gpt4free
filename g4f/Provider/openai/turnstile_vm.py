@@ -300,7 +300,7 @@ class TurnstileVM:
             return handler(*args)
         return None
 
-    def _noop(self, *args) -> None:
+    def _noop(self, *args: Any) -> None:
         pass
 
     # --------------------------------------------------------------- handlers
@@ -348,7 +348,7 @@ class TurnstileVM:
         else:
             self._set(n, _JS_UNDEFINED)
 
-    def _op7_call(self, n, *args) -> None:
+    def _op7_call(self, n, *args: Any) -> None:
         fn = self._get(n)
         self._call_handler(fn, [self._get(a) for a in args])
 
@@ -368,7 +368,7 @@ class TurnstileVM:
     def _op12_expose_map(self, n) -> None:
         self._set(n, self.regs)
 
-    def _op13_call_catch(self, n, e, *raw_args) -> None:
+    def _op13_call_catch(self, n, e, *raw_args: Any) -> None:
         fn = self._get(e)
         try:
             self._set(n, self._call_handler(fn, list(raw_args)))
@@ -384,7 +384,7 @@ class TurnstileVM:
     def _op15_json_stringify(self, n, e) -> None:
         self._set(n, json.dumps(self._get(e), default=_to_str))
 
-    def _op17_async_call(self, n, e, *args) -> None:
+    def _op17_async_call(self, n, e, *args: Any) -> None:
         fn = self._get(e)
         try:
             self._set(n, self._call_handler(fn, [self._get(a) for a in args]))
@@ -400,11 +400,11 @@ class TurnstileVM:
     def _op19_b64encode(self, n) -> None:
         self._set(n, base64.b64encode(_to_str(self._get(n)).encode()).decode())
 
-    def _op20_cond_call(self, n, e, r, *raw_args) -> None:
+    def _op20_cond_call(self, n, e, r, *raw_args: Any) -> None:
         if _js_strict_eq(self._get(n), self._get(e)):
             self._call_handler(self._get(r), list(raw_args))
 
-    def _op21_cond_delta(self, n, e, r, o, *raw_args) -> None:
+    def _op21_cond_delta(self, n, e, r, o, *raw_args: Any) -> None:
         if abs(_to_num(self._get(n)) - _to_num(self._get(e))) > _to_num(self._get(r)):
             self._call_handler(self._get(o), list(raw_args))
 
@@ -415,7 +415,7 @@ class TurnstileVM:
         self._set(n, "undefined")
         self.regs[9] = saved if isinstance(saved, list) else []
 
-    def _op23_call_if_defined(self, n, e, *raw_args) -> None:
+    def _op23_call_if_defined(self, n, e, *raw_args: Any) -> None:
         if self._get(n) is not _JS_UNDEFINED:
             self._call_handler(self._get(e), list(raw_args))
 
@@ -439,14 +439,14 @@ class TurnstileVM:
     def _op29_less_than(self, n, e, r) -> None:
         self._set(n, _js_lt(self._get(e), self._get(r)))
 
-    def _op30_closure(self, n, e, r, *rest) -> None:
+    def _op30_closure(self, n, e, r, *rest: Any) -> None:
         """Define a closure: reg[n] = function(*call_args) that binds args to
         slots, swaps the program for its body, drains it, and yields reg[e]."""
         has_bind = isinstance(rest[0], list) if rest else False
         bind_slots = rest[0] if has_bind else []
         body = (rest[1:] if has_bind else rest) or []
 
-        def closure(*call_args):
+        def closure(*call_args: Any):
             saved = self.regs.get(9)
             for slot, arg in zip(bind_slots, call_args):
                 self._set(slot, arg)

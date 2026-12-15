@@ -175,7 +175,7 @@ class CopilotSession(AsyncGeneratorProvider, ProviderModelMixin):
         timeout: Optional[int] = None,
         prompt: Optional[str] = None,
         conversation: Optional[BaseConversation] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         if prompt is None:
             prompt = get_last_user_message(messages, False)

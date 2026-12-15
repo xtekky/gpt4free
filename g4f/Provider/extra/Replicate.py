@@ -35,7 +35,7 @@ class Replicate(AsyncGeneratorProvider, ProviderModelMixin):
         headers: dict[str, Any] = {
             "accept": "application/json",
         },
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         model = cls.get_model(model)
         if cls.needs_auth and api_key is None:

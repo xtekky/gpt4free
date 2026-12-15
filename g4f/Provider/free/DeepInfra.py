@@ -155,11 +155,11 @@ class DeepInfra(OpenaiTemplate):
     default_model = "zai-org/GLM-5.2"
 
     @classmethod
-    async def get_quota(cls, **kwargs):
+    async def get_quota(cls, **kwargs: Any):
         return {}
 
     @classmethod
-    def get_models(cls, **kwargs):
+    def get_models(cls, **kwargs: Any):
         if not cls.models:
             url = "https://api.deepinfra.com/models/featured"
             response = requests.get(url, timeout=kwargs.get("timeout", 15))
@@ -183,7 +183,7 @@ class DeepInfra(OpenaiTemplate):
 
     @classmethod
     async def create_async_generator(
-        cls, model, messages, api_key=None, headers=None, **kwargs
+        cls, model, messages, api_key=None, headers=None, **kwargs: Any
     ):
         if not api_key or not cls.is_provider_api_key(api_key):
             api_key = None # Ensure no API key is sent for web-page requests

@@ -10,7 +10,7 @@ from ...providers.response import FinishReason
 from ..helper import format_media_prompt
 from .DDGS import fetch_and_scrape
 from ... import debug
-from typing import Optional
+from typing import Any, Optional
 
 
 class SearXNG(AsyncGeneratorProvider):
@@ -29,7 +29,7 @@ class SearXNG(AsyncGeneratorProvider):
         max_results: int = 5,
         max_words: int = 2500,
         add_text: bool = True,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         prompt = format_media_prompt(messages, prompt)
 

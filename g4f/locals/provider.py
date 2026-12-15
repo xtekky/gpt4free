@@ -35,7 +35,7 @@ def find_model_dir(model_file: str) -> str:
 class LocalProvider:
     @staticmethod
     def create_completion(
-        model: str, messages: Messages, stream: bool = False, **kwargs
+        model: str, messages: Messages, stream: bool = False, **kwargs: Any
     ):
         global MODEL_LIST
         if MODEL_LIST is None:

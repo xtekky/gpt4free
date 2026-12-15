@@ -311,7 +311,7 @@ class Backend_Api(Api):
             return jsonify(self.get_all_models())
 
         @app.route("/backend-api/v2/models/<provider>", methods=["GET"])
-        async def jsonify_provider_models(**kwargs):
+        async def jsonify_provider_models(**kwargs: Any):
             try:
                 response = await self.get_provider_models(**kwargs)
                 if response is None:
@@ -324,7 +324,7 @@ class Backend_Api(Api):
             return jsonify(response)
 
         @app.route("/backend-api/v2/providers", methods=["GET"])
-        def jsonify_providers(**kwargs):
+        def jsonify_providers(**kwargs: Any):
             response = self.get_providers(**kwargs)
             return jsonify(response)
 
@@ -1335,7 +1335,7 @@ class Backend_Api(Api):
         ).split()
         return super().get_provider_models(provider, api_key, base_url, ignored)
 
-    def _format_json(self, response_type: str, content=None, **kwargs) -> str:
+    def _format_json(self, response_type: str, content=None, **kwargs: Any) -> str:
         """
         Formats and returns a SSE (Server-Sent Events) formatted JSON response.
 

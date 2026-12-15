@@ -253,7 +253,7 @@ class Arena(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
                 debug.error(f"Failed to load cached models from {models_path}: {e}")
 
     @classmethod
-    def get_models(cls, timeout: Optional[int] = None, **kwargs) -> list[str]:
+    def get_models(cls, timeout: Optional[int] = None, **kwargs: Any) -> list[str]:
         if not cls._models_loaded and has_curl_cffi:
             # Try to load models from cache
             args = cls.read_args()
@@ -616,7 +616,7 @@ class Arena(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
         return args
 
     @classmethod
-    async def get_quota(cls, **kwargs):
+    async def get_quota(cls, **kwargs: Any):
         args = cls.read_args()
         if not args:
             raise MissingAuthError("No authentication arguments found.")
@@ -631,7 +631,7 @@ class Arena(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
         media: Optional[MediaListType] = None,
         proxy: Optional[str] = None,
         timeout: Optional[int] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         prompt = get_last_user_message(messages)
         cache_file = cls.get_cache_file()

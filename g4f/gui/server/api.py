@@ -558,7 +558,7 @@ class Api:
                 yield self._format_json("log", log)
             debug.logs = []
 
-    def _format_json(self, response_type: str, content=None, **kwargs):
+    def _format_json(self, response_type: str, content=None, **kwargs: Any):
         if content is not None and isinstance(response_type, str):
             return {"type": response_type, response_type: content, **kwargs}
         return {"type": response_type, **kwargs}

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Optional
 
 from ..helper import format_media_prompt
 from ...typing import AsyncResult, Messages, MediaListType
@@ -17,7 +17,7 @@ class PollinationsImage(Pollinations):
     audio_models = {}
 
     @classmethod
-    def get_models(cls, **kwargs):
+    def get_models(cls, **kwargs: Any):
         Pollinations.get_models()
         cls.image_models = {"Auto-Select": "auto", **Pollinations.image_models}
         cls.models = cls.image_models
@@ -50,7 +50,7 @@ class PollinationsImage(Pollinations):
         safe: bool = False,
         transparent: bool = False,
         n: int = 1,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         # Calling model updates before creating a generator
         cls.get_models()

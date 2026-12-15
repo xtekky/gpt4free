@@ -160,7 +160,7 @@ async def fast_browse(
         return list(await asyncio.gather(*(run(url) for url in urls)))
 
 
-def browse(urls: Iterable[str], **kwargs) -> List[Dict[str, Any]]:
+def browse(urls: Iterable[str], **kwargs: Any) -> List[Dict[str, Any]]:
     return run_async(fast_browse(urls, **kwargs))
 
 

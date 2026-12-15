@@ -27,7 +27,7 @@ class YouTube(AsyncGeneratorProvider, ProviderModelMixin):
 
     @classmethod
     async def create_async_generator(
-        cls, model: str, messages: Messages, prompt: Optional[str] = None, **kwargs
+        cls, model: str, messages: Messages, prompt: Optional[str] = None, **kwargs: Any
     ) -> AsyncResult:
         prompt = format_media_prompt(messages, prompt)
         results = [

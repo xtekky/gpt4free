@@ -43,7 +43,7 @@ class OpenCode(OpenaiTemplate):
     ]
 
     @classmethod
-    def get_models(cls, api_key: Optional[str] = None, **kwargs):
+    def get_models(cls, api_key: Optional[str] = None, **kwargs: Any):
         models = super().get_models(api_key=api_key, **kwargs)
         if isinstance(models, dict) and models and not getattr(cls, "_filtered", False):
             chat = {

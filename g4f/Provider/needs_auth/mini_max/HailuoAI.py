@@ -41,7 +41,7 @@ class HailuoAI(AsyncAuthedProvider, ProviderModelMixin):
     default_model = "minimax"
 
     @classmethod
-    async def on_auth_async(cls, proxy: Optional[str] = None, **kwargs) -> AsyncIterator[Any]:
+    async def on_auth_async(cls, proxy: Optional[str] = None, **kwargs: Any) -> AsyncIterator[Any]:
         login_url = os.environ.get("G4F_LOGIN_URL")
         if login_url:
             yield RequestLogin(cls.label, login_url)
@@ -63,7 +63,7 @@ class HailuoAI(AsyncAuthedProvider, ProviderModelMixin):
         auth_result: AuthResult,
         return_conversation: bool = True,
         conversation: Optional[Conversation] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         args = auth_result.get_dict().copy()
         args.pop("impersonate")

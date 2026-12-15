@@ -16,7 +16,7 @@ from ..openai.har_file import get_headers, get_har_files
 from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
 from ..helper import get_random_hex, format_media_prompt
 from ... import debug
-from typing import Optional
+from typing import Any, Optional
 
 
 class MicrosoftDesigner(AsyncGeneratorProvider, ProviderModelMixin):
@@ -36,7 +36,7 @@ class MicrosoftDesigner(AsyncGeneratorProvider, ProviderModelMixin):
         messages: Messages,
         prompt: Optional[str] = None,
         proxy: Optional[str] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         image_size = "1024x1024"
         if model != cls.default_image_model and model in cls.image_models:

@@ -7,7 +7,7 @@ from ...typing import AsyncResult, Messages, Cookies
 from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
 from .bing.create_images import create_images, create_session
 from ..helper import format_media_prompt
-from typing import Optional
+from typing import Any, Optional
 
 
 class BingCreateImages(AsyncGeneratorProvider, ProviderModelMixin):
@@ -38,7 +38,7 @@ class BingCreateImages(AsyncGeneratorProvider, ProviderModelMixin):
         api_key: Optional[str] = None,
         cookies: Optional[Cookies] = None,
         proxy: Optional[str] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         session = BingCreateImages(cookies, proxy, api_key)
         yield await session.generate(format_media_prompt(messages, prompt))

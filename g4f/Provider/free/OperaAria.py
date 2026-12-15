@@ -331,7 +331,7 @@ class OperaAria(AsyncGeneratorProvider, ProviderModelMixin):
         conversation: Conversation,
         attachments: list[Any],
         version: str,
-        **kwargs,
+        **kwargs: Any,
     ) -> dict[str, Any]:
         """Build request payload."""
         query = format_prompt(messages)
@@ -435,7 +435,7 @@ class OperaAria(AsyncGeneratorProvider, ProviderModelMixin):
         return_conversation: bool = False,
         media: Optional[MediaListType] = None,
         prompt: Optional[str] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         model = cls.get_model(model)
         version = cls._get_api_version(model)

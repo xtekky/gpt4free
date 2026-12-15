@@ -121,7 +121,7 @@ class GithubCopilot(OpenaiTemplate):
         messages: Messages,
         api_key: Optional[str] = None,
         base_url: Optional[str] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         """
         Create an async generator for chat completions.
@@ -203,7 +203,7 @@ class GithubCopilot(OpenaiTemplate):
         media: Optional[MediaListType] = None,
         proxy: Optional[str] = None,
         timeout: Optional[int] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         data = build_responses_request(
             model, list(render_messages(messages, media)), **kwargs

@@ -85,7 +85,7 @@ class PollinationsAudio(AsyncGeneratorProvider, ProviderModelMixin):
     ]
 
     @classmethod
-    def get_models(cls, **kwargs) -> list[str]:
+    def get_models(cls, **kwargs: Any) -> list[str]:
         if not cls.models:
             try:
                 response = requests.get(
@@ -133,7 +133,7 @@ class PollinationsAudio(AsyncGeneratorProvider, ProviderModelMixin):
         prompt: Optional[str] = None,
         audio: Optional[dict[str, Any]] = None,
         stream: bool = False,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         api_key = (
             api_key
@@ -184,7 +184,7 @@ class PollinationsAudio(AsyncGeneratorProvider, ProviderModelMixin):
         api_key: str,
         proxy: str,
         audio: dict[str, Any],
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         text = format_media_prompt(messages, prompt)
         voice = audio.get("voice") or kwargs.get("voice")
@@ -243,7 +243,7 @@ class PollinationsAudio(AsyncGeneratorProvider, ProviderModelMixin):
         api_key: str,
         proxy: str,
         model: Optional[str] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         media_data, filename = media[0]
         file_bytes = to_bytes(media_data)

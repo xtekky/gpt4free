@@ -268,7 +268,7 @@ class DeepSeek(AsyncAuthedProvider, ProviderModelMixin):
     model_aliases = {"deepseek-v3": "deepseek-chat"}
 
     @classmethod
-    async def on_auth_async(cls, proxy: Optional[str] = None, **kwargs) -> AsyncResult:
+    async def on_auth_async(cls, proxy: Optional[str] = None, **kwargs: Any) -> AsyncResult:
         """
         Authenticate with a CDP-driven browser session.
 
@@ -537,7 +537,7 @@ class DeepSeek(AsyncAuthedProvider, ProviderModelMixin):
         return True
 
     @classmethod
-    async def get_quota(cls, api_key: Optional[str] = None, **kwargs):
+    async def get_quota(cls, api_key: Optional[str] = None, **kwargs: Any):
         auth_result = cls.get_auth_result()
         headers = _normalized_headers(getattr(auth_result, "headers", None) or {})
         if headers.get("authorization"):
@@ -843,7 +843,7 @@ class DeepSeek(AsyncAuthedProvider, ProviderModelMixin):
             auto_continue: bool = True,
             max_continue_attempts: Optional[int] = 20,
             max_resume_attempts: Optional[int] = 5,
-            **kwargs,
+            **kwargs: Any,
     ) -> AsyncResult:
         """
         Create async generator for DeepSeek requests using cached browser auth.

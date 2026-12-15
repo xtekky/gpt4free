@@ -3,7 +3,7 @@ from __future__ import annotations
 from ..models import ModelUtils, ImageModel, VisionModel
 from ..Provider import ProviderUtils
 from ..providers.types import ProviderType
-from typing import Optional
+from typing import Any, Optional
 
 
 class ClientModels:
@@ -21,7 +21,7 @@ class ClientModels:
             return ProviderUtils.convert[name]
         return default
 
-    def get_all(self, api_key: Optional[str] = None, **kwargs) -> list[str]:
+    def get_all(self, api_key: Optional[str] = None, **kwargs: Any) -> list[str]:
         if self.provider is None:
             return []
         if api_key is None:
@@ -30,7 +30,7 @@ class ClientModels:
             **kwargs, **{} if api_key is None else {"api_key": api_key}
         )
 
-    def get_vision(self, **kwargs) -> list[str]:
+    def get_vision(self, **kwargs: Any) -> list[str]:
         if self.provider is None:
             return [
                 model_id
@@ -42,7 +42,7 @@ class ClientModels:
             return self.provider.vision_models
         return []
 
-    def get_media(self, api_key: Optional[str] = None, **kwargs) -> list[str]:
+    def get_media(self, api_key: Optional[str] = None, **kwargs: Any) -> list[str]:
         if self.media_provider is None:
             return []
         if api_key is None:
@@ -51,7 +51,7 @@ class ClientModels:
             **kwargs, **{} if api_key is None else {"api_key": api_key}
         )
 
-    def get_image(self, **kwargs) -> list[str]:
+    def get_image(self, **kwargs: Any) -> list[str]:
         if self.media_provider is None:
             return [
                 model_id
@@ -63,7 +63,7 @@ class ClientModels:
             return self.media_provider.image_models
         return []
 
-    def get_video(self, **kwargs) -> list[str]:
+    def get_video(self, **kwargs: Any) -> list[str]:
         if self.media_provider is None:
             return []
         self.get_media(**kwargs)

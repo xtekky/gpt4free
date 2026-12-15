@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from typing import Optional
+from typing import Any, Optional
 from aiohttp import ClientSession, ClientTimeout
 from urllib.parse import quote
 from urllib.parse import quote
@@ -138,7 +138,7 @@ class Video(AsyncGeneratorProvider, ProviderModelMixin):
 
     @classmethod
     async def create_async_generator(
-        cls, model: str, messages: Messages, prompt: Optional[str] = None, **kwargs
+        cls, model: str, messages: Messages, prompt: Optional[str] = None, **kwargs: Any
     ) -> AsyncResult:
         if not model:
             model = cls.default_model

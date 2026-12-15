@@ -122,7 +122,7 @@ def build_responses_request(
     tool_choice: Any = None,
     parallel_tool_calls: Optional[bool] = None,
     reasoning_effort: Optional[str] = None,
-    **kwargs,
+    **kwargs: Any,
 ) -> dict[str, Any]:
     instructions, items = chat_messages_to_input(messages)
     return filter_none(

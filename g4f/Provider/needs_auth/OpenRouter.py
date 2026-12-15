@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from ..template import OpenaiTemplate
-from typing import Optional
+from typing import Any, Optional
 
 
 class OpenRouter(OpenaiTemplate):
@@ -24,7 +24,7 @@ class OpenRouterFree(OpenaiTemplate):
     active_by_default = True
 
     @classmethod
-    def get_models(cls, api_key: Optional[str] = None, **kwargs):
+    def get_models(cls, api_key: Optional[str] = None, **kwargs: Any):
         models = super().get_models(api_key=api_key, **kwargs)
         models = [
             model

@@ -140,7 +140,7 @@ class Pollinations(AsyncGeneratorProvider, ProviderModelMixin):
 
     @classmethod
     def get_models(
-        cls, api_key: Optional[str] = None, timeout: Optional[float] = None, **kwargs
+        cls, api_key: Optional[str] = None, timeout: Optional[float] = None, **kwargs: Any
     ):
         if not api_key or AppConfig.disable_custom_api_key:
             api_key = AuthManager.load_api_key(cls)
@@ -266,7 +266,7 @@ class Pollinations(AsyncGeneratorProvider, ProviderModelMixin):
         return cls.models
 
     @classmethod
-    def get_grouped_models(cls, **kwargs) -> dict[str, list[str]]:
+    def get_grouped_models(cls, **kwargs: Any) -> dict[str, list[str]]:
         cls.get_models(**kwargs)
         return [
             {"group": "Text Generation", "models": cls.text_models},
@@ -315,7 +315,7 @@ class Pollinations(AsyncGeneratorProvider, ProviderModelMixin):
             "audio",
             "prompt_cache_key",
         ],
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         if not api_key or AppConfig.disable_custom_api_key:
             api_key = AuthManager.load_api_key(cls)
@@ -548,7 +548,7 @@ class Pollinations(AsyncGeneratorProvider, ProviderModelMixin):
         extra_parameters: list[str],
         api_key: str,
         extra_body: dict[str, Any],
-        **kwargs,
+        **kwargs: Any,
      ) -> AsyncResult:
     #     if not cache and seed is None:
     #         seed = random.randint(0, 2**32)

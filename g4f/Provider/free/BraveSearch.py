@@ -41,7 +41,7 @@ class Conversation(JsonConversation):
     nonce: str = None
     sig: str = None
 
-    def __init__(self, **kwargs) -> None:
+    def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         if self.symmetric_key is None:
             self.symmetric_key = (
@@ -198,7 +198,7 @@ class BraveSearch(AsyncGeneratorProvider, ProviderModelMixin):
         media: Optional[MediaListType] = None,
         conversation: Optional[Conversation] = None,
         prompt: Optional[str] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         model = cls.get_model(model)
         is_deep = cls._is_deep_research(model)

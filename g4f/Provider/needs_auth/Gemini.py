@@ -647,7 +647,7 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
             )
 
     @classmethod
-    async def get_quota(cls, **kwargs):
+    async def get_quota(cls, **kwargs: Any):
         if not cls._cookies:
             cls._cookies = await get_cookies_async(GOOGLE_COOKIE_DOMAIN, False, True)
         if not cls._cookies:
@@ -666,7 +666,7 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
         cookies: Cookies | None = None,
         connector: BaseConnector | None = None,
         auth_user: int | str | None = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> dict[str, dict[str, Any]]:
         if cookies is not None:
             cls._cookies = cookies
@@ -718,7 +718,7 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
         think_override: Optional[int] = None,
         expanded_thinking: Optional[bool] = None,
         temporary: Optional[bool] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         if temporary is None:
             temporary = kwargs.get("action") is not None and kwargs.get("conversation_id") is None

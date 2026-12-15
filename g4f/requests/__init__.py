@@ -58,7 +58,7 @@ from .aiohttp import get_shared_connector, close_shared_connectors
 if not has_curl_cffi:
 
     class Session:
-        def __init__(self, **kwargs) -> None:
+        def __init__(self, **kwargs: Any) -> None:
             raise MissingRequirementsError(
                 'Install "curl_cffi" package | pip install -U curl_cffi'
             )
@@ -285,7 +285,7 @@ async def get_nodriver(
     user_data_dir="nodriver",
     browser_executable_path: Optional[str] = None,
     browser_args: Optional[list[Any]] = None,
-    **kwargs,
+    **kwargs: Any,
 ) -> tuple[Any, ...]:
     """Return a CDPBrowser wrapper that emulates the nodriver Browser API.
 
@@ -332,7 +332,7 @@ async def get_nodriver(
     return browser, on_stop
 
 @asynccontextmanager
-async def get_nodriver_session(**kwargs):
+async def get_nodriver_session(**kwargs: Any):
     browser, stop_browser = await get_nodriver(**kwargs)
     try:
         yield browser

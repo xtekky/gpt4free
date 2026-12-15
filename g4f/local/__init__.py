@@ -10,7 +10,7 @@ from typing import Any, Optional
 
 
 class LocalClient:
-    def __init__(self, **kwargs) -> None:
+    def __init__(self, **kwargs: Any) -> None:
         self.chat: Chat = Chat(self)
 
     @staticmethod
@@ -30,7 +30,7 @@ class Completions:
         response_format: Optional[dict[str, Any]] = None,
         max_tokens: Optional[int] = None,
         stop: Optional[Union[list[str], str]] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> IterResponse:
         stop = [stop] if isinstance(stop, str) else stop
         response = LocalProvider.create_completion(

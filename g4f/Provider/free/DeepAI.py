@@ -98,7 +98,7 @@ class DeepAI(AsyncGeneratorProvider, ProviderModelMixin):
         messages: Messages,
         proxy: Optional[str] = None,
         api_key: Optional[str] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncGenerator[Any, Any]:
         model = cls.get_model(model)
 

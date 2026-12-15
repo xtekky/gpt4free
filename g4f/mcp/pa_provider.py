@@ -1125,7 +1125,7 @@ def _make_safe_globals(
     }
 
     # Provide a workspace-scoped open()
-    def _safe_open(file, mode="r", *args, **kwargs):
+    def _safe_open(file, mode="r", *args: Any, **kwargs: Any):
         """open() restricted to the workspace directory."""
         path = Path(file)
         if not path.is_absolute():
@@ -1155,7 +1155,7 @@ def _make_safe_globals(
     if stdout_buf is not None:
         _real_print = _builtins.print
 
-        def _safe_print(*args, **kwargs) -> None:
+        def _safe_print(*args: Any, **kwargs: Any) -> None:
             kwargs.setdefault("file", stdout_buf)
             _real_print(*args, **kwargs)
 

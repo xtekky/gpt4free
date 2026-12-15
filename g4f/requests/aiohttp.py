@@ -148,7 +148,7 @@ class HttpProxyConnector(TCPConnector):
     turned into the ``Proxy-Authorization`` header by aiohttp itself.
     """
 
-    def __init__(self, proxy: str, **kwargs) -> None:
+    def __init__(self, proxy: str, **kwargs: Any) -> None:
         from yarl import URL
 
         self._proxy_url = URL(proxy)
@@ -196,7 +196,7 @@ class StreamSession:
         ca_bundle: Optional[str] = None,
         impersonate=None,
         connector_owner: Optional[bool] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> None:
         if proxies is None:
             proxies = {}
@@ -238,7 +238,7 @@ class StreamSession:
     async def __aenter__(self) -> ClientSession:
         return self.inner
 
-    async def __aexit__(self, *args, **kwargs) -> None:
+    async def __aexit__(self, *args: Any, **kwargs: Any) -> None:
         await self.inner.close()
 
 

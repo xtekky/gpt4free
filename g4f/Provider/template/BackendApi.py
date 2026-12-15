@@ -8,7 +8,7 @@ from ...image import to_data_uri
 from ...providers.base_provider import AsyncGeneratorProvider, ProviderModelMixin
 from ...providers.response import RawResponse
 from ... import debug
-from typing import Optional
+from typing import Any, Optional
 
 
 class BackendApi(AsyncGeneratorProvider, ProviderModelMixin):
@@ -22,7 +22,7 @@ class BackendApi(AsyncGeneratorProvider, ProviderModelMixin):
         messages: Messages,
         media: Optional[MediaListType] = None,
         api_key: Optional[str] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         debug.log(f"{cls.__name__}: {api_key}")
         if media is not None:

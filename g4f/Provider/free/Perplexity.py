@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import uuid
 import json
-from typing import Optional, AsyncIterator
+from typing import Any, Optional, AsyncIterator
 
 from ...typing import AsyncResult, Messages, Cookies
 from ...requests import StreamSession, raise_for_status, sse_stream
@@ -111,7 +111,7 @@ class Perplexity(AsyncGeneratorProvider, ProviderModelMixin):
         proxy: Optional[str] = None,
         conversation: Optional[JsonConversation] = None,
         prompt: Optional[str] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         """
         Create async generator for Perplexity requests with HAR file support.

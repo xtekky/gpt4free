@@ -321,7 +321,7 @@ class Ollama(OpenaiTemplate):
         return f"{host.rstrip('/')}/v1"
 
     @classmethod
-    def get_models(cls, api_key: Optional[str] = None, base_url: Optional[str] = None, **kwargs):
+    def get_models(cls, api_key: Optional[str] = None, base_url: Optional[str] = None, **kwargs: Any):
         if not cls.models:
             cls.models = []
             if not api_key or AppConfig.disable_custom_api_key:
@@ -356,7 +356,7 @@ class Ollama(OpenaiTemplate):
         messages: Messages,
         api_key: Optional[str] = None,
         base_url: Optional[str] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         if not cls.models:
             cls.get_models(api_key=api_key, base_url=base_url)

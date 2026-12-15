@@ -77,7 +77,7 @@ class ToolServer:
         self.server = await asyncio.start_server(self._serve, "127.0.0.1", 0)
         return self
 
-    async def __aexit__(self, *exc) -> None:
+    async def __aexit__(self, *exc: Any) -> None:
         self.closed.set()
         self.server.close()
 
@@ -240,7 +240,7 @@ class ClaudePlan(AsyncGeneratorProvider, ProviderModelMixin):
     rate_limit_info: dict[str, Any] = {}
 
     @classmethod
-    def get_models(cls, **kwargs) -> list[str]:
+    def get_models(cls, **kwargs: Any) -> list[str]:
         if get_cli_path() and not cls.live:
             cls.live += 1
         return cls.models
@@ -305,7 +305,7 @@ class ClaudePlan(AsyncGeneratorProvider, ProviderModelMixin):
         tools: Optional[list[Any]] = None,
         tool_choice=None,
         timeout: int = 600,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         cli = get_cli_path()
         if not cli:

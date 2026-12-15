@@ -7,7 +7,7 @@ from ...requests.raise_for_status import raise_for_status
 from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
 from ..helper import format_prompt
 from ...providers.response import FinishReason, JsonConversation
-from typing import Optional
+from typing import Any, Optional
 
 
 class Conversation(JsonConversation):
@@ -40,7 +40,7 @@ class Yqcloud(AsyncGeneratorProvider, ProviderModelMixin):
         proxy: Optional[str] = None,
         conversation: Optional[Conversation] = None,
         return_conversation: bool = True,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         model = cls.get_model(model)
         headers = {

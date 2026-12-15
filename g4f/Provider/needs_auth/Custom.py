@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from ..template import OpenaiTemplate
-from typing import Optional
+from typing import Any, Optional
 
 
 class Custom(OpenaiTemplate):
@@ -14,7 +14,7 @@ class Custom(OpenaiTemplate):
 
     @classmethod
     def get_models(
-        cls, api_key: Optional[str] = None, base_url: Optional[str] = None, **kwargs
+        cls, api_key: Optional[str] = None, base_url: Optional[str] = None, **kwargs: Any
     ) -> list[str]:
         if cls.models:
             return cls.models

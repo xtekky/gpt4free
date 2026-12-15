@@ -27,7 +27,7 @@ class QwenCode(OpenaiTemplate):
     client = QwenContentGenerator(QwenOAuth2Client())
 
     @classmethod
-    async def get_quota(cls, api_key: Optional[str] = None, **kwargs) -> dict[str, Any]:
+    async def get_quota(cls, api_key: Optional[str] = None, **kwargs: Any) -> dict[str, Any]:
         creads = await cls.client.get_valid_token()
         del creads["token"]  # Remove token from quota response
         return creads
@@ -39,7 +39,7 @@ class QwenCode(OpenaiTemplate):
         messages: Messages,
         api_key: Optional[str] = None,
         base_url: Optional[str] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         try:
             creds = await cls.client.get_valid_token()

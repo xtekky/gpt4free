@@ -595,7 +595,7 @@ def get_func_map() -> FloatMap:
             pass
             # print("func type 24 error")
 
-    def func_7(e: float, *args) -> None:
+    def func_7(e: float, *args: Any) -> None:
         n = [process_map[arg] for arg in args]
         ev = process_map[e]
         if isinstance(ev, str):
@@ -607,7 +607,7 @@ def get_func_map() -> FloatMap:
         elif callable(ev):
             ev(*n)
 
-    def func_17(e: float, t: float, *args) -> None:
+    def func_17(e: float, t: float, *args: Any) -> None:
         i = [process_map[arg] for arg in args]
         tv = process_map[t]
         res = None
@@ -667,7 +667,7 @@ def get_func_map() -> FloatMap:
         encoded = base64.b64encode(e_str.encode()).decode()
         process_map[e] = encoded
 
-    def func_20(e: float, t: float, n: float, *args) -> None:
+    def func_20(e: float, t: float, n: float, *args: Any) -> None:
         o = [process_map[arg] for arg in args]
         ev = process_map[e]
         tv = process_map[t]
@@ -679,10 +679,10 @@ def get_func_map() -> FloatMap:
                 pass
                 # print("func type 20 error")
 
-    def func_21(*args) -> None:
+    def func_21(*args: Any) -> None:
         pass
 
-    def func_23(e: float, t: float, *args) -> None:
+    def func_23(e: float, t: float, *args: Any) -> None:
         i = list(args)
         ev = process_map[e]
         tv = process_map[t]

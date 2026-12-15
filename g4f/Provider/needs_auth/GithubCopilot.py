@@ -9,7 +9,7 @@ from ...requests.raise_for_status import raise_for_status
 from ...requests.aiohttp import get_connector
 from ...providers.helper import format_prompt, get_last_user_message
 from ...cookies import get_cookies, get_cookies_async
-from typing import Optional
+from typing import Any, Optional
 
 
 class Conversation(BaseConversation):
@@ -88,7 +88,7 @@ class GithubCopilot(AsyncGeneratorProvider, ProviderModelMixin):
         conversation_id: Optional[str] = None,
         conversation: Optional[Conversation] = None,
         return_conversation: bool = True,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         if not model:
             model = cls.default_model

@@ -60,7 +60,7 @@ class gTTS(AsyncGeneratorProvider, ProviderModelMixin):
         messages: Messages,
         prompt: Optional[str] = None,
         audio: dict[str, Any] = {},
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         prompt = get_last_message(messages, prompt)
         if not prompt:

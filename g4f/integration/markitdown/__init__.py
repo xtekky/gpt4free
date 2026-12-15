@@ -176,7 +176,7 @@ class MarkItDown(BaseMarkItDown):
 
     def __init__(
         self,
-        **kwargs,
+        **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
         self.register_converter(AudioConverter())
@@ -184,7 +184,7 @@ class MarkItDown(BaseMarkItDown):
         self.register_converter(YouTubeConverter())
 
     def _convert(
-        self, *, file_stream: BinaryIO, stream_info_guesses: List[StreamInfo], **kwargs
+        self, *, file_stream: BinaryIO, stream_info_guesses: List[StreamInfo], **kwargs: Any
     ) -> DocumentConverterResult:
         res: Union[None, DocumentConverterResult] = None
 

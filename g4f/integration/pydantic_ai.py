@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Optional
 from functools import partial
 from dataclasses import dataclass, field
 
@@ -41,7 +41,7 @@ class AIModel(OpenAIChatModel):
         *,
         system_prompt_role: OpenAISystemPromptRole | None = None,
         system: str | None = "g4f",
-        **kwargs,
+        **kwargs: Any,
     ) -> None:
         """Initialize an AI model.
 

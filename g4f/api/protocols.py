@@ -869,7 +869,7 @@ class ResponsesStreamEncoder:
         self.finish_reason: Optional[str] = None
         self.status: Optional[str] = None
 
-    def _event(self, event_type: str, **data) -> str:
+    def _event(self, event_type: str, **data: Any) -> str:
         payload = {"type": event_type, "sequence_number": self.sequence, **data}
         self.sequence += 1
         return _sse(event_type, payload)

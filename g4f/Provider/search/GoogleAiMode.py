@@ -9,6 +9,7 @@ from ...providers.response import SearchResults
 from ... import debug
 from ..helper import get_last_user_message
 from .GoogleSearch import GoogleSearch
+from typing import Any
 
 
 class GoogleAiMode(GoogleSearch):
@@ -25,7 +26,7 @@ class GoogleAiMode(GoogleSearch):
         cls,
         model: str,
         messages: Messages,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         query = get_last_user_message(messages)
         search_url = f"{cls.url}/search?q={urllib.parse.quote_plus(query)}&ai-mode=true"

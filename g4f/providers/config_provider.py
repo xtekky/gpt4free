@@ -528,7 +528,7 @@ class ConfigModelProvider(AsyncGeneratorProvider):
         model: str,
         messages: Messages,
         api_key: Optional[Dict[str, str]] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         """Yield response chunks, routing through configured providers."""
         last_exception: Optional[Exception] = None

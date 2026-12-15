@@ -139,7 +139,7 @@ class GeminiCLIOAuthCallbackHandler(BaseHTTPRequestHandler):
     callback_result: Optional[Dict[str, str]] = None
     callback_error: Optional[str] = None
 
-    def log_message(self, format, *args) -> None:
+    def log_message(self, format, *args: Any) -> None:
         """Suppress default logging."""
         pass
 
@@ -777,7 +777,7 @@ class GeminiCLIProvider:
         frequency_penalty: Optional[float] = None,
         seed: Optional[int] = None,
         response_format: Optional[Dict[str, Any]] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncGenerator[Any, Any]:
         await self.auth_manager.initialize_auth()
 
@@ -1047,7 +1047,7 @@ class GeminiCLI(AsyncGeneratorProvider, ProviderModelMixin):
     auth_manager: Optional[AuthManager] = None
 
     @classmethod
-    def get_models(cls, **kwargs):
+    def get_models(cls, **kwargs: Any):
         if not cls.models:
             if cls.auth_manager is None:
                 cls.auth_manager = AuthManager(env=os.environ)
@@ -1077,7 +1077,7 @@ class GeminiCLI(AsyncGeneratorProvider, ProviderModelMixin):
         stream: bool = False,
         media: Optional[MediaListType] = None,
         tools: Optional[list[Any]] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         if cls.auth_manager is None:
             cls.auth_manager = AuthManager(env=os.environ)

@@ -7,7 +7,7 @@ import os
 from ..template import OpenaiTemplate
 from ...providers.response import FinishReason, Reasoning, Usage
 from ...typing import AsyncResult, Messages
-from typing import Optional
+from typing import Any, Optional
 
 
 def android_local_llm():
@@ -62,7 +62,7 @@ class LlamaCpp(OpenaiTemplate):
     models: list[str] = []
 
     @classmethod
-    def get_models(cls, api_key: Optional[str] = None, **kwargs) -> list[str]:
+    def get_models(cls, api_key: Optional[str] = None, **kwargs: Any) -> list[str]:
         if cls.models:
             return cls.models
         local_llm = android_local_llm()
@@ -88,7 +88,7 @@ class LlamaCpp(OpenaiTemplate):
         model: str,
         messages: Messages,
         stream: bool = True,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         local_llm = android_local_llm()
         if local_llm is None:
@@ -99,7 +99,7 @@ class LlamaCpp(OpenaiTemplate):
             yield chunk
 
     @classmethod
-    async def _android_generator(cls, local_llm, model: str, messages: Messages, **kwargs) -> AsyncResult:
+    async def _android_generator(cls, local_llm, model: str, messages: Messages, **kwargs: Any) -> AsyncResult:
         """Stream from the app's on-device llama-server over its Unix socket."""
         import aiohttp
 

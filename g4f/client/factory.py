@@ -23,7 +23,7 @@ def create_custom_provider(
     working: bool = True,
     default_model: str = "",
     models: Optional[List[str]] = None,
-    **kwargs,
+    **kwargs: Any,
 ) -> ProviderType:
     """
     Create a custom provider class based on OpenaiTemplate.
@@ -127,7 +127,7 @@ class AbstractClientFactory:
         provider: Union[Type[BaseProvider], str],
         base_url: Optional[str] = None,
         api_key: Optional[str] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> Type[BaseProvider]:
         """
         Register a live/custom provider that can be used by name.
@@ -261,7 +261,7 @@ class ClientFactory(AbstractClientFactory):
         base_url: Optional[str] = None,
         api_key: Optional[str] = None,
         proxies: Optional[Union[dict[str, Any], str]] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> "Client":
         """
         Create a synchronous Client instance.
@@ -306,7 +306,7 @@ class ClientFactory(AbstractClientFactory):
         base_url: Optional[str] = None,
         api_key: Optional[str] = None,
         proxies: Optional[Union[dict[str, Any], str]] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> "AsyncClient":
         """
         Create an asynchronous AsyncClient instance.

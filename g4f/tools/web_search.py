@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Optional
+from typing import Any, Optional
 
 try:
     from ddgs.exceptions import DDGSException
@@ -24,7 +24,7 @@ async def do_search(
     prompt: str,
     query: Optional[str] = None,
     instructions: str = DEFAULT_INSTRUCTIONS,
-    **kwargs,
+    **kwargs: Any,
 ) -> tuple[str, Optional[Sources]]:
     if not prompt or not isinstance(prompt, str):
         return
@@ -56,7 +56,7 @@ async def do_search(
 
 
 def get_search_message(
-    prompt: str, raise_search_exceptions: bool = False, **kwargs
+    prompt: str, raise_search_exceptions: bool = False, **kwargs: Any
 ) -> str:
     """
     Synchronously obtains the search message by wrapping the async search call.

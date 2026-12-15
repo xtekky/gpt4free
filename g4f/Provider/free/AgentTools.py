@@ -853,7 +853,7 @@ class AgentTools(AsyncGeneratorProvider):
         tool_choice: Optional[Union[str, dict[str, Any]]] = None,
         api_key: Optional[str] = None,
         provider: Optional[Union[ProviderType, str]] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         from ...client.service import get_model_and_provider
         from ...providers.tool_support import _preprocess_tool_messages, _merge_messages_to_single_user

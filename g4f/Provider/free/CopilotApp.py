@@ -8,7 +8,7 @@ from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
 from ...typing import AsyncResult, Messages
 from ..helper import format_prompt
 from ...providers.response import SourceLink, Sources
-from typing import Optional
+from typing import Any, Optional
 
 
 class CopilotApp(AsyncGeneratorProvider, ProviderModelMixin):
@@ -31,12 +31,12 @@ class CopilotApp(AsyncGeneratorProvider, ProviderModelMixin):
     }
 
     @classmethod
-    async def get_quota(cls, **kwargs) -> int:
+    async def get_quota(cls, **kwargs: Any) -> int:
         return {"live": cls.live}
 
     @classmethod
     async def create_async_generator(
-        cls, model: str, messages: Messages, proxy: Optional[str] = None, **kwargs
+        cls, model: str, messages: Messages, proxy: Optional[str] = None, **kwargs: Any
     ) -> AsyncResult:
         prompt = format_prompt(messages)
 

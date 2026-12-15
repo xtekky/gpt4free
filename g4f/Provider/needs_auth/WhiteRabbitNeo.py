@@ -6,7 +6,7 @@ from ...typing import AsyncResult, Messages, Cookies
 from ...requests.raise_for_status import raise_for_status
 from ..base_provider import AsyncGeneratorProvider
 from ..helper import get_cookies, get_cookies_async, get_connector, get_random_string
-from typing import Optional
+from typing import Any, Optional
 
 
 class WhiteRabbitNeo(AsyncGeneratorProvider):
@@ -23,7 +23,7 @@ class WhiteRabbitNeo(AsyncGeneratorProvider):
         cookies: Optional[Cookies] = None,
         connector: Optional[BaseConnector] = None,
         proxy: Optional[str] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         if cookies is None:
             cookies = await get_cookies_async("www.whiterabbitneo.com")

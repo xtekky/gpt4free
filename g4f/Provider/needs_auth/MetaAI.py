@@ -4,7 +4,7 @@ import json
 import uuid
 import random
 import time
-from typing import Optional, Dict, List
+from typing import Any, Optional, Dict, List
 
 from aiohttp import ClientSession, BaseConnector
 
@@ -45,7 +45,7 @@ class MetaAI(AsyncGeneratorProvider, ProviderModelMixin):
 
     @classmethod
     async def create_async_generator(
-        cls, model: str, messages: Messages, proxy: Optional[str] = None, **kwargs
+        cls, model: str, messages: Messages, proxy: Optional[str] = None, **kwargs: Any
     ) -> AsyncResult:
         async for chunk in cls(proxy).prompt(format_prompt(messages)):
             yield chunk

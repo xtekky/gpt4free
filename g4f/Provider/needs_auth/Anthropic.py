@@ -47,7 +47,7 @@ class Anthropic(OpenaiTemplate):
     }
 
     @classmethod
-    def get_models(cls, api_key: Optional[str] = None, **kwargs):
+    def get_models(cls, api_key: Optional[str] = None, **kwargs: Any):
         if not cls.models:
             url = f"https://api.anthropic.com/v1/models"
             response = requests.get(
@@ -83,7 +83,7 @@ class Anthropic(OpenaiTemplate):
         tools: Optional[list[Any]] = None,
         beta_headers: Optional[list[Any]] = None,
         extra_body: dict[str, Any] = {},
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         if api_key is None:
             raise MissingAuthError('Add a "api_key"')

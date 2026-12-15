@@ -191,7 +191,7 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
     _expires: int = None
 
     @classmethod
-    async def get_quota(cls, **kwargs):
+    async def get_quota(cls, **kwargs: Any):
         auth = cls._explicit_auth(kwargs) or cls.get_auth_result()
         async with StreamSession(
             cookies=auth.cookies, headers=auth.headers, impersonate="chrome"
@@ -202,7 +202,7 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
                 return {"id": user.get("id"), "name": user.get("name")}
 
     @classmethod
-    async def login(cls, **kwargs) -> None:
+    async def login(cls, **kwargs: Any) -> None:
         cache_file = cls.get_cache_file()
         async for chunk in cls.on_auth_async(**kwargs):
             if isinstance(chunk, AuthResult):
@@ -223,7 +223,7 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
         cls.delete_cache_file()
 
     @classmethod
-    async def on_auth_async(cls, proxy: Optional[str] = None, **kwargs) -> AsyncIterator[Any]:
+    async def on_auth_async(cls, proxy: Optional[str] = None, **kwargs: Any) -> AsyncIterator[Any]:
         auth = cls._explicit_auth(kwargs)
         if auth is not None:
             yield auth
@@ -563,7 +563,7 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
         conversation_id: Optional[str] = None,
         reasoning_effort: Optional[str] = None,
         image_timeout: float = 180,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         """
         Create an asynchronous generator for the conversation.
@@ -1453,7 +1453,7 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
         proof_token: Optional[str] = None,
         cookies: Optional[Cookies] = None,
         headers: Optional[dict[str, Any]] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncIterator[Any]:
         if cls._expires is not None and (cls._expires - 60 * 10) < time.time():
             cls._headers = cls._api_key = None

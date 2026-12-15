@@ -9,7 +9,7 @@ from ...image import use_aspect_ratio
 from ...errors import ResponseError
 from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
 from ..helper import format_media_prompt
-from typing import Optional
+from typing import Any, Optional
 
 
 class StabilityAI_SD35Large(AsyncGeneratorProvider, ProviderModelMixin):
@@ -41,7 +41,7 @@ class StabilityAI_SD35Large(AsyncGeneratorProvider, ProviderModelMixin):
         num_inference_steps: int = 50,
         seed: int = 0,
         randomize_seed: bool = True,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         headers = {
             "Content-Type": "application/json",

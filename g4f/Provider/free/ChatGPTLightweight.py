@@ -230,7 +230,7 @@ class ChatGPTLightweight(AsyncGeneratorProvider, ProviderModelMixin):
         timeout: int = 120,
         conversation: Optional[Conversation] = None,
         return_conversation: bool = True,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         model = cls.get_model(model)
         prompt = format_prompt(messages)

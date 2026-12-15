@@ -52,7 +52,7 @@ class ElevenLabs(AsyncGeneratorProvider, ProviderModelMixin):
         prompt: Optional[str] = None,
         audio: dict[str, Any] = {},
         proxy: Optional[str] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         prompt = get_last_message(messages, prompt)
         if not prompt:

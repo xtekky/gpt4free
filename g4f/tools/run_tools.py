@@ -341,7 +341,7 @@ async def async_iter_run_tools(
     model: str,
     messages: Messages,
     tool_calls: Optional[List[dict[str, Any]]] = None,
-    **kwargs,
+    **kwargs: Any,
 ) -> AsyncIterator[Any]:
     """Asynchronously run tools and yield results"""
 
@@ -580,7 +580,7 @@ def iter_run_tools(
     model: str,
     messages: Messages,
     tool_calls: Optional[List[dict[str, Any]]] = None,
-    **kwargs,
+    **kwargs: Any,
 ) -> Iterator[Any]:
     """Run tools synchronously and yield results"""
 

@@ -25,7 +25,7 @@ class Quillbot(AsyncGeneratorProvider, ProviderModelMixin):
 
     @classmethod
     async def create_async_generator(
-        cls, model: str, messages: Messages, proxy: Optional[str] = None, **kwargs
+        cls, model: str, messages: Messages, proxy: Optional[str] = None, **kwargs: Any
     ) -> AsyncGenerator[Any, Any]:
         conversation_id = str(uuid.uuid4())
         api_url = cls.api_endpoint.format(conversation_id)

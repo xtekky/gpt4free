@@ -26,7 +26,7 @@ class GoogleSearch(AsyncGeneratorProvider, ProviderModelMixin):
         cls,
         model: str,
         messages: Messages,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         query = get_last_user_message(messages)
         search_url = f"{cls.url}/search?q={urllib.parse.quote(query)}"

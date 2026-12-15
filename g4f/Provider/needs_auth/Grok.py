@@ -83,7 +83,7 @@ class Grok(AsyncAuthedProvider, ProviderModelMixin):
 
     @classmethod
     async def _browser_auth(
-        cls, proxy: Optional[str] = None, timeout: int = 300, **browser_kwargs
+        cls, proxy: Optional[str] = None, timeout: int = 300, **browser_kwargs: Any
     ) -> AuthResult:
         """Open grok.com in the CDP browser and wait for the login cookies.
 
@@ -122,7 +122,7 @@ class Grok(AsyncAuthedProvider, ProviderModelMixin):
         return "sso" in cookies or "sso_rw" in cookies
 
     @classmethod
-    async def on_auth_async(cls, proxy: Optional[str] = None, **kwargs) -> AsyncIterator[Any]:
+    async def on_auth_async(cls, proxy: Optional[str] = None, **kwargs: Any) -> AsyncIterator[Any]:
         yield RequestLogin(cls.__name__, os.environ.get("G4F_LOGIN_URL") or "")
         yield await cls._browser_auth(proxy)
 
@@ -206,7 +206,7 @@ class Grok(AsyncAuthedProvider, ProviderModelMixin):
         messages: Messages,
         auth_result: AuthResult,
         conversation: Optional[Conversation] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         conversation_id = None if conversation is None else conversation.conversation_id
         prompt = (

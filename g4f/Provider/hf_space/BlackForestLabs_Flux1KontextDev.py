@@ -85,7 +85,7 @@ class BlackForestLabs_Flux1KontextDev(AsyncGeneratorProvider, ProviderModelMixin
         cookies: Optional[dict[str, Any]] = None,
         api_key: Optional[str] = None,
         zerogpu_uuid: Optional[str] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         # Create a conversation/session data container holding tokens and session hash
         conversation = JsonConversation(

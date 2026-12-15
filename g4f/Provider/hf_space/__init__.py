@@ -29,14 +29,14 @@ class HuggingSpace(AsyncGeneratorProvider, ProviderModelMixin):
     ]
 
     @classmethod
-    def get_parameters(cls, **kwargs) -> dict[str, Any]:
+    def get_parameters(cls, **kwargs: Any) -> dict[str, Any]:
         parameters = {}
         for provider in cls.providers:
             parameters = {**parameters, **provider.get_parameters(**kwargs)}
         return parameters
 
     @classmethod
-    def get_models(cls, **kwargs) -> list[str]:
+    def get_models(cls, **kwargs: Any) -> list[str]:
         if not cls.models:
             models = []
             image_models = []
@@ -62,7 +62,7 @@ class HuggingSpace(AsyncGeneratorProvider, ProviderModelMixin):
 
     @classmethod
     async def create_async_generator(
-        cls, model: str, messages: Messages, media: Optional[MediaListType] = None, **kwargs
+        cls, model: str, messages: Messages, media: Optional[MediaListType] = None, **kwargs: Any
     ) -> AsyncResult:
         if not model:
             model = cls.default_vision_model if media is not None else cls.default_model

@@ -27,7 +27,7 @@ class Claude(OpenaiTemplate):
         api_key: Optional[str] = None,
         cookies: Optional[list[Any]] = None,
         base_url: str = base_url,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         api_key = os.environ.get("CLAUDE_COOKIE", api_key)
         cookies = cookies or await get_cookies_async(cls.cookie_domain)

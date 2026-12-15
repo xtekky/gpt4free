@@ -9,7 +9,7 @@ import requests
 from ..template import OpenaiTemplate
 from ...tools.auth import AuthManager
 from ...typing import AsyncResult, Messages
-from typing import Optional
+from typing import Any, Optional
 
 # Tokens from Kilo's OAuth sign-in (the chat UI's Login button) are issued
 # for the AI Gateway only: their audience is ai-gateway.kilo.ai.
@@ -85,7 +85,7 @@ class KiloCode(OpenaiTemplate):
         messages: Messages,
         api_key: Optional[str] = None,
         base_url: Optional[str] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         if base_url is None:
             resolved, _ = AuthManager.resolve_api_key(cls, api_key)

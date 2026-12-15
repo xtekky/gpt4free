@@ -66,7 +66,7 @@ class Client(_BaseClient):
         self,
         provider: Optional[_ProviderType] = None,
         media_provider: Optional[_ProviderType] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
         if self.base_url and provider is None:
@@ -102,7 +102,7 @@ class Completions:
         stop: Optional[Union[list[str], str]] = None,
         ignore_stream: Optional[bool] = False,
         raw: Optional[bool] = False,
-        **kwargs,
+        **kwargs: Any,
     ) -> _stubs.ChatCompletion:
         if isinstance(messages, str):
             messages = [{"role": "user", "content": messages}]
@@ -170,7 +170,7 @@ class Completions:
         return next(fallback(response))
 
     def stream(
-        self, messages: _Messages, model: str = "", **kwargs
+        self, messages: _Messages, model: str = "", **kwargs: Any
     ) -> _types.IterResponse:
         return self.create(messages, model, stream=True, **kwargs)
 
@@ -194,7 +194,7 @@ class Images:
         provider: Optional[_ProviderType] = None,
         response_format: Optional[str] = None,
         proxy: Optional[str] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> _stubs.ImagesResponse:
         """
         Synchronous generate method that runs the async_generate method in an event loop.
@@ -229,7 +229,7 @@ class Images:
         response_format: Optional[str] = None,
         proxy: Optional[str] = None,
         api_key: Optional[str] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> _stubs.ImagesResponse:
         from ..Provider import PollinationsImage
 
@@ -292,7 +292,7 @@ class Images:
         prompt: str,
         prompt_prefix: str = "Generate a image: ",
         api_key: Optional[str] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> _provider_response.MediaResponse:
         messages = [{"role": "user", "content": f"{prompt_prefix}{prompt}"}]
         items: list[_provider_response.MediaResponse] = []
@@ -347,7 +347,7 @@ class Images:
         model: Optional[str] = None,
         provider: Optional[_ProviderType] = None,
         response_format: Optional[str] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> _stubs.ImagesResponse:
         return run_async(
             self.async_create_variation(
@@ -371,7 +371,7 @@ class Images:
         provider: Optional[_ProviderType] = None,
         response_format: Optional[str] = None,
         proxy: Optional[str] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> _stubs.ImagesResponse:
         from ..Provider import OpenaiAccount
 
@@ -499,7 +499,7 @@ class AsyncClient(_BaseClient):
         self,
         provider: Optional[_ProviderType] = None,
         media_provider: Optional[_ProviderType] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
         self.chat: AsyncChat = AsyncChat(self, provider)
@@ -538,7 +538,7 @@ class AsyncCompletions:
         stop: Optional[Union[list[str], str]] = None,
         ignore_stream: Optional[bool] = False,
         raw: Optional[bool] = False,
-        **kwargs,
+        **kwargs: Any,
     ) -> Awaitable[_stubs.ChatCompletion]:
         if isinstance(messages, str):
             messages = [{"role": "user", "content": messages}]
@@ -608,7 +608,7 @@ class AsyncCompletions:
         return _first_and_close(fallback(response))
 
     def stream(
-        self, messages: _Messages, model: str = "", **kwargs
+        self, messages: _Messages, model: str = "", **kwargs: Any
     ) -> AsyncIterator[_stubs.ChatCompletionChunk]:
         return self.create(messages, model, stream=True, **kwargs)
 
@@ -624,7 +624,7 @@ class AsyncImages(Images):
         model: Optional[str] = None,
         provider: Optional[_ProviderType] = None,
         response_format: Optional[str] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> _stubs.ImagesResponse:
         return await self.async_generate(
             prompt, model, provider, response_format, **kwargs
@@ -636,7 +636,7 @@ class AsyncImages(Images):
         model: Optional[str] = None,
         provider: Optional[_ProviderType] = None,
         response_format: Optional[str] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> _stubs.ImagesResponse:
         return await self.async_create_variation(
             image=image,

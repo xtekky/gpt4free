@@ -110,7 +110,7 @@ class OpenCodeFree(AsyncGeneratorProvider, ProviderModelMixin):
     vision_models = ["deepseek-v4.1-flash-free", "mimo-v2.6-flash-free", "nemotron-3.5-super-vl-free"]
 
     @classmethod
-    def get_models(cls, **kwargs) -> list[str]:
+    def get_models(cls, **kwargs: Any) -> list[str]:
         if cls.models:
             return cls.models
         cli = get_cli_path()
@@ -144,7 +144,7 @@ class OpenCodeFree(AsyncGeneratorProvider, ProviderModelMixin):
         messages: Messages,
         media: Optional[MediaListType] = None,
         timeout: int = 600,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         cli = get_cli_path()
         if not cli:

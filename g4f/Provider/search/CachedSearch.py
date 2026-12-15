@@ -13,7 +13,7 @@ from ..helper import format_media_prompt
 from .DDGS import DDGS, SearchResults, SearchResultEntry
 from .SearXNG import SearXNG
 from ... import debug
-from typing import Optional
+from typing import Any, Optional
 
 
 async def search(
@@ -73,7 +73,7 @@ class CachedSearch(AsyncGeneratorProvider, AuthFileMixin):
 
     @classmethod
     async def create_async_generator(
-        cls, model: str, messages: Messages, prompt: Optional[str] = None, **kwargs
+        cls, model: str, messages: Messages, prompt: Optional[str] = None, **kwargs: Any
     ) -> AsyncResult:
         """
         Combines search results with the user prompt, using caching for improved efficiency.

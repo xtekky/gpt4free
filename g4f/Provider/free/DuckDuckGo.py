@@ -706,7 +706,7 @@ class DuckDuckGo(AsyncGeneratorProvider, ProviderModelMixin):
     _live_models: list[Any] = None
 
     @classmethod
-    def get_models(cls, proxy: Optional[str] = None, **kwargs) -> list[Any]:
+    def get_models(cls, proxy: Optional[str] = None, **kwargs: Any) -> list[Any]:
         if cls._live_models:
             return cls._live_models
         if not has_curl_cffi:
@@ -740,7 +740,7 @@ class DuckDuckGo(AsyncGeneratorProvider, ProviderModelMixin):
         media: Optional[MediaListType] = None,
         proxy: Optional[str] = None,
         reasoning_effort: Optional[str] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         model = cls.get_model(model)
         effort = "none"

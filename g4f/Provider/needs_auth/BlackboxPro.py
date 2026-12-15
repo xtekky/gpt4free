@@ -2395,7 +2395,7 @@ class BlackboxPro(AsyncGeneratorProvider, ProviderModelMixin):
         return cls.fallback_models
 
     @classmethod
-    def get_models(cls, **kwargs) -> list[Any]:
+    def get_models(cls, **kwargs: Any) -> list[Any]:
         """
         Returns a list of available models based on authorization status.
         Authorized users get the full list of models.
@@ -2662,7 +2662,7 @@ class BlackboxPro(AsyncGeneratorProvider, ProviderModelMixin):
         max_tokens: int = 1024,
         conversation: Optional[Conversation] = None,
         return_conversation: bool = True,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         model = cls.get_model(model)
         headers = {

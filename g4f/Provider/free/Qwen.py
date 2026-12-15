@@ -288,7 +288,7 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
     ]
 
     @classmethod
-    def get_models(cls, **kwargs) -> list[str]:
+    def get_models(cls, **kwargs: Any) -> list[str]:
         if not cls._models_loaded and has_curl_cffi:
             _token = kwargs.get("token") or kwargs.get("api_key")
             auth = kwargs.get("auth_session")
@@ -435,7 +435,7 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
         return files
 
     @classmethod
-    async def get_args(cls, proxy, **kwargs):
+    async def get_args(cls, proxy, **kwargs: Any):
         grecaptcha = []
 
         async def callback(page: CDPTab):
@@ -717,7 +717,7 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
         return headers
 
     @classmethod
-    async def _auth_context(cls, proxy=None, **kwargs):
+    async def _auth_context(cls, proxy=None, **kwargs: Any):
         """Resolve one credential source; never combine an explicit key with a HAR account."""
         auth = kwargs.get("auth_session")
         token = kwargs.get("token") or kwargs.get("api_key")
@@ -836,7 +836,7 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
         return req_headers
 
     @classmethod
-    async def get_quota(cls, api_key: Optional[str] = None, **kwargs) -> dict[str, Any]:
+    async def get_quota(cls, api_key: Optional[str] = None, **kwargs: Any) -> dict[str, Any]:
         proxy = kwargs.pop("proxy", None)
         auth, headers = await cls._auth_context(proxy, api_key=api_key, **kwargs)
         async with StreamSession(headers=headers) as session:
@@ -1104,7 +1104,7 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
             "t2v",
         ] = "t2t",
         aspect_ratio: Optional[Literal["1:1", "4:3", "3:4", "16:9", "9:16"]] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         """
         chat_type:

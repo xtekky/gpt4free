@@ -91,7 +91,7 @@ class BlackForestLabs_Flux1Dev(AsyncGeneratorProvider, ProviderModelMixin):
         cookies: Optional[dict[str, Any]] = None,
         api_key: Optional[str] = None,
         zerogpu_uuid: str = "[object Object]",
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         async with StreamSession(impersonate="chrome", proxy=proxy) as session:
             prompt = format_media_prompt(messages, prompt)

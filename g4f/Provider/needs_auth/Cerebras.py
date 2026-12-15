@@ -6,7 +6,7 @@ from ..template.OpenaiTemplate import OpenaiTemplate
 from ...typing import AsyncResult, Messages, Cookies
 from ...requests.raise_for_status import raise_for_status
 from ...cookies import get_cookies, get_cookies_async
-from typing import Optional
+from typing import Any, Optional
 
 
 class Cerebras(OpenaiTemplate):
@@ -35,7 +35,7 @@ class Cerebras(OpenaiTemplate):
         messages: Messages,
         api_key: Optional[str] = None,
         cookies: Optional[Cookies] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         if api_key is None:
             if cookies is None:

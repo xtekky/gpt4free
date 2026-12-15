@@ -8,6 +8,7 @@ import time
 
 from ...errors import MissingAuthError
 from ...providers.response import AuthResult
+from typing import Any
 
 
 def parse_access_token(value):
@@ -51,7 +52,7 @@ class AccessTokenAuthMixin:
         )
 
     @classmethod
-    async def create_async_generator(cls, model, messages, **kwargs):
+    async def create_async_generator(cls, model, messages, **kwargs: Any):
         auth = cls._explicit_auth(kwargs)
         if auth is None:
             async for chunk in super().create_async_generator(model, messages, **kwargs):

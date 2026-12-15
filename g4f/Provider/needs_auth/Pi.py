@@ -33,7 +33,7 @@ class Pi(AsyncGeneratorProvider):
         proxy: Optional[str] = None,
         timeout: int = 180,
         conversation_id: Optional[str] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         if cls._headers is None:
             args = await get_args_from_nodriver(cls.url, proxy=proxy, timeout=timeout)

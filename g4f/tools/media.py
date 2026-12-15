@@ -23,7 +23,7 @@ def render_media(
     url: str,
     as_path: bool = False,
     as_base64: bool = False,
-    **kwargs,
+    **kwargs: Any,
 ) -> Union[str, Path]:
     if as_base64 or as_path or url.startswith("/"):
         file = Path(get_bucket_dir(bucket_id, "thumbnail", name))

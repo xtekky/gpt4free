@@ -1989,7 +1989,7 @@ class CDPSession:
         finally:
             self._connection_lost = True
 
-    async def call(self, method: str, _browser_level: bool = False, **params) -> dict[str, Any]:
+    async def call(self, method: str, _browser_level: bool = False, **params: Any) -> dict[str, Any]:
         """Call a CDP method and wait for its result.
 
         On a browser-level socket (flat session mode) the call is routed to

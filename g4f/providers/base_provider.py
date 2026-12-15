@@ -294,7 +294,7 @@ class AsyncProvider(AbstractProvider):
 
     @staticmethod
     @abstractmethod
-    async def create_async(model: str, messages: Messages, **kwargs) -> str:
+    async def create_async(model: str, messages: Messages, **kwargs: Any) -> str:
         """
         Abstract method for creating asynchronous results.
 
@@ -325,7 +325,7 @@ class AsyncGeneratorProvider(AbstractProvider):
     default_reasoning_effort = "none"
 
     @classmethod
-    async def get_quota(cls, api_key: Optional[str] = None, **kwargs) -> dict[str, Any]:
+    async def get_quota(cls, api_key: Optional[str] = None, **kwargs: Any) -> dict[str, Any]:
         """Get the quota information for the API key."""
         if not api_key and cls.needs_auth:
             raise MissingAuthError("API key is required.")
@@ -364,7 +364,7 @@ class AsyncGeneratorProvider(AbstractProvider):
             return {"url": url, "status": 0, "ok": False, "quota": None, "error": str(e)}
 
     @classmethod
-    async def get_health(cls, api_key: Optional[str] = None, **kwargs) -> dict[str, Any]:
+    async def get_health(cls, api_key: Optional[str] = None, **kwargs: Any) -> dict[str, Any]:
         """Check provider availability.
 
         Only ever issues a GET against ``health_url`` (falling back to
@@ -381,10 +381,10 @@ class AsyncGeneratorProvider(AbstractProvider):
             raise MissingAuthError("API key is required.")
         return await cls.probe_health(url, api_key)
 
-    @staticmethod
+    @classmethod
     @abstractmethod
-    async def create_async_generator(
-        model: str, messages: Messages, **kwargs
+    def create_async_generator(
+        cls, model: str, messages: Messages, **kwargs: Any
     ) -> AsyncResult:
         """
         Abstract method for creating an asynchronous generator.
@@ -404,7 +404,7 @@ class AsyncGeneratorProvider(AbstractProvider):
 
 
 class ProviderModelMixin:
-    default_model: str = None
+    default_model: Optional[str] = None
     models: list[str] = []
     model_aliases: Optional[dict[str, str]] = None
     models_count: dict[str, Any] = {}
@@ -417,7 +417,7 @@ class ProviderModelMixin:
     models_tags: dict[str, list[str]] = None
 
     @classmethod
-    def get_models(cls, api_key: Optional[str] = None, **kwargs) -> list[str]:
+    def get_models(cls, api_key: Optional[str] = None, **kwargs: Any) -> list[str]:
         if not cls.models and cls.default_model is not None:
             cls.models = [cls.default_model]
         if not cls.models_loaded and hasattr(cls, "get_cache_file"):
@@ -427,7 +427,7 @@ class ProviderModelMixin:
         return cls.models
 
     @classmethod
-    def get_model(cls, model: str, **kwargs) -> str:
+    def get_model(cls, model: str, **kwargs: Any) -> str:
         if (not model or model == "auto") and cls.default_model is not None:
             return cls.default_model
         if cls.model_aliases is not None and model in cls.model_aliases:
@@ -573,7 +573,7 @@ class AuthFileMixin:
 
 class AsyncAuthedProvider(AsyncGeneratorProvider, AuthFileMixin):
     @classmethod
-    async def on_auth_async(cls, **kwargs) -> AuthResult:
+    async def on_auth_async(cls, **kwargs: Any) -> AuthResult:
         if "api_key" not in kwargs:
             raise MissingAuthError(f"API key is required for {cls.__name__}")
         return AuthResult()
@@ -629,7 +629,7 @@ class AsyncAuthedProvider(AsyncGeneratorProvider, AuthFileMixin):
 
     @classmethod
     async def create_async_generator(
-        cls, model: str, messages: Messages, **kwargs
+        cls, model: str, messages: Messages, **kwargs: Any
     ) -> AsyncResult:
         auth_result: AuthResult = None
         cache_file = cls.get_cache_file()

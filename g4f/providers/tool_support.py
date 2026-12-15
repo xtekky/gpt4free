@@ -348,7 +348,7 @@ class ToolSupportProvider(AsyncGeneratorProvider):
         tool_choice: Optional[Union[str, dict[str, Any]]] = None,
         response_format: Optional[dict[str, Any]] = None,
         provider: Optional[Union[ProviderType, str]] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         if provider is None and ":" in model:
             provider, model = model.split(":", 1)

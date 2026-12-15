@@ -1517,7 +1517,7 @@ class OAuthCallbackHandler(BaseHTTPRequestHandler):
     callback_result: Optional[Dict[str, str]] = None
     callback_error: Optional[str] = None
 
-    def log_message(self, format, *args) -> None:
+    def log_message(self, format, *args: Any) -> None:
         pass
 
     def do_GET(self) -> None:
@@ -2566,7 +2566,7 @@ class AntigravityProvider:
         frequency_penalty: Optional[float] = None,
         seed: Optional[int] = None,
         response_format: Optional[Dict[str, Any]] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncGenerator[Any, Any]:
         if model in Antigravity.model_aliases:
             model = Antigravity.model_aliases[model]
@@ -2916,7 +2916,7 @@ class Antigravity(AsyncGeneratorProvider, ProviderModelMixin):
         return manager
 
     @classmethod
-    def get_models(cls, **kwargs) -> List[str]:
+    def get_models(cls, **kwargs: Any) -> List[str]:
         if not cls.models and cls.has_credentials():
             try:
                 cls.models = run_async(cls._fetch_models())
@@ -2993,7 +2993,7 @@ class Antigravity(AsyncGeneratorProvider, ProviderModelMixin):
         stream: bool = False,
         media: Optional[MediaListType] = None,
         tools: Optional[list[Any]] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         pool = cls._get_account_pool()
         model = cls.model_aliases.get(model, model)

@@ -44,7 +44,7 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
     }
 
     @classmethod
-    async def get_quota(cls, api_key: Optional[str] = None, **kwargs) -> dict[str, Any]:
+    async def get_quota(cls, api_key: Optional[str] = None, **kwargs: Any) -> dict[str, Any]:
         """Get the quota information for the API key."""
         if not api_key:
             from ...tools.run_tools import AuthManager
@@ -59,7 +59,7 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
         raise NotImplementedError("Quota URL is not defined for this provider.")
 
     @classmethod
-    async def get_health(cls, api_key: Optional[str] = None, **kwargs) -> dict[str, Any]:
+    async def get_health(cls, api_key: Optional[str] = None, **kwargs: Any) -> dict[str, Any]:
         """Check provider availability without issuing a chat completion request."""
         if not api_key:
             from ...tools.run_tools import AuthManager
@@ -288,7 +288,7 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
         ],
         extra_body: Optional[dict[str, Any]] = None,
         yield_request: bool = True,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         if api_key is None and cls.api_key is not None:
             api_key = cls.api_key

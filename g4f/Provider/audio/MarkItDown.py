@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import asyncio
 import inspect
-from typing import Optional
+from typing import Any, Optional
 
 try:
     from ...integration.markitdown import MarkItDown as MaItDo, StreamInfo
@@ -22,7 +22,7 @@ class MarkItDown(AsyncGeneratorProvider, ProviderModelMixin):
 
     @classmethod
     async def create_async_generator(
-        cls, model: str, messages: Messages, media: Optional[MediaListType] = None, **kwargs
+        cls, model: str, messages: Messages, media: Optional[MediaListType] = None, **kwargs: Any
     ) -> AsyncResult:
         if media is None:
             raise ValueError("MarkItDown requires media to be provided.")

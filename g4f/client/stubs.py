@@ -17,7 +17,7 @@ except ImportError:
 
     class BaseModel:
         @classmethod
-        def model_construct(cls, **data):
+        def model_construct(cls, **data: Any):
             new = cls()
             for key, value in data.items():
                 setattr(new, key, value)
@@ -27,13 +27,13 @@ except ImportError:
         def __init__(self, field_name) -> None:
             self.field_name = field_name
 
-        def __call__(self, *args, **kwargs):
+        def __call__(self, *args: Any, **kwargs: Any):
             return args[0]
 
 
 class BaseModel(BaseModel):
     @classmethod
-    def model_construct(cls, **data):
+    def model_construct(cls, **data: Any):
         if hasattr(super(), "model_construct"):
             return super().model_construct(**data)
         return cls.construct(**data)
@@ -80,7 +80,7 @@ class UsageModel(BaseModel):
         estimated_cost=None,
         market_cost=None,
         pollen_cost=None,
-        **kwargs,
+        **kwargs: Any,
     ):
         return super().model_construct(
             prompt_tokens=prompt_tokens,
@@ -112,7 +112,7 @@ class ToolCallModel(BaseModel):
     extra_content: Optional[dict[str, Any]] = None
 
     @classmethod
-    def model_construct(cls, function=None, index=0, **kwargs):
+    def model_construct(cls, function=None, index=0, **kwargs: Any):
         # A provider can send the call header before its function delta.
         if function is None:
             return super().model_construct(index=index, **kwargs)

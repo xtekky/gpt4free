@@ -138,7 +138,7 @@ class OpenaiAccount(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixi
     _AUTH_STATE_TTL = 600.0
 
     @classmethod
-    async def on_auth_async(cls, proxy: Optional[str] = None, **kwargs) -> AsyncIterator[Any]:
+    async def on_auth_async(cls, proxy: Optional[str] = None, **kwargs: Any) -> AsyncIterator[Any]:
         """Yield the auth state from the HAR capture or a live browser session.
 
         Without a valid HAR capture (see ``_read_har``), a browser is opened
@@ -192,7 +192,7 @@ class OpenaiAccount(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixi
         cls.delete_cache_file()
 
     @classmethod
-    async def get_quota(cls, **kwargs):
+    async def get_quota(cls, **kwargs: Any):
         auth = cls._explicit_auth(kwargs) or cls.get_auth_result()
         async with StreamSession(
             cookies=auth.cookies, headers=cls._create_headers(auth), impersonate="chrome"
@@ -203,7 +203,7 @@ class OpenaiAccount(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixi
                 return {"id": user.get("id"), "name": user.get("name")}
 
     @classmethod
-    async def get_models(cls, **kwargs) -> list[dict[str, Any]]:
+    async def get_models(cls, **kwargs: Any) -> list[dict[str, Any]]:
         """List the models the account can use (backend-api/models)."""
         auth = cls._explicit_auth(kwargs) or cls.get_auth_result()
         async with StreamSession(
@@ -231,7 +231,7 @@ class OpenaiAccount(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixi
         temporary: bool = False,
         wait_media: bool = True,
         image_timeout: float = 180,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         model = cls.get_model(model)
         image_model = model in cls.image_models

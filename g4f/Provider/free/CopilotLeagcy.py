@@ -106,7 +106,7 @@ class Copilot(AsyncAuthedProvider, ProviderModelMixin):
 
     @classmethod
     async def on_auth_async(
-        cls, cookies: Optional[dict[str, Any]] = None, proxy: Optional[str] = None, **kwargs
+        cls, cookies: Optional[dict[str, Any]] = None, proxy: Optional[str] = None, **kwargs: Any
     ) -> AsyncIterator[Any]:
         if cookies is None:
             cookies = get_fake_cookie() or get_cookies(
@@ -148,7 +148,7 @@ class Copilot(AsyncAuthedProvider, ProviderModelMixin):
         media: Optional[MediaListType] = None,
         conversation: Optional[BaseConversation] = None,
         return_conversation: bool = True,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         if not has_curl_cffi:
             raise MissingRequirementsError(

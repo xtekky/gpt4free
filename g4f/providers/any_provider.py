@@ -30,7 +30,7 @@ from .any_model_map import (
     parents,
     model_aliases,
 )
-from typing import Optional
+from typing import Any, Optional
 
 # Add providers to existing models on map
 PROVIDERS_LIST_2 = [
@@ -113,7 +113,7 @@ class AnyModelProviderMixin(ProviderModelMixin):
         return ignored
 
     @classmethod
-    async def get_models(cls, ignored: list[str] = [], **kwargs) -> list[str]:
+    async def get_models(cls, ignored: list[str] = [], **kwargs: Any) -> list[str]:
         if not cls.models:
             await cls.update_model_map()
         if not ignored:
@@ -410,7 +410,7 @@ class DefaultProvider(AsyncGeneratorProvider, AnyModelProviderMixin):
         media: Optional[MediaListType] = None,
         ignored: list[str] = [],
         api_key: Optional[Union[str, dict[str, str]]] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         providers = []
         is_auto = not model or model == cls.default_model or model == "default"

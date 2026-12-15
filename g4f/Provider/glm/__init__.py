@@ -321,7 +321,7 @@ class GLM(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
     # ── Models ──────────────────────────────────────────────────────────────
 
     @classmethod
-    def get_models(cls, **kwargs) -> list[Any]:
+    def get_models(cls, **kwargs: Any) -> list[Any]:
         if not cls.models:
             if not cls.api_key:
                 # Anonymous guest token; a token captured by login()
@@ -437,7 +437,7 @@ class GLM(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
         reasoning_effort: Optional[str] = None,
         web_search: bool = False,
         conversation: Optional[JsonConversation] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         cls.get_models()
         try:

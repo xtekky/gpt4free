@@ -28,7 +28,7 @@ class Cohere(AsyncGeneratorProvider, ProviderModelMixin):
     default_model = "command-r-plus"
 
     @classmethod
-    def get_models(cls, api_key: Optional[str] = None, **kwargs):
+    def get_models(cls, api_key: Optional[str] = None, **kwargs: Any):
         if not cls.models:
             if not api_key:
                 api_key = AuthManager.load_api_key(cls)
@@ -66,7 +66,7 @@ class Cohere(AsyncGeneratorProvider, ProviderModelMixin):
         stream: bool = True,
         headers: Optional[dict[str, Any]] = None,
         impersonate: Optional[str] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         if api_key is None:
             raise MissingAuthError('Add a "api_key"')

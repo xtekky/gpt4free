@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 
 from ..template import OpenaiTemplate
-from typing import Optional
+from typing import Any, Optional
 
 
 def get_base_url() -> str:
@@ -32,7 +32,7 @@ class OmniRoute(OpenaiTemplate):
     models: list[str] = []
 
     @classmethod
-    def get_models(cls, api_key: Optional[str] = None, **kwargs) -> list[str]:
+    def get_models(cls, api_key: Optional[str] = None, **kwargs: Any) -> list[str]:
         if cls.models:
             return cls.models
         timeout = kwargs.pop("timeout", 2)

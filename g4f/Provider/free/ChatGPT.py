@@ -9,7 +9,7 @@ from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
 from ..helper import get_last_user_message
 from ...providers.response import JsonConversation, FinishReason
 from ... import debug
-from typing import Optional
+from typing import Any, Optional
 
 class Conversation(JsonConversation):
     """Holds the ids of the browser chat session.
@@ -78,7 +78,7 @@ class ChatGPT(AsyncGeneratorProvider, ProviderModelMixin):
         timeout: int = 180,
         conversation: Optional[Conversation] = None,
         return_conversation: bool = True,
-        **kwargs,
+        **kwargs: Any,
     ) -> AsyncResult:
         model = cls.get_model(model)
         prompt = get_last_user_message(messages)

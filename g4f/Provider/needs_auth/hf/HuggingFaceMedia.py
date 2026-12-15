@@ -31,7 +31,7 @@ class HuggingFaceMedia(AsyncGeneratorProvider, ProviderModelMixin):
     task_mapping: dict[str, str] = {}
 
     @classmethod
-    def get_models(cls, **kwargs) -> list[str]:
+    def get_models(cls, **kwargs: Any) -> list[str]:
         if not cls.models:
             url = "https://huggingface.co/api/models?inference=warm&expand[]=inferenceProviderMapping"
             response = requests.get(url, timeout=kwargs.get("timeout", 15))
@@ -136,7 +136,7 @@ class HuggingFaceMedia(AsyncGeneratorProvider, ProviderModelMixin):
         width: Optional[int] = None,
         # Video Generation
         resolution: str = "480p",
-        **kwargs,
+        **kwargs: Any,
     ):
         if not api_key:
             raise MissingAuthError('Add a "api_key"')
