@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import json
+import sys
 import unittest
 from unittest.mock import AsyncMock, patch
 
@@ -11,6 +12,10 @@ from g4f.Provider.needs_auth.Grok import Grok
 from g4f.Provider.free import Copilot as copilot_module
 from g4f.Provider.free.Copilot import Copilot
 from g4f.Provider.local.Ollama import Ollama
+
+# The module itself: on Python 3.10 a dotted patch target resolves
+# g4f.Provider.local.Ollama through the package attribute, the Local class.
+ollama_module = sys.modules[Ollama.__module__]
 from g4f.errors import MissingAuthError
 from g4f.providers.response import AuthResult
 
@@ -76,8 +81,8 @@ class TestOllamaLogin(unittest.IsolatedAsyncioTestCase):
         ])
         with patch("g4f.requests.get_nodriver", new_callable=AsyncMock,
                    return_value=(FakeBrowser(page), AsyncMock())), \
-                patch("g4f.Provider.local.Ollama.get_cookies_dir") as cookies_dir, \
-                patch("g4f.Provider.local.Ollama.set_cookies") as set_cookies:
+                patch.object(ollama_module, "get_cookies_dir") as cookies_dir, \
+                patch.object(ollama_module, "set_cookies") as set_cookies:
             import tempfile
             with tempfile.TemporaryDirectory() as tmp:
                 cookies_dir.return_value = tmp
