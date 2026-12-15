@@ -34,6 +34,7 @@ else:
 from typing import AsyncGenerator, Any, Optional
 from functools import partialmethod
 import asyncio
+import inspect
 import json
 from ..cookies import BrowserConfig
 from .tracking import start_request
@@ -275,7 +276,7 @@ if has_curl_cffi and has_curl_ws:
                 inner_close = getattr(self.inner, "close", None)
                 if inner_close is not None:
                     result = inner_close()
-                    if asyncio.iscoroutine(result):
+                    if inspect.iscoroutine(result):
                         await result
                 self.inner = None
 

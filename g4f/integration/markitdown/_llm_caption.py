@@ -2,6 +2,7 @@ from typing import BinaryIO, Union, Awaitable
 import base64
 import mimetypes
 import asyncio
+import inspect
 from markitdown._stream_info import StreamInfo
 
 
@@ -48,7 +49,7 @@ def llm_caption(
 
     # Call the OpenAI API
     response = client.chat.completions.create(model=model, messages=messages)
-    if asyncio.iscoroutine(response):
+    if inspect.iscoroutine(response):
 
         async def read_content(response):
             response = await response

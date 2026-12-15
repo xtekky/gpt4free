@@ -11,6 +11,7 @@ import unittest
 import g4f
 from g4f import ChatCompletion
 from g4f.client import AsyncClient, Client
+from g4f.providers.asyncio import is_coroutine, to_async_iterator, to_sync_generator
 from g4f.providers.response import JsonResponse
 from .mocks import ProviderMock, AsyncProviderMock, AsyncGeneratorProviderMock
 
@@ -181,6 +182,43 @@ class TestProviderCleanup(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "failed source"):
             await anext(stream)
         self.assertEqual(closed, [True])
+
+
+class TestIteratorBridges(unittest.IsolatedAsyncioTestCase):
+    """Regression: asyncio.iscoroutine() is True for plain generators on
+    Python 3.10, so to_async_iterator() tried to await a sync generator
+    (TypeError: object generator can't be used in 'await' expression)."""
+
+    async def test_to_async_iterator_sync_generator(self):
+        def source():
+            yield "a"
+            yield "b"
+
+        self.assertFalse(is_coroutine(source()))
+        self.assertEqual([item async for item in to_async_iterator(source())], ["a", "b"])
+
+    async def test_to_async_iterator_coroutine(self):
+        async def value():
+            return "a"
+
+        self.assertTrue(is_coroutine(value()))
+        self.assertEqual([item async for item in to_async_iterator(value())], ["a"])
+
+    async def test_to_async_iterator_async_generator_and_list(self):
+        async def source():
+            yield "a"
+            yield "b"
+
+        self.assertEqual([item async for item in to_async_iterator(source())], ["a", "b"])
+        self.assertEqual([item async for item in to_async_iterator(["a", "b"])], ["a", "b"])
+        self.assertEqual([item async for item in to_async_iterator("a")], ["a"])
+
+    def test_to_sync_generator_sync_generator(self):
+        def source():
+            yield "a"
+            yield "b"
+
+        self.assertEqual(list(to_sync_generator(source())), ["a", "b"])
 
 
 if __name__ == "__main__":

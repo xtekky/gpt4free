@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import json
 import asyncio
+import inspect
 import uvicorn
 import secrets
 import os
@@ -2421,7 +2422,7 @@ class Api:
                 md = MarkItDown()
                 result = md.convert_url(url)
                 text = result.text_content
-                if asyncio.iscoroutine(text):
+                if inspect.iscoroutine(text):
                     text = await text
                 return Response(text, media_type="text/plain")
             except ImportError as e:
@@ -2476,7 +2477,7 @@ class Api:
                 md = MarkItDown()
                 result = md.convert_url(url)
                 text = result.text_content
-                if asyncio.iscoroutine(text):
+                if inspect.iscoroutine(text):
                     text = await text
                 return JSONResponse(
                     {"text": text, "title": result.title, "url": url},

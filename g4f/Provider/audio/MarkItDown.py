@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import asyncio
+import inspect
 
 try:
     from ...integration.markitdown import MarkItDown as MaItDo, StreamInfo
@@ -39,7 +40,7 @@ class MarkItDown(AsyncGeneratorProvider, ProviderModelMixin):
                         file,
                         stream_info=StreamInfo(filename=filename) if filename else None,
                     )
-                if asyncio.iscoroutine(result.text_content):
+                if inspect.iscoroutine(result.text_content):
                     text = await result.text_content
                 else:
                     text = result.text_content
@@ -47,7 +48,7 @@ class MarkItDown(AsyncGeneratorProvider, ProviderModelMixin):
                 copyfile = get_tempfile(file, filename)
                 try:
                     result = md.convert(copyfile)
-                    if asyncio.iscoroutine(result.text_content):
+                    if inspect.iscoroutine(result.text_content):
                         text = await result.text_content
                     else:
                         text = result.text_content

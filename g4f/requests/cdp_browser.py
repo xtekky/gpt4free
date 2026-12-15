@@ -15,6 +15,7 @@ tabs in parallel without serialising on a lock.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import re
 import time
@@ -511,7 +512,7 @@ class CDPTab:
                     evt = _CdpEvent(event)
                     try:
                         result = callback(evt, page=self)
-                        if asyncio.iscoroutine(result):
+                        if inspect.iscoroutine(result):
                             await result
                     except Exception as e:
                         debug.error(f"CDP event handler error: {e}")
