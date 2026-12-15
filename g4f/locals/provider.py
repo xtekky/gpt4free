@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 
 from gpt4all import GPT4All
-from .models import get_models
+from .models import get_models, resolve_model_name
 from ..typing import Messages
 from ..providers.helper import to_string
 from typing import Any, Iterator, Optional
@@ -41,8 +41,12 @@ class LocalProvider:
         global MODEL_LIST
         if MODEL_LIST is None:
             MODEL_LIST = get_models()
-        if model not in MODEL_LIST:
+        # Tolerate legacy truncated names (e.g. "qwen2") from before the
+        # get_model_name fix; see resolve_model_name.
+        resolved = resolve_model_name(MODEL_LIST, model)
+        if resolved is None:
             raise ValueError(f'Model "{model}" not found / not yet implemented')
+        model = resolved
 
         model_info = MODEL_LIST[model]
         model_file = model_info["path"]

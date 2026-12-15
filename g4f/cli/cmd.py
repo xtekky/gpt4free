@@ -16,9 +16,11 @@ again).
 Model selection, in order: ``--provider``/``--model`` flags,
 ``G4F_CMD_PROVIDER``/``G4F_CMD_MODEL`` environment variables, then
 gpt4free's own local model stack (the ``Local`` provider, GPT4All GGUF
-models via ``g4f[local]``). Any provider name works, e.g. ``Ollama`` or
-``LlamaCpp`` for other local servers. There is no command allowlist: the
-confirmation prompt is the guard.
+models via ``g4f[local]``) with Llama 3.2 3B as the default model
+(1.92 GB download, 4 GB RAM) instead of the catalog's first entry.
+Any provider name works, e.g. ``Ollama`` or ``LlamaCpp`` for other
+local servers. There is no command allowlist: the confirmation prompt
+is the guard.
 """
 
 from __future__ import annotations
@@ -32,6 +34,12 @@ import sys
 from typing import Any, Callable, Optional
 
 DEFAULT_PROVIDER = "Local"
+# Default model for `g4f cmd` with the own local stack: Llama 3.2 3B
+# (1.92 GB, 4 GB RAM) rather than the catalog's first entry
+# (Qwen2.5-Coder-7B, 4.43 GB / 8 GB RAM). Full catalog name, i.e. the
+# GGUF filename minus the extension. Scoped to `g4f cmd`; the Local
+# provider's general default is unchanged.
+DEFAULT_MODEL = "Llama-3.2-3B-Instruct-Q4_0"
 
 AskModel = Callable[[list[dict[str, str]]], str]
 Runner = Callable[[str], "tuple[int, str]"]
@@ -65,7 +73,10 @@ def get_cmd_parser(exit_on_error: bool = True) -> argparse.ArgumentParser:
         "-m",
         "--model",
         default=os.environ.get("G4F_CMD_MODEL"),
-        help="Model name (default: provider default). Env: G4F_CMD_MODEL",
+        help=(
+            "Model name (default: Llama 3.2 3B for the Local provider, "
+            "otherwise the provider default). Env: G4F_CMD_MODEL"
+        ),
     )
     parser.add_argument(
         "-y",
@@ -128,6 +139,43 @@ def extract_command(text: str) -> str:
     return command
 
 
+def resolve_cmd_model(
+    provider: str,
+    model: Optional[str],
+    catalog: Optional[Any] = None,
+) -> tuple[Optional[str], Optional[str]]:
+    """Effective model for `g4f cmd`; returns ``(model, note)``.
+
+    An explicit ``--model``/``G4F_CMD_MODEL`` always wins, and other
+    providers keep their own default. For the own local stack without a
+    model, default to Llama 3.2 3B, checked against the local catalog:
+    if it is not in the catalog at runtime, fall back to the catalog's
+    first entry with a note. If the catalog cannot be loaded, still use
+    the default name (the provider reports the real error then).
+    """
+    if model or provider.lower() != DEFAULT_PROVIDER.lower():
+        return model, None
+    if catalog is None:
+        try:
+            from ..locals.models import get_models
+
+            catalog = get_models()
+        except Exception:
+            return DEFAULT_MODEL, None
+    names = list(catalog)
+    if DEFAULT_MODEL in names:
+        return DEFAULT_MODEL, None
+    for name in names:
+        if name.lower() == DEFAULT_MODEL.lower():
+            return name, None
+    if names:
+        return names[0], (
+            f"g4f cmd: {DEFAULT_MODEL} not in the local model catalog, "
+            f"falling back to {names[0]}."
+        )
+    return DEFAULT_MODEL, None
+
+
 def default_ask_model(provider: str, model: Optional[str]) -> AskModel:
     def ask(messages: list[dict[str, str]]) -> str:
         from ..client import Client
@@ -171,7 +219,10 @@ def run_cmd_args(
     out = out if out is not None else sys.stdout
     description = " ".join(args.description)
     if ask_model is None:
-        ask_model = default_ask_model(args.provider, args.model)
+        model, note = resolve_cmd_model(args.provider, args.model)
+        if note:
+            print(note, file=sys.stderr)
+        ask_model = default_ask_model(args.provider, model)
 
     failed_command: Optional[str] = None
     error_output = ""
