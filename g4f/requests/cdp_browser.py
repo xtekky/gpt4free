@@ -19,7 +19,7 @@ import inspect
 import json
 import re
 import time
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, cast
 
 from .cdp import CDPSession, acquire_shared_browser_ref, release_shared_browser_ref
 from ..cookies import BrowserConfig
@@ -35,19 +35,19 @@ class _CdpNetwork:
     """Shim for ``nodriver.cdp.network`` commands used via ``page.send()``."""
 
     @staticmethod
-    def enable():
+    def enable() -> dict[str, Any]:
         return {"method": "Network.enable", "params": {}}
 
     @staticmethod
-    def get_cookies(urls: Optional[List[str]] = None):
-        params = {}
+    def get_cookies(urls: Optional[List[str]] = None) -> dict[str, Any]:
+        params: dict[str, Any] = {}
         if urls:
             params["urls"] = urls
         return {"method": "Network.getCookies", "params": params}
 
     @staticmethod
-    def delete_cookies(name: Optional[str] = None, domain: Optional[str] = None, path: Optional[str] = None):
-        params = {}
+    def delete_cookies(name: Optional[str] = None, domain: Optional[str] = None, path: Optional[str] = None) -> dict[str, Any]:
+        params: dict[str, Any] = {}
         if name:
             params["name"] = name
         if domain:
@@ -57,7 +57,7 @@ class _CdpNetwork:
         return {"method": "Network.deleteCookies", "params": params}
 
     @staticmethod
-    def set_cookies(cookies: Optional[list[Any]] = None):
+    def set_cookies(cookies: Optional[list[Any]] = None) -> dict[str, Any]:
         return {"method": "Network.setCookies", "params": {"cookies": cookies or []}}
 
     # Event types used by providers as hashable identifiers
@@ -121,13 +121,13 @@ class _CdpFetch:
 
     # Nested types used by GLM captcha solver
     class RequestPattern:
-        def __init__(self, request_stage=None, url_pattern=None, resource_type=None) -> None:
+        def __init__(self, request_stage: Optional[str] = None, url_pattern: Optional[str] = None, resource_type: Optional[str] = None) -> None:
             self.request_stage = request_stage
             self.url_pattern = url_pattern
             self.resource_type = resource_type
 
-        def to_dict(self):
-            d = {}
+        def to_dict(self) -> dict[str, Any]:
+            d: dict[str, Any] = {}
             if self.request_stage is not None:
                 d["requestStage"] = self.request_stage
             if self.url_pattern is not None:
@@ -145,7 +145,7 @@ class _CdpFetch:
             self.name = name
             self.value = value
 
-        def to_dict(self):
+        def to_dict(self) -> dict[str, Any]:
             return {"name": self.name, "value": self.value}
 
 
@@ -178,8 +178,10 @@ cdp = _CdpShim
 class CookieParam:
     """Emulates ``zendriver.cdp.network.CookieParam``."""
 
-    def __init__(self, name=None, value=None, url=None, domain=None, path=None,
-                 secure=None, http_only=None, same_site=None, expires=None) -> None:
+    def __init__(self, name: Optional[str] = None, value: Optional[str] = None, url: Optional[str] = None,
+                 domain: Optional[str] = None, path: Optional[str] = None, secure: Optional[bool] = None,
+                 http_only: Optional[bool] = None, same_site: Optional[str] = None,
+                 expires: Optional[float] = None) -> None:
         self.name = name
         self.value = value
         self.url = url
@@ -205,7 +207,7 @@ class CookieParam:
         )
 
     def to_cdp_dict(self) -> dict[str, Any]:
-        d = {}
+        d: dict[str, Any] = {}
         if self.name is not None:
             d["name"] = self.name
         if self.value is not None:
@@ -339,7 +341,7 @@ class CDPTab:
 
     # -- core navigation --------------------------------------------------
 
-    async def get(self, url: str):
+    async def get(self, url: str) -> "CDPTab":
         """Navigate this tab to *url* (emulates ``browser.get(url)``)."""
         await self._session.navigate(url)
         return self
@@ -357,12 +359,12 @@ class CDPTab:
     async def evaluate(self, expression: str, return_by_value: bool = True,
                        await_promise: bool = False) -> Any:
         """Evaluate JS — emulates ``page.evaluate(js, return_by_value=, await_promise=)``."""
-        params = {
-            "expression": expression,
-            "returnByValue": return_by_value,
-            "awaitPromise": await_promise,
-        }
-        res = await self._session.call("Runtime.evaluate", **params)
+        res = await self._session.call(
+            "Runtime.evaluate",
+            expression=expression,
+            returnByValue=return_by_value,
+            awaitPromise=await_promise,
+        )
         result = res.get("result", {})
         if result.get("type") == "object" and result.get("subtype") == "error":
             raise RuntimeError(f"JS evaluation error: {result.get('description', '')}")
@@ -370,7 +372,7 @@ class CDPTab:
             return result.get("value")
         # If not returnByValue, wrap in a simple object with .value
         class _EvalResult:
-            def __init__(self, val) -> None:
+            def __init__(self, val: Any) -> None:
                 self.value = val
         return _EvalResult(result.get("value"))
 
@@ -453,11 +455,11 @@ class CDPTab:
 
     async def get_content(self) -> str:
         """Return the page's HTML content (emulates ``page.get_content()``)."""
-        return await self._session.evaluate_js("document.documentElement.outerHTML")
+        return cast(str, await self._session.evaluate_js("document.documentElement.outerHTML"))
 
     # -- CDP command sending (emulates ``page.send(cdp_command)``) --------
 
-    async def send(self, command):
+    async def send(self, command: Any) -> Any:
         """Send a CDP command.
 
         *command* can be:
@@ -466,7 +468,7 @@ class CDPTab:
         - A string (raw method name)
         """
         if isinstance(command, dict):
-            method = command.get("method")
+            method = cast(str, command.get("method"))
             params = command.get("params", {})
             return await self._session.call(method, **params)
         elif isinstance(command, str):
@@ -477,7 +479,7 @@ class CDPTab:
             try:
                 cmd_dict = next(command)
                 if isinstance(cmd_dict, dict):
-                    method = cmd_dict.get("method")
+                    method = cast(str, cmd_dict.get("method"))
                     params = cmd_dict.get("params", {})
                     response = await self._session.call(method, **params)
                     try:
@@ -491,7 +493,7 @@ class CDPTab:
 
     # -- event handlers (emulates ``page.add_handler(event_type, callback)``) --
 
-    def add_handler(self, event_type, callback: Callable[..., Any]) -> None:
+    def add_handler(self, event_type: Any, callback: Callable[..., Any]) -> None:
         """Register a persistent event handler.
 
         *event_type* can be a string (CDP method name) or a class from our
@@ -563,10 +565,10 @@ class _CdpEvent:
             if snake != key and not hasattr(self, snake):
                 setattr(self, snake, getattr(self, key))
 
-    def __getitem__(self, key):
+    def __getitem__(self, key: str) -> Any:
         return self._raw[key]
 
-    def get(self, key, default=None):
+    def get(self, key: str, default: Any = None) -> Any:
         return self._raw.get(key, default)
 
     def __repr__(self) -> str:
@@ -586,13 +588,13 @@ class _DictAttr:
             else:
                 setattr(self, key, value)
 
-    def __getitem__(self, key):
+    def __getitem__(self, key: str) -> Any:
         return self._raw[key]
 
-    def get(self, key, default=None):
+    def get(self, key: str, default: Any = None) -> Any:
         return self._raw.get(key, default)
 
-    def items(self):
+    def items(self) -> Any:
         return self._raw.items()
 
     def __repr__(self) -> str:
@@ -681,6 +683,6 @@ class _BrowserCookies:
         tab = await self._browser.get("about:blank")
         try:
             res = await tab._session.call("Network.getCookies")
-            return res.get("cookies", [])
+            return cast(list[Any], res.get("cookies", []))
         finally:
             await tab.close()

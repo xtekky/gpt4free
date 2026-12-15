@@ -73,7 +73,7 @@ import traceback
 import types
 import builtins as _builtins
 from pathlib import Path
-from typing import Any, Dict, FrozenSet, List, Optional, Tuple, Type
+from typing import Any, Callable, Dict, FrozenSet, Iterator, List, Optional, Tuple, Type, cast
 from .. import debug
 from ..files import secure_filename
 from ..config import CONFIG_DIR
@@ -231,7 +231,7 @@ def _encrypt_data(data: bytes, workspace_secret: str) -> bytes:
     key = _derive_key(workspace_secret)
     nonce = os.urandom(12)
     aesgcm = AESGCM(key)
-    ciphertext = aesgcm.encrypt(nonce, data, None)
+    ciphertext: bytes = aesgcm.encrypt(nonce, data, None)
     return nonce + ciphertext
 
 
@@ -249,7 +249,8 @@ def _decrypt_data(blob: bytes, workspace_secret: str) -> Optional[bytes]:
     ciphertext = blob[12:]
     aesgcm = AESGCM(key)
     try:
-        return aesgcm.decrypt(nonce, ciphertext, None)
+        decrypted: bytes = aesgcm.decrypt(nonce, ciphertext, None)
+        return decrypted
     except Exception:
         return None
 
@@ -266,7 +267,7 @@ def _decrypt_json(blob: bytes, workspace_secret: str) -> Optional[dict[str, Any]
     if raw is None:
         return None
     try:
-        return json.loads(raw.decode("utf-8"))
+        return cast(dict[str, Any], json.loads(raw.decode("utf-8")))
     except (json.JSONDecodeError, UnicodeDecodeError):
         return None
 
@@ -292,7 +293,7 @@ def _encrypt_json_file(obj: dict[str, Any], workspace_secret: str) -> bytes:
     key = _derive_key(workspace_secret)
     nonce = os.urandom(12)
     aesgcm = AESGCM(key)
-    ciphertext = aesgcm.encrypt(nonce, raw, None)
+    ciphertext: bytes = aesgcm.encrypt(nonce, raw, None)
     return b"G4FENC" + b"\x01" + nonce + ciphertext
 
 
@@ -305,7 +306,7 @@ def _decrypt_json_file(data: bytes, workspace_secret: str) -> Optional[dict[str,
     if not _is_encrypted_blob(data):
         # Plaintext fallback — old files stored before encryption
         try:
-            return json.loads(data.decode("utf-8"))
+            return cast(dict[str, Any], json.loads(data.decode("utf-8")))
         except (json.JSONDecodeError, UnicodeDecodeError):
             return None
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -318,8 +319,8 @@ def _decrypt_json_file(data: bytes, workspace_secret: str) -> Optional[dict[str,
     key = _derive_key(workspace_secret)
     aesgcm = AESGCM(key)
     try:
-        raw = aesgcm.decrypt(nonce, ciphertext, None)
-        return json.loads(raw.decode("utf-8"))
+        raw: bytes = aesgcm.decrypt(nonce, ciphertext, None)
+        return cast(dict[str, Any], json.loads(raw.decode("utf-8")))
     except Exception:
         return None
 
@@ -366,7 +367,7 @@ def save_secret_conversation(user_id: str, conversation: dict[str, Any], workspa
     return {"saved": True, "id": conv_id, "path": str(conv_file.name), "encrypted": bool(workspace_secret or client_blob)}
 
 
-def _decode_client_blob(blob) -> Optional[bytes]:
+def _decode_client_blob(blob: Any) -> Optional[bytes]:
     """Decode a base64 ciphertext blob uploaded by an end-to-end client.
 
     Returns ``None`` when *blob* is absent or not valid base64, so callers
@@ -418,7 +419,7 @@ def list_secret_conversations(user_id: str) -> list[Any]:
     index_file = conv_dir / "index.json"
     if index_file.exists():
         try:
-            return json.loads(index_file.read_text(encoding="utf-8"))
+            return cast(list[Any], json.loads(index_file.read_text(encoding="utf-8")))
         except (json.JSONDecodeError, OSError):
             return []
     return []
@@ -745,7 +746,7 @@ class _LimitedStringIO(io.StringIO):
 
 
 @contextlib.contextmanager
-def _limited_depth(max_depth: int):
+def _limited_depth(max_depth: int) -> Iterator[None]:
     """Bound the Python call depth of the *current thread* to *max_depth*.
 
     A profile hook counts calls in this thread only. ``sys.setrecursionlimit``
@@ -759,7 +760,7 @@ def _limited_depth(max_depth: int):
         return
     depth = 0
 
-    def hook(frame, event, arg):
+    def hook(frame: types.FrameType, event: str, arg: Any) -> None:
         nonlocal depth
         if event == "call":
             depth += 1
@@ -1004,7 +1005,7 @@ def _make_restricted_os() -> types.ModuleType:
     return shim
 
 
-def _make_restricted_import(allowed: FrozenSet[str]):
+def _make_restricted_import(allowed: FrozenSet[str]) -> Callable[..., Any]:
     """Return a ``__import__`` replacement that only allows *allowed* modules."""
     original = _builtins.__import__
 
@@ -1039,7 +1040,7 @@ def _make_restricted_import(allowed: FrozenSet[str]):
         }
     )
 
-    def _restricted_import(name, globals=None, locals=None, fromlist=(), level=0):
+    def _restricted_import(name: str, globals: Optional[Dict[str, Any]] = None, locals: Optional[Dict[str, Any]] = None, fromlist: Any = (), level: int = 0) -> Any:
         if level > 0:
             raise ImportError(
                 "Relative imports are not allowed inside a .pa.py sandbox."
@@ -1051,14 +1052,14 @@ def _make_restricted_import(allowed: FrozenSet[str]):
             if name == "os":
                 return _os_shim
             # Handle "os.submodule" — try to resolve from the shim
-            obj = _os_shim
+            shim_obj: Any = _os_shim
             for part in name.split(".")[1:]:
-                obj = getattr(obj, part, None)
-                if obj is None:
+                shim_obj = getattr(shim_obj, part, None)
+                if shim_obj is None:
                     raise ImportError(
                         f"'{name}' is not available in the restricted os shim."
                     )
-            return obj
+            return shim_obj
         if base not in allowed:
             # Before rejecting, check if it's a workspace module (sibling .py file).
             workspace = get_workspace_dir()
@@ -1069,14 +1070,14 @@ def _make_restricted_import(allowed: FrozenSet[str]):
                 # Handle submodule imports (e.g. "pkg.sub")
                 if name != base:
                     # Try to resolve the full dotted path from the loaded module
-                    obj = ws_module
+                    sub_obj: Any = ws_module
                     for part in name.split(".")[1:]:
-                        obj = getattr(obj, part, None)
-                        if obj is None:
+                        sub_obj = getattr(sub_obj, part, None)
+                        if sub_obj is None:
                             raise ImportError(
                                 f"Cannot find submodule '{name}' in workspace module '{base}'."
                             )
-                    return obj
+                    return sub_obj
                 return ws_module
             raise ImportError(
                 f"Import of '{name}' is not allowed in safe execution mode.\n"
@@ -1125,7 +1126,7 @@ def _make_safe_globals(
     }
 
     # Provide a workspace-scoped open()
-    def _safe_open(file, mode="r", *args: Any, **kwargs: Any):
+    def _safe_open(file: Any, mode: str = "r", *args: Any, **kwargs: Any) -> Any:
         """open() restricted to the workspace directory."""
         path = Path(file)
         if not path.is_absolute():
@@ -1361,7 +1362,7 @@ def load_pa_provider(file_path: "str | Path") -> Optional[Type[Any]]:
     # Prefer an explicit 'Provider' name
     provider_class = result.locals.get("Provider")
     if provider_class is not None:
-        return provider_class
+        return cast(Type[Any], provider_class)
 
     # Fall back to any class that looks like a provider
     for obj in result.locals.values():
@@ -1495,9 +1496,9 @@ class PaProviderRegistry:
                 models_list = list(getattr(cls, "models") or [])
         except Exception:
             pass
-        relative_path = pa_path.relative_to(directory).as_posix()
+        relative_path: Optional[str] = pa_path.relative_to(directory).as_posix()
         debug.log(f"Loaded PA provider: {provider_id} ({relative_path})")
-        if is_hidden_file(relative_path):
+        if relative_path is not None and is_hidden_file(relative_path):
             relative_path = None
         return (
             provider_id,
@@ -1530,6 +1531,7 @@ class PaProviderRegistry:
                     provider_id = self._make_id(pa_path)
                     cached = self._entries_by_id.get(provider_id)
                     cached_file = self._file_stats.get(provider_id)
+                    entry: Optional[tuple[Any, ...]]
                     if (
                         cached is not None
                         and cached[5] is not None
@@ -1578,7 +1580,7 @@ class PaProviderRegistry:
             if entry is None:
                 return None
             if entry[5] is not None:
-                return entry[5]
+                return cast(Type[Any], entry[5])
             path = self._paths.get(provider_id)
             if path is None:
                 return None

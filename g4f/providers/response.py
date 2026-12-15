@@ -564,7 +564,7 @@ class ImagePreview(HiddenResponse, ImageResponse):
 
 
 class PreviewResponse(HiddenResponse):
-    def __init__(self, data: str) -> None:
+    def __init__(self, data: Any) -> None:
         """Initialize with data."""
         self.data = data
 

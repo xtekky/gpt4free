@@ -9,7 +9,7 @@ import traceback
 
 
 from pathlib import Path
-from typing import Any, TYPE_CHECKING, Optional, List, Dict
+from typing import Any, TYPE_CHECKING, Optional, List, Dict, Union, cast
 
 try:
     import aiohttp
@@ -89,7 +89,7 @@ class ConversationManager:
         self.history.append({"role": role, "content": content})
 
     def get_messages(self) -> List[Dict[str, str]]:
-        result = []
+        result: List[Dict[str, str]] = []
         for item in self.history[-self.max_messages :]:
             if item.get("role") in ["user", "system"] or result:
                 result.append(item)
@@ -98,7 +98,7 @@ class ConversationManager:
 
 async def stream_response(
     client: "AsyncClient",
-    input_text,
+    input_text: Any,
     conversation: ConversationManager,
     output_file: Optional[Path] = None,
     instructions: Optional[str] = None,
@@ -112,19 +112,17 @@ async def stream_response(
 
     conversation.add_message("user", input_text)
 
-    create_args = {
-        "model": conversation.model,
-        "messages": conversation.get_messages(),
-        "stream": True,
-        "media": media,
-        "conversation": conversation.conversation,
-    }
-
     from g4f.providers.response import MediaResponse, is_content
+    from g4f.typing import Messages
 
     response_tokens = []
     last_chunk = None
-    async for chunk in client.chat.completions.create(**create_args):
+    async for chunk in client.chat.completions.stream(
+        model=cast(str, conversation.model),
+        messages=cast(Messages, conversation.get_messages()),
+        media=media,
+        conversation=conversation.conversation,
+    ):
         last_chunk = chunk
         delta = chunk.choices[0].delta.content
         if not delta:
@@ -139,7 +137,7 @@ async def stream_response(
     print()
 
     if last_chunk and hasattr(last_chunk, "conversation"):
-        conversation.conversation = last_chunk.conversation
+        conversation.conversation = cast("JsonConversation", last_chunk.conversation)
 
     media_chunk = next(
         (t for t in response_tokens if isinstance(t, MediaResponse)), None
@@ -166,7 +164,10 @@ async def stream_response(
 
 
 async def save_content(
-    content, media: Optional["MediaResponse"], filepath: str, allowed_types=None
+    content: Any,
+    media: Optional["MediaResponse"],
+    filepath: str,
+    allowed_types: Optional[List[str]] = None,
 ) -> bool:
     global aiohttp
     if media:
@@ -270,7 +271,7 @@ def get_parser(exit_on_error: bool = True) -> argparse.ArgumentParser:
     return parser
 
 
-async def run_args(input_val, args) -> None:
+async def run_args(input_val: Any, args: argparse.Namespace) -> None:
     if args.output is not None:
         args.output = Path(args.output)
     if args.conversation_file is not None:
@@ -314,6 +315,7 @@ async def run_args(input_val, args) -> None:
                 print(f"- {m}")
             return
 
+        output_target: Optional[Path]
         if isinstance(args.edit, Path):
             file_to_edit = args.edit
             if not file_to_edit.exists():
@@ -337,10 +339,12 @@ async def run_args(input_val, args) -> None:
         sys.exit(1)
 
 
-async def async_run_client_args(args, exit_on_error=True):
+async def async_run_client_args(
+    args: argparse.Namespace, exit_on_error: bool = True
+) -> None:
     global aiohttp
     input_txt = ""
-    media = []
+    media: List[Any] = []
     rest = 0
 
     if aiohttp is None:
@@ -367,7 +371,7 @@ async def async_run_client_args(args, exit_on_error=True):
 
                         raise MissingRequirementsError("Install markitdown")
 
-                    def run_markitdown(url):
+                    def run_markitdown(url: str) -> Any:
                         md = MarkItDown()
                         return md.convert_url(url).text_content
 
@@ -402,6 +406,7 @@ async def async_run_client_args(args, exit_on_error=True):
     if not sys.stdin.isatty() and not input_txt:
         input_txt = sys.stdin.read()
 
+    val: Union[str, tuple[List[Any], str]]
     if media:
         val = (media, input_txt)
     else:
@@ -418,7 +423,7 @@ async def async_run_client_args(args, exit_on_error=True):
     await run_args(val, args)
 
 
-def run_client_args(args, exit_on_error=True) -> None:
+def run_client_args(args: argparse.Namespace, exit_on_error: bool = True) -> None:
     asyncio.run(async_run_client_args(args, exit_on_error))
 
 

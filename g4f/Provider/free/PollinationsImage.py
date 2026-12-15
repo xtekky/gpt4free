@@ -20,7 +20,7 @@ class PollinationsImage(Pollinations):
     def get_models(cls, **kwargs: Any) -> Any:
         Pollinations.get_models()
         cls.image_models = {"Auto-Select": "auto", **Pollinations.image_models}
-        cls.models = cls.image_models  # type: ignore[assignment]  # image models keyed by name
+        cls.models = cls.image_models
         return cls.models
 
     @classmethod
