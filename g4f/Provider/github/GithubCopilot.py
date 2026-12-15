@@ -8,9 +8,13 @@ import aiohttp
 from pathlib import Path
 from typing import Optional
 
-from ...typing import Messages, AsyncResult
+from ...typing import Messages, AsyncResult, MediaListType
 from ...errors import MissingAuthError
+from ...requests import StreamSession, raise_for_status
+from ...providers.response import ProviderInfo
+from ...tools.media import render_messages
 from ..template import OpenaiTemplate
+from ..template.responses_api import build_responses_request, read_responses_stream
 from ...providers.asyncio import run_async
 from .copilotTokenProvider import (
     CopilotTokenProvider,
@@ -146,15 +150,74 @@ class GithubCopilot(OpenaiTemplate):
                     ) from e
                 raise
 
+        base_url = (base_url or cls.base_url).rstrip("/")
+        if not cls.models:
+            await asyncio.to_thread(cls.get_models, api_key, base_url)
+        model = cls.get_model(model, api_key=api_key, base_url=base_url)
+        endpoint = cls.model_endpoint(model)
+
+        if endpoint == "/responses":
+            async for chunk in cls._create_responses(
+                model, messages, api_key, base_url, **kwargs
+            ):
+                yield chunk
+            return
+
+        if endpoint == "/v1/images/generations":
+            # The template posts to {base_url}/images/generations.
+            base_url = f"{base_url}/v1"
+
         # Use parent class for actual API calls
         async for chunk in super().create_async_generator(
             model,
             messages,
             api_key=api_key,
-            base_url=base_url or cls.base_url,
+            base_url=base_url,
             **kwargs,
         ):
             yield chunk
+
+    @classmethod
+    def model_endpoint(cls, model: str) -> str:
+        """The API path to call for a model, from /models' supported_endpoints.
+
+        Models without the list (older ones) use /chat/completions; newer
+        models (GPT-5.x and later, Grok, MAI) are served on /responses only.
+        """
+        info = cls.models.get(model) if isinstance(cls.models, dict) else None
+        endpoints = (info or {}).get("supported_endpoints") or []
+        if not endpoints or "/chat/completions" in endpoints:
+            return "/chat/completions"
+        for endpoint in ("/responses", "/v1/images/generations"):
+            if endpoint in endpoints:
+                return endpoint
+        return endpoints[0]
+
+    @classmethod
+    async def _create_responses(
+        cls,
+        model: str,
+        messages: Messages,
+        api_key: str,
+        base_url: str,
+        media: MediaListType = None,
+        proxy: str = None,
+        timeout: int = None,
+        **kwargs,
+    ) -> AsyncResult:
+        data = build_responses_request(
+            model, list(render_messages(messages, media)), **kwargs
+        )
+        async with StreamSession(
+            proxy=proxy,
+            headers=cls.get_headers(True, api_key),
+            timeout=timeout,
+        ) as session:
+            async with session.post(f"{base_url}/responses", json=data) as response:
+                await raise_for_status(response)
+                yield ProviderInfo(**cls.get_dict(), model=model)
+                async for chunk in read_responses_stream(response.sse()):
+                    yield chunk
 
     @classmethod
     def get_models(
@@ -180,13 +243,24 @@ class GithubCopilot(OpenaiTemplate):
                 raise
         response = super().get_models(api_key, base_url, timeout)
         if isinstance(response, dict):
-            for key in list(response.keys()):
+            image_models = []
+            for key, info in list(response.items()):
+                kind = (info.get("capabilities") or {}).get("type")
+                endpoints = info.get("supported_endpoints") or []
                 if (
                     key.startswith("accounts/")
                     or key.startswith("text-embedding-")
                     or key in ("minimax-m2.5", "goldeneye-free-auto")
+                    # Embeddings and the decision models (/v1/decisions,
+                    # /v1/systemone) are no chat models.
+                    or kind not in (None, "chat", "image")
+                    or (endpoints and not {"/chat/completions", "/responses",
+                                           "/v1/images/generations"} & set(endpoints))
                 ):
                     del response[key]
+                elif kind == "image" or "/v1/images/generations" in endpoints:
+                    image_models.append(key)
+            cls.image_models = image_models
         return response
 
     @classmethod
