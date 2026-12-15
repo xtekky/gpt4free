@@ -13,12 +13,18 @@ import json
 import os
 import re
 import time
-from typing import Any, Dict, Iterable, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Optional, Tuple
 from urllib.parse import quote_plus, urlencode
 
 from .catalog import get_api, resolve_apis, serialize_api
 from .feeds import _validate_url, fetch_feed, parse_feed
 from ..providers.asyncio import run_async
+
+if TYPE_CHECKING:
+    from aiohttp import ClientResponse, ClientSession
+
+    from ..providers.response import SearchResults
+    from ..typing import Messages
 
 _MAX_PAGE_BYTES = 3 * 1024 * 1024
 _WS_RE = re.compile(r"\s+")
@@ -46,18 +52,28 @@ def _headers(api_id: str = "") -> Dict[str, str]:
     return headers
 
 
-async def _get_json(session, url: str, params: Optional[Dict[str, Any]] = None, headers=None):
+async def _get_json(
+    session: ClientSession,
+    url: str,
+    params: Optional[Dict[str, Any]] = None,
+    headers: Optional[Dict[str, str]] = None,
+) -> Any:
     async with session.get(url, params=params, headers=headers or _headers()) as response:
         if response.status >= 400:
             raise ValueError(f"HTTP {response.status} from {url}")
         return await response.json(content_type=None)
 
 
-async def _get_text(session, url: str, params: Optional[Dict[str, Any]] = None, headers=None):
+async def _get_text(
+    session: ClientSession,
+    url: str,
+    params: Optional[Dict[str, Any]] = None,
+    headers: Optional[Dict[str, str]] = None,
+) -> str:
     async with session.get(url, params=params, headers=headers or _headers()) as response:
         if response.status >= 400:
             raise ValueError(f"HTTP {response.status} from {url}")
-        raw = await response.content.read(_MAX_PAGE_BYTES)
+        raw: bytes = await response.content.read(_MAX_PAGE_BYTES)
         return raw.decode(response.charset or "utf-8", errors="replace")
 
 
@@ -80,7 +96,7 @@ def extract_text(html_text: str, max_words: Optional[int] = 600) -> str:
 
 
 async def fetch_page(
-    session,
+    session: ClientSession,
     url: str,
     max_words: int = 600,
     timeout: float = 15.0,
@@ -185,7 +201,7 @@ def _result(
     return result
 
 
-async def _search_wikipedia(session, query: str, limit: int) -> List[Dict[str, Any]]:
+async def _search_wikipedia(session: ClientSession, query: str, limit: int) -> List[Dict[str, Any]]:
     data = await _get_json(
         session,
         "https://en.wikipedia.org/w/api.php",
@@ -211,7 +227,7 @@ async def _search_wikipedia(session, query: str, limit: int) -> List[Dict[str, A
     return results
 
 
-async def _search_hackernews(session, query: str, limit: int) -> List[Dict[str, Any]]:
+async def _search_hackernews(session: ClientSession, query: str, limit: int) -> List[Dict[str, Any]]:
     data = await _get_json(
         session,
         "https://hn.algolia.com/api/v1/search",
@@ -229,7 +245,7 @@ async def _search_hackernews(session, query: str, limit: int) -> List[Dict[str, 
     ]
 
 
-async def _search_reddit(session, query: str, limit: int) -> List[Dict[str, Any]]:
+async def _search_reddit(session: ClientSession, query: str, limit: int) -> List[Dict[str, Any]]:
     data = await _get_json(
         session,
         "https://www.reddit.com/search.json",
@@ -245,15 +261,15 @@ async def _search_reddit(session, query: str, limit: int) -> List[Dict[str, Any]
                 row.get("title", ""),
                 "https://www.reddit.com" + (row.get("permalink") or ""),
                 row.get("selftext", "") or row.get("url_overridden_by_dest", ""),
-                row.get("created_utc") and time.strftime(
-                    "%Y-%m-%dT%H:%M:%SZ", time.gmtime(row["created_utc"])
-                ),
+                time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(row["created_utc"]))
+                if row.get("created_utc")
+                else "",
             )
         )
     return results
 
 
-async def _search_arxiv(session, query: str, limit: int) -> List[Dict[str, Any]]:
+async def _search_arxiv(session: ClientSession, query: str, limit: int) -> List[Dict[str, Any]]:
     text = await _get_text(
         session,
         "https://export.arxiv.org/api/query",
@@ -276,7 +292,7 @@ async def _search_arxiv(session, query: str, limit: int) -> List[Dict[str, Any]]
     ]
 
 
-async def _search_github(session, query: str, limit: int) -> List[Dict[str, Any]]:
+async def _search_github(session: ClientSession, query: str, limit: int) -> List[Dict[str, Any]]:
     data = await _get_json(
         session,
         "https://api.github.com/search/repositories",
@@ -295,7 +311,7 @@ async def _search_github(session, query: str, limit: int) -> List[Dict[str, Any]
     ]
 
 
-async def _search_searxng(session, query: str, limit: int) -> List[Dict[str, Any]]:
+async def _search_searxng(session: ClientSession, query: str, limit: int) -> List[Dict[str, Any]]:
     base = (os.environ.get("G4F_SEARXNG_URL") or "").rstrip("/")
     if not base:
         raise ValueError("G4F_SEARXNG_URL is not configured")
@@ -310,7 +326,7 @@ async def _search_searxng(session, query: str, limit: int) -> List[Dict[str, Any
     ]
 
 
-async def _search_brave(session, query: str, limit: int) -> List[Dict[str, Any]]:
+async def _search_brave(session: ClientSession, query: str, limit: int) -> List[Dict[str, Any]]:
     key = os.environ.get("BRAVE_API_KEY")
     if not key:
         raise ValueError("BRAVE_API_KEY is not configured")
@@ -326,7 +342,7 @@ async def _search_brave(session, query: str, limit: int) -> List[Dict[str, Any]]
     ]
 
 
-async def _search_tavily(session, query: str, limit: int) -> List[Dict[str, Any]]:
+async def _search_tavily(session: ClientSession, query: str, limit: int) -> List[Dict[str, Any]]:
     key = os.environ.get("TAVILY_API_KEY")
     headers = {
         **_headers(),
@@ -357,7 +373,7 @@ async def _search_tavily(session, query: str, limit: int) -> List[Dict[str, Any]
 _KEENABLE_BASE = "https://api.keenable.ai/v1"
 
 
-def _keenable_endpoint(path: str):
+def _keenable_endpoint(path: str) -> Tuple[str, Dict[str, str]]:
     """Return ``(url, headers)``: keyed with KEENABLE_API_KEY, else the keyless public pool."""
     key = (os.environ.get("KEENABLE_API_KEY") or "").strip()
     headers = {**_headers()}
@@ -368,7 +384,7 @@ def _keenable_endpoint(path: str):
     return f"{_KEENABLE_BASE}/{path}/public", headers
 
 
-async def _search_keenable(session, query: str, limit: int) -> List[Dict[str, Any]]:
+async def _search_keenable(session: ClientSession, query: str, limit: int) -> List[Dict[str, Any]]:
     url, headers = _keenable_endpoint("search")
     async with session.post(
         url,
@@ -391,7 +407,7 @@ async def _search_keenable(session, query: str, limit: int) -> List[Dict[str, An
     ]
 
 
-async def _fetch_keenable(session, url: str, max_chars: int = 20000) -> Dict[str, Any]:
+async def _fetch_keenable(session: ClientSession, url: str, max_chars: int = 20000) -> Dict[str, Any]:
     endpoint, headers = _keenable_endpoint("fetch")
     async with session.get(
         endpoint,
@@ -400,10 +416,11 @@ async def _fetch_keenable(session, url: str, max_chars: int = 20000) -> Dict[str
     ) as response:
         if response.status >= 400:
             raise ValueError(f"HTTP {response.status} from Keenable")
-        return await response.json(content_type=None)
+        data: Dict[str, Any] = await response.json(content_type=None)
+        return data
 
 
-async def _search_serper(session, query: str, limit: int) -> List[Dict[str, Any]]:
+async def _search_serper(session: ClientSession, query: str, limit: int) -> List[Dict[str, Any]]:
     key = os.environ.get("SERPER_API_KEY")
     if not key:
         raise ValueError("SERPER_API_KEY is not configured")
@@ -432,7 +449,7 @@ def _specstream_headers() -> Dict[str, str]:
     return {**_headers(), "Authorization": f"Bearer {key}"}
 
 
-async def _specstream_data(response) -> Dict[str, Any]:
+async def _specstream_data(response: ClientResponse) -> Dict[str, Any]:
     """Return the ``data`` envelope of a SpecStream response or raise with its error message."""
     if response.status >= 400:
         message = ""
@@ -448,10 +465,11 @@ async def _specstream_data(response) -> Dict[str, Any]:
     body = await response.json(content_type=None)
     if not isinstance(body, dict) or not isinstance(body.get("data"), dict):
         return {}
-    return body["data"]
+    data: Dict[str, Any] = body["data"]
+    return data
 
 
-async def _search_specstream(session, query: str, limit: int) -> List[Dict[str, Any]]:
+async def _search_specstream(session: ClientSession, query: str, limit: int) -> List[Dict[str, Any]]:
     headers = _specstream_headers()
     async with session.get(
         f"{_SPECSTREAM_BASE}/web-search",
@@ -472,7 +490,7 @@ async def _search_specstream(session, query: str, limit: int) -> List[Dict[str, 
     ]
 
 
-async def _fetch_specstream(session, urls: List[str]) -> List[Dict[str, Any]]:
+async def _fetch_specstream(session: ClientSession, urls: List[str]) -> List[Dict[str, Any]]:
     """Extract pages as markdown; only results with ``status == "ok"`` are returned."""
     headers = _specstream_headers()
     async with session.post(
@@ -491,7 +509,7 @@ async def _fetch_specstream(session, urls: List[str]) -> List[Dict[str, Any]]:
     return pages
 
 
-def _json_from_text(text: str):
+def _json_from_text(text: str) -> Any:
     """Parse JSON, tolerating an SSE/fenced or prefixed payload."""
     if not text:
         return None
@@ -528,7 +546,7 @@ def _parse_mcp_response(text: str) -> Optional[Dict[str, Any]]:
 
 
 async def _mcp_call(
-    session,
+    session: ClientSession,
     url: str,
     tool: str,
     arguments: Dict[str, Any],
@@ -567,7 +585,8 @@ async def _mcp_call(
         error = data["error"]
         message = error.get("message") if isinstance(error, dict) else str(error)
         raise ValueError(f"MCP error: {message}")
-    return data.get("result", data)
+    result: Dict[str, Any] = data.get("result", data)
+    return result
 
 
 def _mcp_content_text(result: Dict[str, Any]) -> str:
@@ -605,7 +624,7 @@ def parse_exa_text(text: str, limit: int = 10) -> List[Dict[str, Any]]:
     return results
 
 
-async def _search_exa(session, query: str, limit: int) -> List[Dict[str, Any]]:
+async def _search_exa(session: ClientSession, query: str, limit: int) -> List[Dict[str, Any]]:
     url = "https://mcp.exa.ai/mcp"
     key = os.environ.get("EXA_API_KEY")
     if key:
@@ -632,7 +651,7 @@ async def _search_exa(session, query: str, limit: int) -> List[Dict[str, Any]]:
     return parse_exa_text(_mcp_content_text(result), limit=limit)
 
 
-async def _search_parallel(session, query: str, limit: int) -> List[Dict[str, Any]]:
+async def _search_parallel(session: ClientSession, query: str, limit: int) -> List[Dict[str, Any]]:
     key = os.environ.get("PARALLEL_API_KEY")
     headers = {"User-Agent": _headers()["User-Agent"]}
     if key:
@@ -660,7 +679,7 @@ async def _search_parallel(session, query: str, limit: int) -> List[Dict[str, An
     ]
 
 
-async def _search_firecrawl(session, query: str, limit: int) -> List[Dict[str, Any]]:
+async def _search_firecrawl(session: ClientSession, query: str, limit: int) -> List[Dict[str, Any]]:
     key = os.environ.get("FIRECRAWL_API_KEY")
     headers = {"User-Agent": _headers()["User-Agent"]}
     if key:
@@ -680,7 +699,7 @@ async def _search_firecrawl(session, query: str, limit: int) -> List[Dict[str, A
     ]
 
 
-async def _tinyfish_session(session, headers: Dict[str, Any], timeout: float = 25.0) -> Optional[str]:
+async def _tinyfish_session(session: ClientSession, headers: Dict[str, Any], timeout: float = 25.0) -> Optional[str]:
     payload = {
         "jsonrpc": "2.0",
         "id": 1,
@@ -704,7 +723,9 @@ async def _tinyfish_session(session, headers: Dict[str, Any], timeout: float = 2
         timeout=timeout,
     ) as response:
         await response.text()
-        session_id = response.headers.get("Mcp-Session-Id") or response.headers.get("mcp-session-id")
+        session_id: Optional[str] = response.headers.get("Mcp-Session-Id") or response.headers.get(
+            "mcp-session-id"
+        )
         if response.status >= 400:
             return None
     if not session_id:
@@ -719,7 +740,7 @@ async def _tinyfish_session(session, headers: Dict[str, Any], timeout: float = 2
     return session_id
 
 
-async def _search_tinyfish(session, query: str, limit: int) -> List[Dict[str, Any]]:
+async def _search_tinyfish(session: ClientSession, query: str, limit: int) -> List[Dict[str, Any]]:
     key = os.environ.get("TINYFISH_API_KEY")
     headers = {"User-Agent": _headers()["User-Agent"], "X-TinyFish-Access-Mode": "keyless"}
     if key:
@@ -741,7 +762,7 @@ async def _search_tinyfish(session, query: str, limit: int) -> List[Dict[str, An
     ]
 
 
-async def _search_newsapi(session, query: str, limit: int) -> List[Dict[str, Any]]:
+async def _search_newsapi(session: ClientSession, query: str, limit: int) -> List[Dict[str, Any]]:
     key = os.environ.get("NEWSAPI_KEY") or os.environ.get("NEWS_API_KEY")
     if not key:
         raise ValueError("NEWSAPI_KEY is not configured")
@@ -756,12 +777,12 @@ async def _search_newsapi(session, query: str, limit: int) -> List[Dict[str, Any
     ]
 
 
-async def _search_duckduckgo(session, query: str, limit: int) -> List[Dict[str, Any]]:
-    def run():
+async def _search_duckduckgo(session: ClientSession, query: str, limit: int) -> List[Dict[str, Any]]:
+    def run() -> List[Dict[str, Any]]:
         try:
             from ddgs import DDGS
         except ImportError:
-            from duckduckgo_search import DDGS  # type: ignore
+            from duckduckgo_search import DDGS
         with DDGS() as ddgs:
             return list(ddgs.text(query, max_results=limit))
 
@@ -772,46 +793,44 @@ async def _search_duckduckgo(session, query: str, limit: int) -> List[Dict[str, 
     ]
 
 
-async def _search_google(session, query: str, limit: int) -> List[Dict[str, Any]]:
+def _search_results_rows(api: str, chunk: SearchResults, limit: int) -> List[Dict[str, Any]]:
+    """Convert a provider ``SearchResults`` chunk (items keyed ``link``/``title``/``snippet``)."""
+    rows: List[Dict[str, Any]] = []
+    for item in chunk.list[:limit]:
+        if isinstance(item, dict):
+            rows.append(
+                _result(
+                    api,
+                    item.get("title") or "",
+                    item.get("link") or item.get("url") or "",
+                    item.get("snippet") or item.get("text") or "",
+                )
+            )
+    return rows
+
+
+async def _search_google(session: ClientSession, query: str, limit: int) -> List[Dict[str, Any]]:
     from ..Provider.search.GoogleSearch import GoogleSearch
     from ..providers.response import SearchResults
 
-    messages = [{"role": "user", "content": query}]
+    messages: Messages = [{"role": "user", "content": query}]
     results: List[Dict[str, Any]] = []
     async for chunk in GoogleSearch.create_async_generator("search", messages):
         if isinstance(chunk, SearchResults):
-            for item in chunk.results[:limit]:
-                if isinstance(item, dict):
-                    results.append(
-                        _result(
-                            "google",
-                            item.get("title", ""),
-                            item.get("url", ""),
-                            item.get("snippet", "") or item.get("text", ""),
-                        )
-                    )
+            results.extend(_search_results_rows("google", chunk, limit))
     return results[:limit]
 
 
-async def _search_google_ai(session, query: str, limit: int) -> List[Dict[str, Any]]:
+async def _search_google_ai(session: ClientSession, query: str, limit: int) -> List[Dict[str, Any]]:
     from ..Provider.search.GoogleAiMode import GoogleAiMode
     from ..providers.response import SearchResults
 
-    messages = [{"role": "user", "content": query}]
+    messages: Messages = [{"role": "user", "content": query}]
     results: List[Dict[str, Any]] = []
     ai_chunks: List[str] = []
     async for chunk in GoogleAiMode.create_async_generator("ai-mode", messages):
         if isinstance(chunk, SearchResults):
-            for item in chunk.results[:limit]:
-                if isinstance(item, dict):
-                    results.append(
-                        _result(
-                            "google_ai",
-                            item.get("title", ""),
-                            item.get("url", ""),
-                            item.get("snippet", "") or item.get("text", ""),
-                        )
-                    )
+            results.extend(_search_results_rows("google_ai", chunk, limit))
         elif isinstance(chunk, str):
             ai_chunks.append(chunk)
 
@@ -824,10 +843,10 @@ async def _search_google_ai(session, query: str, limit: int) -> List[Dict[str, A
     return results[:limit]
 
 
-async def _search_youtube(session, query: str, limit: int) -> List[Dict[str, Any]]:
-    from ..Provider.search.YouTube import YouTube
+async def _search_youtube(session: ClientSession, query: str, limit: int) -> List[Dict[str, Any]]:
+    from ..Provider.search.YouTube import YouTubeProvider
 
-    yt = YouTube()
+    yt = YouTubeProvider()
     rows = await yt.search(query, max_results=limit)
     results: List[Dict[str, Any]] = []
     for row in rows[:limit]:
@@ -906,7 +925,9 @@ async def search(
     per_api: List[List[Dict[str, Any]]] = []
 
     async with aiohttp.ClientSession(timeout=client_timeout) as session:
-        async def run(spec: Dict[str, Any]):
+        async def run(
+            spec: Dict[str, Any],
+        ) -> Tuple[str, List[Dict[str, Any]], Optional[str]]:
             api_id = spec["id"]
             try:
                 results = await asyncio.wait_for(
@@ -917,14 +938,14 @@ async def search(
                 return api_id, [], f"{type(exc).__name__}: {exc}"
 
         outcomes = await asyncio.gather(*(run(spec) for spec in selected))
-        for api_id, results, error in outcomes:
+        for api_id, api_results, error in outcomes:
             if error:
                 errors[api_id] = error
-            if results:
-                per_api.append(results)
+            if api_results:
+                per_api.append(api_results)
 
     results: List[Dict[str, Any]] = []
-    seen_urls = set()
+    seen_urls: set[str] = set()
     index = 0
     while any(index < len(group) for group in per_api):
         for group in per_api:

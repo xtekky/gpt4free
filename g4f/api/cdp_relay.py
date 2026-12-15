@@ -27,7 +27,7 @@ import json
 import logging
 import secrets
 import time
-from typing import Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 from urllib.parse import quote, urlparse
 
 from fastapi import Body, Depends, Form, HTTPException, WebSocket, WebSocketDisconnect
@@ -36,9 +36,12 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 try:  # FastAPI / Starlette
     from starlette.websockets import WebSocketState
 except ImportError:  # pragma: no cover
-    WebSocketState = None  # type: ignore
+    WebSocketState = None
 
 from ..config import AppConfig
+
+if TYPE_CHECKING:
+    from ..mcp.browser_dom import CDPCall
 
 debug = logging.getLogger("g4f.cdp_relay")
 
@@ -582,22 +585,22 @@ AGENT_PATH = "/v1/cdp/agent"  # extension agents connect here
 class AgentConnection:
     """One connected extension agent (one browser)."""
 
-    def __init__(self, ws: WebSocket, client_id: str):
+    def __init__(self, ws: WebSocket, client_id: str) -> None:
         self.ws = ws
         self.client_id = client_id
-        self.pending: Dict[int, asyncio.Future] = {}
+        self.pending: Dict[int, asyncio.Future[Dict[str, Any]]] = {}
         self._id = 0
-        self.tabs: List[dict] = []
+        self.tabs: List[Dict[str, Any]] = []
         self.last_seen: float = time.time()
 
-    async def send(self, obj: dict) -> None:
+    async def send(self, obj: Dict[str, Any]) -> None:
         await self.ws.send_text(json.dumps(obj))
 
-    async def roundtrip(self, obj: dict, timeout: float = 30.0) -> dict:
+    async def roundtrip(self, obj: Dict[str, Any], timeout: float = 30.0) -> Dict[str, Any]:
         """Send a request expecting a correlated response."""
         self._id += 1
         msg_id = self._id
-        fut: asyncio.Future = asyncio.get_event_loop().create_future()
+        fut: asyncio.Future[Dict[str, Any]] = asyncio.get_event_loop().create_future()
         self.pending[msg_id] = fut
         try:
             await self.send({**obj, "id": msg_id})
@@ -605,9 +608,10 @@ class AgentConnection:
         finally:
             self.pending.pop(msg_id, None)
 
-    def resolve(self, msg: dict) -> None:
+    def resolve(self, msg: Dict[str, Any]) -> None:
         """Resolve a pending roundtrip by response id."""
-        fut = self.pending.pop(msg.get("id"), None)
+        msg_id = msg.get("id")
+        fut = self.pending.pop(msg_id, None) if isinstance(msg_id, int) else None
         if fut and not fut.done():
             if "error" in msg and msg["error"] is not None:
                 fut.set_exception(RuntimeError(str(msg["error"])))
@@ -627,17 +631,17 @@ class CdpRelay:
     plus WebSocket pass-through at /v1/cdp/ws/{target_id}.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.agents: Dict[str, AgentConnection] = {}
-        # target_id -> (client_id, tab_id)
-        self.targets: Dict[str, tuple] = {}
+        # target_id -> (client_id, tab_id); tab_id is the agent's JSON value
+        self.targets: Dict[str, Tuple[str, Any]] = {}
         self._lock = asyncio.Lock()
         # target_id -> {title,url,html?} for tabs seen open; closed ones move to `closed`.
-        self.known: Dict[str, dict] = {}
-        self.closed: Dict[str, dict] = {}
+        self.known: Dict[str, Dict[str, Any]] = {}
+        self.closed: Dict[str, Dict[str, Any]] = {}
         # Zombie reaper: MV3 service workers die after ~30s idle, which can
         # leave sockets that no longer respond. Track liveness via pings.
-        self._reaper_task: Optional[asyncio.Task] = None
+        self._reaper_task: Optional[asyncio.Task[None]] = None
 
     def _ensure_reaper(self) -> None:
         if self._reaper_task is None or self._reaper_task.done():
@@ -731,7 +735,9 @@ class CdpRelay:
         while len(self.closed) > 50:
             del self.closed[next(iter(self.closed))]
 
-    async def call(self, target_id: str, method: str, timeout: float = 30.0, **params) -> dict:
+    async def call(
+        self, target_id: str, method: str, timeout: float = 30.0, **params: Any
+    ) -> Dict[str, Any]:
         """Run any CDP command in a target tab via the agent."""
         client_id, tab_id = self.split_target(target_id)
         agent = self.get_agent(client_id)
@@ -739,9 +745,10 @@ class CdpRelay:
             {"type": "cdp", "tabId": tab_id, "method": method, "params": params},
             timeout=timeout,
         )
-        return res.get("result", {})
+        result: Dict[str, Any] = res.get("result", {})
+        return result
 
-    async def evaluate(self, target_id: str, expression: str, timeout: float = 30.0):
+    async def evaluate(self, target_id: str, expression: str, timeout: float = 30.0) -> Any:
         """Run JS in a target tab via the agent and return the JSON value."""
         out = await self.call(
             target_id,
@@ -777,9 +784,9 @@ class CdpRelay:
             return html
         return (self.known.get(target_id) or self.closed.get(target_id) or {}).get("html")
 
-    async def list_targets(self) -> List[dict]:
-        targets = []
-        seen = set()
+    async def list_targets(self) -> List[Dict[str, Any]]:
+        targets: List[Dict[str, Any]] = []
+        seen: set[str] = set()
         for client_id, agent in list(self.agents.items()):
             try:
                 res = await agent.roundtrip({"type": "tabs"}, timeout=5)
@@ -809,7 +816,7 @@ class CdpRelay:
                 )
         return targets
 
-    async def new_target(self, url: str = "about:blank") -> dict:
+    async def new_target(self, url: str = "about:blank") -> Dict[str, Any]:
         agent = self.get_agent()
         res = await agent.roundtrip({"type": "new_tab", "url": url}, timeout=15)
         tab_id = res.get("tabId")
@@ -845,7 +852,7 @@ class CdpRelay:
             self._mark_closed(target_id)
         return True
 
-    def split_target(self, target_id: str):
+    def split_target(self, target_id: str) -> Tuple[str, int]:
         """target_id 'client:tab' -> (client_id, tab_id:int)."""
         client_id, _, tab = target_id.rpartition(":")
         if not client_id or not tab.isdigit():
@@ -908,7 +915,7 @@ async def cdp_ws_endpoint(ws: WebSocket, target_id: str) -> None:
         await ws.close(code=4404, reason=str(e))
         return
 
-    async def reader():
+    async def reader() -> None:
         """g4f -> extension"""
         try:
             while True:
@@ -937,7 +944,7 @@ async def cdp_ws_endpoint(ws: WebSocket, target_id: str) -> None:
         except Exception:
             pass
 
-    async def writer():
+    async def writer() -> None:
         """extension events -> g4f (event fan-out is not needed by CDPSession,
         which polls; keep the loop alive and ignore)."""
         try:
@@ -952,25 +959,26 @@ async def cdp_ws_endpoint(ws: WebSocket, target_id: str) -> None:
         pass
 
 
-async def _frame_ids(call, frame_path: List[int]) -> List[str]:
+async def _frame_ids(call: CDPCall, frame_path: List[int]) -> List[str]:
     """Frame IDs from the main frame down to the frame at *frame_path*."""
     tree = await call("Page.getFrameTree")
     node = tree.get("frameTree")
     if not node:
         raise ValueError("Frame tree is unavailable")
-    ids = [(node.get("frame") or {}).get("id")]
+    ids: List[Optional[str]] = [(node.get("frame") or {}).get("id")]
     for index in frame_path:
         children = node.get("childFrames") or []
         if index >= len(children):
             raise ValueError("Frame path does not exist")
         node = children[index]
         ids.append((node.get("frame") or {}).get("id"))
-    if not all(ids):
+    frame_ids = [frame_id for frame_id in ids if frame_id]
+    if len(frame_ids) != len(ids):
         raise ValueError("Frame ID is unavailable")
-    return ids
+    return frame_ids
 
 
-async def _evaluate_in_frame_path(call, frame_path: List[int], expression: str):
+async def _evaluate_in_frame_path(call: CDPCall, frame_path: List[int], expression: str) -> Any:
     """Evaluate JavaScript in the frame addressed by its iframe-index path."""
     from ..mcp.browser_dom import _evaluate_in_frame
 
@@ -978,7 +986,7 @@ async def _evaluate_in_frame_path(call, frame_path: List[int], expression: str):
     return await _evaluate_in_frame(call, ids[-1], expression, root=not frame_path)
 
 
-async def _native_click(call, frame_path: List[int], rect_js: str) -> dict:
+async def _native_click(call: CDPCall, frame_path: List[int], rect_js: str) -> Dict[str, Any]:
     """Click an element with real mouse input events (works for captcha widgets).
 
     The element's center is measured inside its own frame, then translated to
@@ -1003,7 +1011,9 @@ async def _native_click(call, frame_path: List[int], rect_js: str) -> dict:
     return {"ok": True, "native": True, "x": x, "y": y}
 
 
-async def _try_native_click(call, frame_path: List[int], rect_js: str) -> Optional[dict]:
+async def _try_native_click(
+    call: CDPCall, frame_path: List[int], rect_js: str
+) -> Optional[Dict[str, Any]]:
     """Native click, or ``None`` so the caller falls back to a JS click."""
     try:
         result = await _native_click(call, frame_path, rect_js)
@@ -1013,7 +1023,7 @@ async def _try_native_click(call, frame_path: List[int], rect_js: str) -> Option
     return result if result.get("ok") else None
 
 
-def register_cdp_relay(app) -> None:
+def register_cdp_relay(app: Any) -> None:
     """Attach relay routes to the FastAPI app."""
 
     def _require_debug() -> None:
@@ -1028,23 +1038,23 @@ def register_cdp_relay(app) -> None:
         await agent_endpoint(ws)
 
     @app.get("/json")
-    async def _json_list() -> List[dict]:
+    async def _json_list() -> List[Dict[str, Any]]:
         return await relay.list_targets()
 
     @app.get("/json/list")
-    async def _json_list2() -> List[dict]:
+    async def _json_list2() -> List[Dict[str, Any]]:
         return await relay.list_targets()
 
     @app.put("/json/new")
-    async def _json_new(url: str = "about:blank") -> dict:
+    async def _json_new(url: str = "about:blank") -> Dict[str, Any]:
         return await relay.new_target(url)
 
     @app.get("/json/new")
-    async def _json_new_get(url: str = "about:blank") -> dict:
+    async def _json_new_get(url: str = "about:blank") -> Dict[str, Any]:
         return await relay.new_target(url)
 
     @app.get("/json/close/{target_id}")
-    async def _json_close(target_id: str) -> dict:
+    async def _json_close(target_id: str) -> Dict[str, Any]:
         ok = await relay.close_target(target_id)
         return {"ok": ok}
 
@@ -1066,7 +1076,7 @@ def register_cdp_relay(app) -> None:
         for tid in opened:
             closed.pop(tid, None)
 
-        def rows(items: dict, label: str) -> str:
+        def rows(items: Dict[str, Dict[str, Any]], label: str) -> str:
             out = []
             for tid, info in reversed(list(items.items())):
                 link = f"/browser/{quote(tid, safe='')}/html"
@@ -1096,7 +1106,7 @@ def register_cdp_relay(app) -> None:
         )
         return HTMLResponse(body)
 
-    def _is_not_demo_and_debug() -> bool:
+    def _is_not_demo_and_debug() -> None:
         _require_debug()
         if AppConfig.demo:
             raise HTTPException(status_code=404, detail="Not Found")
@@ -1196,7 +1206,7 @@ def register_cdp_relay(app) -> None:
         )
 
     @app.post("/browser/{target_id}/action", dependencies=[Depends(_require_debug)])
-    async def _browser_action(target_id: str, payload: dict = Body(...)) -> dict:
+    async def _browser_action(target_id: str, payload: Dict[str, Any] = Body(...)) -> Dict[str, Any]:
         from ..mcp.browser_dom import (
             click_js,
             click_rect_js,
@@ -1285,7 +1295,7 @@ def register_cdp_relay(app) -> None:
         return {"result": result}
 
     @app.post("/browser/{target_id}/save_provider", dependencies=[Depends(_is_not_demo_and_debug)])
-    async def _browser_save_provider(target_id: str, payload: dict = Body(...)) -> dict:
+    async def _browser_save_provider(target_id: str, payload: Dict[str, Any] = Body(...)) -> Dict[str, Any]:
         """Save a studio-recorded provider as a ``.pa.py`` file in the workspace."""
         from ..files import secure_filename
         from ..mcp.pa_provider import get_workspace_dir
