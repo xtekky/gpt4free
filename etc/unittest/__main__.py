@@ -84,6 +84,7 @@ from .test_strict_browsing import *
 from .test_strict_core import *
 from .test_strict_gemini import *
 from .test_strict_misc_providers import *
+from .test_providers_cache import *
 
 # Registered by the excluded-test triage (2026-12-16): these files passed
 # locally but were never collected by CI.
@@ -149,9 +150,7 @@ try:
     from .test_model_tags import *
 except ImportError:
     pass
-# Still excluded after triage: test_qwen_auth and test_models_cache are
-# fixed on the overnight/fixes-2026-12-15 and
-# overnight/openai-template-models-cache branches; register them when
-# those land.
+# test_qwen_auth and test_models_cache were registered by the
+# overnight/fixes-2026-12-15 and openai-template-models-cache branches.
 
 unittest.main()
