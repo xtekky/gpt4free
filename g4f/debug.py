@@ -6,6 +6,9 @@ version_check: bool = True
 version: Optional[str] = None
 log_handler: Callable[..., None] = print
 logs: List[str] = []
+# The provider and model of the most recent request (set by client.service).
+last_provider: Any = None
+last_model: Optional[str] = None
 
 
 def enable_logging(handler: Callable[..., None] = print) -> None:

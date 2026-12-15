@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Dict, Optional, Type, Union
+from typing import Dict, List, Optional, Type, Union
 from ..typing import Messages, CreateResult
 
 
@@ -63,9 +63,11 @@ class BaseRetryProvider(BaseProvider):
     supports_stream: bool = True
     use_stream_timeout: bool = True
     last_provider: Optional[Type[BaseProvider]] = None
+    providers: List[ProviderType] = []
 
 
-ProviderType = Union[Type[BaseProvider], BaseRetryProvider]
+# A provider class, or a provider instance (retry lists, config routes).
+ProviderType = Union[Type[BaseProvider], BaseProvider]
 
 
 class Streaming:

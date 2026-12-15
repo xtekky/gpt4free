@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Union
+from typing import Any, Optional, Union
 
 from .. import debug, version
 from ..errors import (
@@ -15,7 +15,8 @@ from ..providers.types import BaseRetryProvider, ProviderType
 from ..providers.retry_provider import IterListProvider
 
 
-def convert_to_provider(provider: str) -> ProviderType:
+def convert_to_provider(provider: str) -> Optional[ProviderType]:
+    """A provider (or a retry list for "A B") by name; None for an empty name."""
     if " " in provider:
         provider_list = [
             ProviderUtils.convert[p]
@@ -24,12 +25,13 @@ def convert_to_provider(provider: str) -> ProviderType:
         ]
         if not provider_list:
             raise ProviderNotFoundError(f"Providers not found: {provider}")
-        provider = IterListProvider(provider_list, False)
-    elif provider in ProviderUtils.convert:
-        provider = ProviderUtils.convert[provider]
-    elif provider:
+        return IterListProvider(provider_list, False)
+    if provider in ProviderUtils.convert:
+        converted: ProviderType = ProviderUtils.convert[provider]
+        return converted
+    if provider:
         raise ProviderNotFoundError(f"Provider not found: {provider}")
-    return provider
+    return None
 
 
 def get_model_and_provider(
@@ -126,6 +128,8 @@ def get_model_and_provider(
 
     if isinstance(provider, str):
         provider = convert_to_provider(provider)
+    if provider is None:
+        raise ProviderNotFoundError(f"No provider found for model: {model}")
 
     provider_name = (
         provider.__name__ if hasattr(provider, "__name__") else type(provider).__name__
@@ -166,7 +170,7 @@ def get_model_and_provider(
 
 def get_last_provider(
     as_dict: bool = False,
-) -> Union[ProviderType, dict[str, str], None]:
+) -> Union[ProviderType, dict[str, Optional[str]], None]:
     """
     Retrieves the last used provider.
 
@@ -176,7 +180,7 @@ def get_last_provider(
     Returns:
         Union[ProviderType, dict[str, str]]: The last used provider, either as an object or a dictionary.
     """
-    last = debug.last_provider
+    last: Optional[ProviderType] = debug.last_provider
     if isinstance(last, BaseRetryProvider):
         last = last.last_provider
     if as_dict:

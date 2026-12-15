@@ -4,22 +4,25 @@ import random
 import string
 from pathlib import Path
 
+from typing import Any, Iterable, Optional
+
 from ..typing import Messages, Cookies, AsyncIterator, Iterator
 from .response import JsonResponse, HiddenResponse
 from .. import debug
 
 
-def to_string(value) -> str:
+def to_string(value: Any) -> str:
     if isinstance(value, str):
         return value
     elif isinstance(value, dict):
         if "text" in value:
-            return value["text"]
+            return str(value["text"])
         elif "name" in value:
             return ""
         elif "bucket_id" in value:
-            from ..tools.files import get_bucket_dir, read_bucket
-            bucket_dir = Path(get_bucket_dir(value.get("bucket_id")))
+            from ..files import get_bucket_dir
+            from ..tools.files import read_bucket
+            bucket_dir = Path(get_bucket_dir(str(value["bucket_id"])))
             return "".join(read_bucket(bucket_dir))
         return ""
     elif isinstance(value, list):
@@ -29,7 +32,7 @@ def to_string(value) -> str:
     return str(value)
 
 
-def render_messages(messages: Messages) -> Iterator:
+def render_messages(messages: Messages) -> Iterator[Any]:
     for idx, message in enumerate(messages):
         if isinstance(message, dict) and isinstance(message.get("content"), list):
             yield {
@@ -58,15 +61,15 @@ def format_prompt(
     """
     if not add_special_tokens and len(messages) <= 1:
         return to_string(messages[0]["content"])
-    messages = [
-        (message["role"], to_string(message["content"]))
+    pairs = [
+        (str(message["role"]), to_string(message["content"]))
         for message in messages
         if include_system or message.get("role") not in ("developer", "system")
     ]
     formatted = "\n".join(
         [
             f"{role.capitalize()}: {content}"
-            for role, content in messages
+            for role, content in pairs
             if content.strip()
         ]
     )
@@ -77,17 +80,17 @@ def format_prompt(
 
 def get_system_prompt(messages: Messages) -> str:
     return "\n".join(
-        [m["content"] for m in messages if m["role"] in ("developer", "system")]
+        [to_string(m["content"]) for m in messages if m["role"] in ("developer", "system")]
     )
 
 
 def get_last_user_message(messages: Messages, include_buckets: bool = True) -> str:
-    user_messages = []
+    user_messages: list[str] = []
     for message in messages[::-1]:
         if message.get("role") == "user" or not user_messages:
             if message.get("role") != "user":
                 continue
-            content = message.get("content")
+            content: Any = message.get("content")
             if include_buckets:
                 content = to_string(content).strip()
             if isinstance(content, str):
@@ -95,7 +98,7 @@ def get_last_user_message(messages: Messages, include_buckets: bool = True) -> s
             else:
                 for content_item in content:
                     if content_item.get("type") == "text":
-                        content = content_item.get("text").strip()
+                        content = (content_item.get("text") or "").strip()
                         if content:
                             user_messages.append(content)
         else:
@@ -103,7 +106,7 @@ def get_last_user_message(messages: Messages, include_buckets: bool = True) -> s
     return "\n".join(user_messages[::-1])
 
 
-def get_last_message(messages: Messages, prompt: str = None) -> str:
+def get_last_message(messages: Messages, prompt: Optional[str] = None) -> Optional[str]:
     if prompt is None:
         for message in messages[::-1]:
             content = to_string(message.get("content")).strip()
@@ -112,7 +115,7 @@ def get_last_message(messages: Messages, prompt: str = None) -> str:
     return prompt
 
 
-def format_media_prompt(messages, prompt: str = None) -> str:
+def format_media_prompt(messages: Messages, prompt: Optional[str] = None) -> str:
     if prompt is None:
         return get_last_user_message(messages)
     return prompt
@@ -130,7 +133,7 @@ def format_prompt_max_length(messages: Messages, max_lenght: int) -> str:
                     [m for m in messages if m["role"] == "system"] + messages[-1:]
                 )
             if len(prompt) > max_lenght:
-                prompt = messages[-1]["content"]
+                prompt = to_string(messages[-1]["content"])
         debug.log(f"Messages trimmed from: {start} to: {len(prompt)}")
     return prompt
 
@@ -160,15 +163,15 @@ def get_random_hex(length: int = 32) -> str:
     return "".join(random.choice("abcdef" + string.digits) for _ in range(length))
 
 
-def filter_none(**kwargs) -> dict:
+def filter_none(**kwargs: Any) -> dict[str, Any]:
     return {key: value for key, value in kwargs.items() if value is not None}
 
 
-async def async_concat_chunks(chunks: AsyncIterator) -> str:
+async def async_concat_chunks(chunks: AsyncIterator[Any]) -> str:
     return concat_chunks([chunk async for chunk in chunks])
 
 
-def concat_chunks(chunks: Iterator) -> str:
+def concat_chunks(chunks: Iterable[Any]) -> str:
     return "".join(
         [
             str(chunk)

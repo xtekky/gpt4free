@@ -4,10 +4,14 @@ import re
 import json
 import logging
 
-from typing import AsyncIterator, Iterator, AsyncGenerator, Optional
+from typing import Any, AsyncGenerator, AsyncIterator, Collection, Iterator, Optional
 
 
-def filter_markdown(text: str, allowed_types=None, default=None) -> str:
+def filter_markdown(
+    text: Any,
+    allowed_types: Optional[Collection[Optional[str]]] = None,
+    default: Optional[str] = None,
+) -> Optional[str]:
     """
     Parses code block from a string.
 
@@ -53,10 +57,14 @@ def filter_json(text: str) -> str:
     Returns:
         dict: A dictionary parsed from the JSON code block.
     """
-    return filter_markdown(text, ["", "json"], text.strip("^\n "))
+    stripped = text.strip("^\n ")
+    code = filter_markdown(text, ["", "json"], stripped)
+    return stripped if code is None else code
 
 
-def find_stop(stop: Optional[list[str]], content: str, chunk: str = None):
+def find_stop(
+    stop: Optional[list[str]], content: str, chunk: Optional[str] = None
+) -> tuple[int, str, Optional[str]]:
     first = -1
     # A standalone media object is not text. In particular, never scan
     # its rendered markup or URL for a stop marker.
@@ -79,11 +87,11 @@ def find_stop(stop: Optional[list[str]], content: str, chunk: str = None):
     return first, content, chunk
 
 
-def filter_none(**kwargs) -> dict:
+def filter_none(**kwargs: Any) -> dict[str, Any]:
     return {key: value for key, value in kwargs.items() if value is not None}
 
 
-async def safe_aclose(generator: AsyncGenerator) -> None:
+async def safe_aclose(generator: Optional[AsyncGenerator[Any, Any]]) -> None:
     try:
         if generator and hasattr(generator, "aclose"):
             await generator.aclose()
@@ -91,7 +99,9 @@ async def safe_aclose(generator: AsyncGenerator) -> None:
         logging.warning(f"Error while closing generator: {e}")
 
 
-def merge_tool_calls(existing: Optional[list], new: Optional[list]) -> list:
+def merge_tool_calls(
+    existing: Optional[list[dict[str, Any]]], new: Optional[list[Any]]
+) -> list[dict[str, Any]]:
     """Merge streamed tool-call fragments into complete tool calls.
 
     Providers yield OpenAI style deltas: the first fragment of a call carries
@@ -114,7 +124,7 @@ def merge_tool_calls(existing: Optional[list], new: Optional[list]) -> list:
             except (TypeError, ValueError):
                 arguments = str(arguments)
         index, call_id, name = fragment.get("index"), fragment.get("id"), function.get("name")
-        target = None
+        target: Optional[dict[str, Any]] = None
         for call in reversed(result):
             same_index = index is not None and call.get("index") == index
             same_id = call_id is not None and call.get("id") == call_id

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import asyncio
+from typing import Any, Awaitable, Callable, Iterable
 
 from .. import debug
 from ..typing import CreateResult, Messages
@@ -43,8 +44,8 @@ class CreateImagesProvider(BaseProvider):
     def __init__(
         self,
         provider: ProviderType,
-        create_images: callable,
-        create_async: callable,
+        create_images: Callable[[str], Iterable[Any]],
+        create_async: Callable[[str], Awaitable[str]],
         system_message: str = system_message,
         include_placeholder: bool = True,
     ) -> None:
@@ -63,13 +64,13 @@ class CreateImagesProvider(BaseProvider):
         self.create_images_async = create_async
         self.system_message = system_message
         self.include_placeholder = include_placeholder
-        self.__name__ = provider.__name__
+        self.__name__ = getattr(provider, "__name__", type(provider).__name__)
         self.url = provider.url
         self.working = provider.working
         self.supports_stream = provider.supports_stream
 
     def create_completion(
-        self, model: str, messages: Messages, stream: bool = False, **kwargs
+        self, model: str, messages: Messages, stream: bool = False, **kwargs: Any
     ) -> CreateResult:
         """
         Creates a completion result, processing any image creation prompts found within the messages.
@@ -89,7 +90,8 @@ class CreateImagesProvider(BaseProvider):
         """
         messages.insert(0, {"role": "system", "content": self.system_message})
         buffer = ""
-        for chunk in self.provider.create_completion(model, messages, stream, **kwargs):
+        provider: Any = self.provider
+        for chunk in provider.create_completion(model, messages, stream, **kwargs):
             if isinstance(chunk, ImageResponse):
                 yield chunk
             elif isinstance(chunk, str) and buffer or "<" in chunk:
@@ -114,7 +116,7 @@ class CreateImagesProvider(BaseProvider):
             else:
                 yield chunk
 
-    async def create_async(self, model: str, messages: Messages, **kwargs) -> str:
+    async def create_async(self, model: str, messages: Messages, **kwargs: Any) -> str:
         """
         Asynchronously creates a response, processing any image creation prompts found within the messages.
 
@@ -131,19 +133,20 @@ class CreateImagesProvider(BaseProvider):
             it calls the asynchronous image creation function and includes the resulting image in the output.
         """
         messages.insert(0, {"role": "system", "content": self.system_message})
-        response = await self.provider.create_async(model, messages, **kwargs)
+        provider: Any = self.provider
+        response = str(await provider.create_async(model, messages, **kwargs))
         matches = re.findall(r'(<img data-prompt="(.*?)">)', response)
-        results = []
-        placeholders = []
+        pending: list[Awaitable[str]] = []
+        placeholders: list[str] = []
         for placeholder, prompt in matches:
             if placeholder not in placeholders:
                 if debug.logging:
                     print(f"Create images with prompt: {prompt}")
-                results.append(self.create_images_async(prompt))
+                pending.append(self.create_images_async(prompt))
                 placeholders.append(placeholder)
-        results = await asyncio.gather(*results)
+        results = await asyncio.gather(*pending)
         for idx, result in enumerate(results):
-            placeholder = placeholder[idx]
+            placeholder = placeholders[idx]
             if self.include_placeholder:
                 result = placeholder + result
             response = response.replace(placeholder, result)
