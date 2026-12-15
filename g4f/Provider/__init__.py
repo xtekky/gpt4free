@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import types, importlib, threading
+import types, importlib, importlib.util, sys, threading
 
 from ..providers.types import BaseProvider, ProviderType
 from ..providers.retry_provider import RetryProvider, IterListProvider, RotatedProvider, ProviderCircuitBreaker
@@ -312,6 +312,24 @@ def __getattr__(name: str):
     # get a provider, and fall back to the module only if it is not a provider.
     if value is not None and not isinstance(value, types.ModuleType):
         return value
+    if name not in ProviderLoader.names and name not in ProviderLoader.extra:
+        # A submodule name wins over a case-insensitive provider match:
+        # g4f.Provider.local is the subpackage, g4f.Provider.Local the
+        # provider (same for glm/GLM and qwen/Qwen).  Returning the class
+        # here breaks dotted traversal such as
+        # mock.patch("g4f.Provider.local.Ollama.get_cookies_dir") on
+        # Python 3.10, whose mock resolves each component with getattr.
+        submodule = sys.modules.get(f"{__name__}.{name}")
+        if submodule is not None:
+            return submodule
+        if value is not None:
+            return value
+        try:
+            spec = importlib.util.find_spec(f"{__name__}.{name}")
+        except (ImportError, AttributeError, ValueError):
+            spec = None
+        if spec is not None:
+            return importlib.import_module(f"{__name__}.{name}")
     try:
         return ProviderLoader.from_name(name)
     except ImportError as e:
