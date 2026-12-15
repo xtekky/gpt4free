@@ -168,3 +168,25 @@ class TestToolLoopDetection(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestEmptyResultsWithoutCallId(unittest.TestCase):
+    def test_results_without_id_count_against_the_last_call(self):
+        """Tool results without tool_call_id are attributed to the last call."""
+        messages = [
+            {"role": "user", "content": "find the file"},
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": "call_0",
+                        "type": "function",
+                        "function": {"name": "file_search", "arguments": '{"query": "x"}'},
+                    }
+                ],
+            },
+        ] + [{"role": "tool", "content": "No files found"} for _ in range(3)]
+        with self.assertRaises(ToolLoopError) as ctx:
+            detect_tool_loop(messages)
+        self.assertEqual(ctx.exception.function_name, "file_search")

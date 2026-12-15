@@ -73,13 +73,13 @@ def _normalize_arguments(arguments: Any) -> str:
         try:
             arguments = json.loads(arguments)
         except (json.JSONDecodeError, ValueError):
-            return arguments.strip()
+            return str(arguments.strip())
     if isinstance(arguments, dict):
         return json.dumps(arguments, sort_keys=True, ensure_ascii=False)
     return str(arguments)
 
 
-def _tool_call_key(tool_call: Dict[str, Any]) -> Optional[Tuple[str, str]]:
+def _tool_call_key(tool_call: Any) -> Optional[Tuple[str, str]]:
     """Build a ``(function_name, arguments_key)`` tuple from a tool call dict.
 
     Returns ``None`` if the dict is not a recognised tool call.
@@ -200,7 +200,8 @@ def detect_tool_loop(messages: Messages) -> None:
             # If we can't attribute via id, fall back to the most recent call.
             if key is None and pending_calls:
                 # Heuristic: attribute to the last registered pending call.
-                key = next(reversed(pending_calls), None)
+                last_id = next(reversed(pending_calls), None)
+                key = pending_calls[last_id] if last_id is not None else None
             if key is not None and _is_empty_result(content):
                 empty_counts[key] = empty_counts.get(key, 0) + 1
                 if empty_counts[key] >= EMPTY_RESULT_LOOP_THRESHOLD:

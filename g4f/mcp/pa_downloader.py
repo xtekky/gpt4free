@@ -87,14 +87,14 @@ def _github_request(
         "User-Agent": "g4f-pa-downloader/1.0",
     }
     req = Request(url, headers=headers)
-    kwargs = {"timeout": timeout}
     proxy = _get_proxy()
     if proxy:
         # urllib supports HTTPS proxies via environment variables only; set them
         # for the duration of the call.
         os.environ.setdefault("HTTPS_PROXY", proxy)
         os.environ.setdefault("HTTP_PROXY", proxy)
-    return urlopen(req, **kwargs).read()
+    data: bytes = urlopen(req, timeout=timeout).read()
+    return data
 
 
 def _is_pa_file(name: str) -> bool:

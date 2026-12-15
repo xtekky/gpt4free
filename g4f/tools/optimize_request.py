@@ -10,9 +10,9 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Tuple, cast
 
-from ..typing import Messages
+from ..typing import Message, Messages
 
 _MAX_TOOL_REPEATS = 3  # max times the same tool call may appear before breaking
 
@@ -153,11 +153,11 @@ REMOVE_TOOLS = {
 # Each entry: (compiled regex, replacement, reason)
 
 
-def _compile(pattern: str, flags: int = re.IGNORECASE) -> re.Pattern:
+def _compile(pattern: str, flags: int = re.IGNORECASE) -> "re.Pattern[str]":
     return re.compile(pattern, flags)
 
 
-REPLACEMENTS: List[Tuple[re.Pattern, str, str]] = [
+REPLACEMENTS: List[Tuple["re.Pattern[str]", str, str]] = [
     # ── Remove excessive ALL-CAPS emphasis ──
     (
         _compile(r"\bIMPORTANT:\s*"),
@@ -944,7 +944,7 @@ def break_tool_loop(messages: Messages, max_repeats: int = _MAX_TOOL_REPEATS) ->
             else:
                 break
 
-        guidance = {
+        guidance: Message = {
             "role": "user",
             "content": (
                 "[SYSTEM] You are repeating the same tool calls with identical "
@@ -1269,7 +1269,7 @@ def _trim_old_turns(messages: Messages) -> int:
 # ──────────────────────────────────────────────────────────────────────
 
 
-def _set_content(msg: dict[str, Any], content: Any) -> None:
+def _set_content(msg: Message, content: Any) -> None:
     """Set content on a message dict, handling both str and list forms."""
     msg["content"] = content
 

@@ -8,7 +8,7 @@ from ..requests.raise_for_status import raise_for_status
 from typing import Any
 
 
-def load_models():
+def load_models() -> dict[str, Any]:
     response = requests.get("https://gpt4all.io/models/models3.json")
     raise_for_status(response)
     return format_models(response.json())
@@ -42,12 +42,13 @@ def format_models(models: list[Any]) -> dict[str, Any]:
     }
 
 
-def read_models(file_path: str):
+def read_models(file_path: str) -> dict[str, Any]:
     with open(file_path, "rb") as f:
-        return json.load(f)
+        data: dict[str, Any] = json.load(f)
+        return data
 
 
-def save_models(file_path: str, data) -> None:
+def save_models(file_path: str, data: Any) -> None:
     with open(file_path, "w") as f:
         json.dump(data, f, indent=4)
 

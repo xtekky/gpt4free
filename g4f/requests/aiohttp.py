@@ -68,13 +68,13 @@ def get_ssl_context(ca_bundle: Optional[str] = None) -> Optional[ssl.SSLContext]
     return context
 
 
-async def _on_request_start(session, trace_config_ctx, params) -> None:
+async def _on_request_start(session: ClientSession, trace_config_ctx: Any, params: Any) -> None:
     trace_config_ctx.tracker = start_request(
         params.method, params.url, params.headers
     )
 
 
-async def _on_request_end(session, trace_config_ctx, params) -> None:
+async def _on_request_end(session: ClientSession, trace_config_ctx: Any, params: Any) -> None:
     tracker = getattr(trace_config_ctx, "tracker", None)
     if tracker is not None:
         response = params.response
@@ -85,7 +85,7 @@ async def _on_request_end(session, trace_config_ctx, params) -> None:
         )
 
 
-async def _on_request_exception(session, trace_config_ctx, params) -> None:
+async def _on_request_exception(session: ClientSession, trace_config_ctx: Any, params: Any) -> None:
     tracker = getattr(trace_config_ctx, "tracker", None)
     if tracker is not None:
         tracker.finish(error=params.exception)
@@ -154,7 +154,7 @@ class HttpProxyConnector(TCPConnector):
         self._proxy_url = URL(proxy)
         super().__init__(**kwargs)
 
-    async def connect(self, req, traces, timeout):
+    async def connect(self, req: Any, traces: Any, timeout: Any) -> Any:
         if req.proxy is None:
             req.update_proxy(self._proxy_url, None, None)
         return await super().connect(req, traces, timeout)
@@ -188,13 +188,13 @@ class StreamResponse(ClientResponse):
 class StreamSession:
     def __init__(
         self,
-        headers=None,
+        headers: Any = None,
         timeout: int = 0,
         connector: Optional[BaseConnector] = None,
         proxy: Optional[str] = None,
-        proxies=None,
+        proxies: Any = None,
         ca_bundle: Optional[str] = None,
-        impersonate=None,
+        impersonate: Any = None,
         connector_owner: Optional[bool] = None,
         **kwargs: Any,
     ) -> None:
