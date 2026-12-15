@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
 import requests
 
@@ -146,20 +147,20 @@ class TestPassModel(unittest.TestCase):
         self.assertEqual("How are you?", response.choices[0].message.content)
 
     def test_model_not_found(self):
-        def run_exception():
-            client = Client()
-            client.chat.completions.create(DEFAULT_MESSAGES, "Hello")
+        # Offline: no provider catalogue lookups and no G4FSpace fallback, so
+        # an unknown model must end in ModelNotFoundError (this used to query
+        # the real providers and took ~40 s).
+        from g4f.providers.any_provider import AnyProvider
+        from g4f.providers.provider_router import ProviderRouter
 
-        # The default provider resolves models over the network; without
-        # network access the outcome cannot be checked, so skip instead of
-        # failing on DNS/connection errors.
-        try:
-            run_exception()
-        except (ModelNotFoundError, ResponseError, PaymentRequiredError):
-            return
-        except (requests.exceptions.ConnectionError, requests.exceptions.Timeout, OSError) as e:
-            self.skipTest(f"network unavailable: {e}")
-        self.fail("ModelNotFoundError, ResponseError or PaymentRequiredError not raised")
+        async def no_providers(*args, **kwargs):
+            return []
+
+        client = Client()
+        with patch.object(ProviderRouter, "discover", side_effect=no_providers), \
+                patch.object(AnyProvider, "add_g4f_space", False):
+            with self.assertRaises(ModelNotFoundError):
+                client.chat.completions.create(DEFAULT_MESSAGES, "no-such-model-xyz")
 
     def test_best_provider(self):
         not_default_model = "gpt-4o"

@@ -45,38 +45,12 @@ jobs:
     - name: Run tests (parallel)
       timeout-minutes: ${{ matrix.timeout-minutes }}
       run: |
-        # etc.unittest.__main__ defines the test set (a curated subset of
-        # etc/unittest) and skips modules whose optional dependencies are
-        # missing (e.g. flask with the min requirements). Mirror that:
-        # collect the imported modules, drop the ones that fail to import,
-        # then run exactly those files. --dist loadfile keeps each file's
-        # tests in one worker process, so module-level state and any
-        # per-file setup stay intact while files run in parallel.
-        # --import-mode=importlib is required for the relative imports in
-        # the test modules (etc/ is a namespace package without __init__).
-        python - <<'PY' > test-files.txt
-        import ast, importlib, pathlib, sys
-        import g4f.debug
-        g4f.debug.version_check = False
-        tree = ast.parse(pathlib.Path("etc/unittest/__main__.py").read_text())
-        modules = []
-        for node in tree.body:
-            nodes = node.body if isinstance(node, ast.Try) else [node]
-            for n in nodes:
-                if isinstance(n, ast.ImportFrom) and n.level == 1 and n.module:
-                    modules.append(n.module)
-        for module in modules:
-            try:
-                importlib.import_module(f"etc.unittest.{module}")
-            except ImportError as error:
-                print(f"Skipping {module}: {error}", file=sys.stderr)
-                continue
-            print(f"etc/unittest/{module}.py")
-        PY
-        cat test-files.txt
-        python -m pytest $(cat test-files.txt) \
-          -n auto --dist loadfile --import-mode=importlib \
-          -q -p no:cacheprovider
+        # etc/unittest/run.py collects the test set from
+        # etc.unittest.__main__, skips modules whose optional dependencies
+        # are missing (e.g. flask with the min requirements) and runs the
+        # files with pytest-xdist (--dist loadfile). Same command locally.
+        python -m etc.unittest.run --list
+        python -m etc.unittest.run
 
   pr-number:
     name: Save PR number
