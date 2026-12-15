@@ -60,6 +60,13 @@ import javax.net.ssl.SSLSocket;
  * that certificate, for exactly that host, and cancels every other
  * certificate error.
  *
+ * <p>Two servers can stand behind g4f.local: the container's g4f API
+ * ({@link #CONTAINER_PORT}) when it is installed and healthy, else the
+ * app's own Python server. A cached health probe picks the upstream for
+ * each new connection, so the chat, the container tabs and their storage
+ * (login, cake credits) share one origin and fall back to the app's
+ * server whenever the container's fails.
+ *
  * <p>Without the reverse-bypass proxy feature (old WebView), nothing
  * changes: {@link #isActive()} stays false and the app keeps using
  * {@code http://127.0.0.1:<port>}.
@@ -73,12 +80,55 @@ public final class LocalOrigin {
     private static SSLContext sslContext;
     private static ServerSocket proxySocket;
     private static int targetPort;
+    /** The container's g4f API (catalog.json api_port). */
+    public static final int CONTAINER_PORT = 1337;
+    private static final long HEALTHY_TTL_MS = 10_000;
+    private static final long UNHEALTHY_TTL_MS = 3_000;
+    private static final Object probeLock = new Object();
+    private static volatile boolean containerHealthy;
+    private static volatile long probedAt;
 
     private LocalOrigin() {}
 
     /** True once the proxy override is in place. */
     public static boolean isActive() {
         return active;
+    }
+
+    /** Probe the container again on the next connection (after it was
+     *  started, so a page opened right away does not use a stale result). */
+    public static void invalidateUpstream() {
+        probedAt = 0;
+    }
+
+    /** True while the container's g4f API answers its version endpoint. */
+    static boolean containerHealthy() {
+        long now = System.currentTimeMillis();
+        synchronized (probeLock) {
+            long ttl = containerHealthy ? HEALTHY_TTL_MS : UNHEALTHY_TTL_MS;
+            if (probedAt != 0 && now - probedAt < ttl) return containerHealthy;
+            boolean healthy = false;
+            java.net.HttpURLConnection c = null;
+            try {
+                c = (java.net.HttpURLConnection) new java.net.URL("http://127.0.0.1:"
+                        + CONTAINER_PORT + "/backend-api/v2/version").openConnection();
+                c.setConnectTimeout(300);
+                c.setReadTimeout(2000);
+                healthy = c.getResponseCode() == 200;
+            } catch (IOException e) {
+                healthy = false;
+            } finally {
+                if (c != null) c.disconnect();
+            }
+            if (healthy != containerHealthy) {
+                Log.i(TAG, "https://" + HOST + " -> " + (healthy
+                        ? "container API on 127.0.0.1:" + CONTAINER_PORT
+                        : "app server on 127.0.0.1:" + targetPort));
+            }
+            containerHealthy = healthy;
+            probedAt = System.currentTimeMillis();
+            return healthy;
+        }
     }
 
     /** Base URL of the local server, without trailing slash. */
@@ -241,21 +291,33 @@ public final class LocalOrigin {
         }
     }
 
-    /** Pipe the decrypted TLS stream to the plain local server and back. */
+    /** Pipe the decrypted TLS stream to the plain local server and back:
+     *  the container's API while it is healthy, else the app's server. */
     private static void tunnel(Socket tls) {
-        Socket upstream = new Socket();
-        try {
-            upstream.connect(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), targetPort), 5000);
-            upstream.setTcpNoDelay(true);
-        } catch (IOException e) {
+        Socket upstream = null;
+        int[] ports = containerHealthy() && targetPort != CONTAINER_PORT
+                ? new int[] {CONTAINER_PORT, targetPort} : new int[] {targetPort};
+        for (int port : ports) {
+            Socket candidate = new Socket();
+            try {
+                candidate.connect(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 5000);
+                candidate.setTcpNoDelay(true);
+                upstream = candidate;
+                break;
+            } catch (IOException e) {
+                closeQuietly(candidate);
+                if (port == CONTAINER_PORT) invalidateUpstream();
+            }
+        }
+        if (upstream == null) {
             closeQuietly(tls);
-            closeQuietly(upstream);
             return;
         }
-        Thread back = new Thread(() -> pipe(upstream, tls), "g4f-local-down");
+        final Socket server = upstream;
+        Thread back = new Thread(() -> pipe(server, tls), "g4f-local-down");
         back.setDaemon(true);
         back.start();
-        pipe(tls, upstream);
+        pipe(tls, server);
     }
 
     private static void pipe(Socket from, Socket to) {

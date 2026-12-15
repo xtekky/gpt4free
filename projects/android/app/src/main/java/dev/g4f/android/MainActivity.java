@@ -62,7 +62,10 @@ public class MainActivity extends Activity {
     // chat UI has finished loading and its extension bridge is listening.
     private String pendingPrompt;
     private boolean chatLoaded;
-    public static final int PORT = 1337;
+    // The app's own Python server. Not 1337: that is the container's g4f
+    // API (LocalOrigin.CONTAINER_PORT), and both run side by side; 1338 is
+    // the mobile MCP server. https://g4f.local serves whichever is healthy.
+    public static final int PORT = 1339;
     // Startup wait budget for the embedded server, and the per-request read
     // timeout (the first request may fetch the UI from the CDN).
     private static final long STARTUP_TIMEOUT_MS = 120_000L;

@@ -485,7 +485,7 @@ public final class ContainerActivity extends Activity {
             toast(error.getMessage());
             return;
         }
-        openContent("http://127.0.0.1:1337/");
+        openLocal("/");
         activeFixedTab = "home";
         styleTabs();
     }
@@ -503,7 +503,7 @@ public final class ContainerActivity extends Activity {
             toast(error.getMessage());
             return;
         }
-        openContent("http://127.0.0.1:1337/chat/");
+        openLocal("/chat/");
         activeFixedTab = "chat";
         styleTabs();
     }
@@ -522,7 +522,7 @@ public final class ContainerActivity extends Activity {
         } catch (IllegalStateException error) {
             toast(error.getMessage());
         }
-        openContent("http://127.0.0.1:1337/desktop/");
+        openLocal("/desktop/");
         activeFixedTab = "desktop";
         styleTabs();
     }
@@ -970,7 +970,9 @@ public final class ContainerActivity extends Activity {
         contentView.addJavascriptInterface(new DesktopBridge(), "AndroidDesktop");
         contentView.addJavascriptInterface(new AutomationBridge(), "G4FAutomation");
         // Native cake baking (credits) for WebViews without WebGPU.
-        cakeHasher = new dev.g4f.android.hash.NativeHasher(contentView, "http://127.0.0.1:1337/chat");
+        cakeHasher = new dev.g4f.android.hash.NativeHasher(contentView,
+                "https://" + dev.g4f.android.LocalOrigin.HOST + "/chat",
+                "http://127.0.0.1:" + dev.g4f.android.LocalOrigin.CONTAINER_PORT + "/chat");
         contentView.addJavascriptInterface(cakeHasher, dev.g4f.android.hash.NativeHasher.JS_NAME);
         contentView.setVisibility(View.GONE);
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
@@ -992,10 +994,18 @@ public final class ContainerActivity extends Activity {
             }
 
             @Override
+            public void onReceivedSslError(WebView view, android.webkit.SslErrorHandler handler,
+                    android.net.http.SslError error) {
+                // Accepts only the in-memory g4f.local certificate.
+                dev.g4f.android.LocalOrigin.onReceivedSslError(handler, error);
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
                 cakeHasher.onPage(url);
                 // Check WebGPU once the container's chat UI is up.
-                if (!probed && url != null && url.startsWith("http://127.0.0.1:1337/chat")) {
+                if (!probed && url != null && (url.startsWith("http://127.0.0.1:1337/chat")
+                        || url.startsWith("https://" + dev.g4f.android.LocalOrigin.HOST + "/chat"))) {
                     probed = true;
                     dev.g4f.android.WebGpuSupport.probe(ContainerActivity.this, view);
                 }
@@ -1020,6 +1030,19 @@ public final class ContainerActivity extends Activity {
                     "<!doctype html><html><body></body></html>",
                     "text/html", "utf-8", null);
         }
+    }
+
+    /** Open a page of the container's g4f API on https://g4f.local, the
+     *  origin the classic chat uses too (shared login and cake credits).
+     *  LocalOrigin tunnels to the container while it is healthy and falls
+     *  back to the app's own server; old WebViews without the proxy
+     *  override keep http://127.0.0.1. */
+    private void openLocal(String path) {
+        dev.g4f.android.LocalOrigin.invalidateUpstream();
+        dev.g4f.android.LocalOrigin.start(dev.g4f.android.MainActivity.PORT, this::runOnUiThread, () ->
+                openContent((dev.g4f.android.LocalOrigin.isActive()
+                        ? "https://" + dev.g4f.android.LocalOrigin.HOST
+                        : "http://127.0.0.1:" + dev.g4f.android.LocalOrigin.CONTAINER_PORT) + path));
     }
 
     private void openContent(String url) {
