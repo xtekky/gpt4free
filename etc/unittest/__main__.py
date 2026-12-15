@@ -28,6 +28,7 @@ from .test_openai_token_images import *
 from .test_deepseek_chunk_log import *
 # from .test_deepseek_stream import *
 from .test_deepseek_upload import *
+from .test_deepseek_explicit_auth import *
 from .test_auth_retry import *
 from .test_api_route import *
 from .test_find_stop import *

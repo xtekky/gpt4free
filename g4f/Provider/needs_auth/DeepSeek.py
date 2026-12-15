@@ -4,8 +4,9 @@ import asyncio
 import mimetypes
 import os
 import time
+from collections.abc import AsyncGenerator
 from datetime import datetime
-from typing import Any, Optional, Literal
+from typing import Any, Optional, Literal, cast
 
 from g4f import debug
 from g4f.errors import MissingAuthError, ResponseError
@@ -253,6 +254,13 @@ class DeepSeek(AsyncAuthedProvider, ProviderModelMixin):
     its API requests. The result is persisted by ``AsyncAuthedProvider`` and
     replayed to ``create_authed`` until it becomes invalid.
 
+    Explicit caller credentials (``api_key``/``token``, an ``authorization``
+    header, plus optional ``cookies``) short-circuit all of that: they are
+    used for the request only, without launching the browser and without
+    reading or writing the persisted auth cache. Cookies alone cannot
+    authenticate the DeepSeek web API (it requires the bearer token), so
+    they only take effect alongside a token/header.
+
     It uses curl_cffi's Chrome impersonation for realistic browser-like requests.
     """
 
@@ -268,6 +276,79 @@ class DeepSeek(AsyncAuthedProvider, ProviderModelMixin):
     model_aliases = {"deepseek-v3": "deepseek-chat"}
 
     @classmethod
+    def _explicit_auth(cls, kwargs: dict[str, Any]) -> Optional[AuthResult]:
+        """Build an AuthResult from caller-supplied credentials, if any.
+
+        Accepts ``api_key``/``token`` (with or without the ``Bearer``
+        prefix) or an ``authorization`` entry in ``headers`` (any casing),
+        plus optional ``cookies``. Returns None when no authorization
+        source is present, so the browser login path stays in charge.
+        """
+        token = kwargs.get("token") or kwargs.get("api_key")
+        authorization = None
+        if isinstance(token, str) and token.strip():
+            token = token.strip()
+            authorization = (
+                token if token.lower().startswith("bearer ") else f"Bearer {token}"
+            )
+        if not authorization:
+            header_auth = _normalized_headers(kwargs.get("headers")).get(
+                "authorization"
+            )
+            if isinstance(header_auth, str) and header_auth.strip():
+                authorization = header_auth.strip()
+        if not authorization:
+            return None
+        headers = dict(DEFAULT_HEADERS)
+        headers["referer"] = f"{cls.url}/a/chat/"
+        headers.update(_normalized_headers(kwargs.get("headers")))
+        headers["authorization"] = authorization
+        return AuthResult(
+            headers=headers,
+            cookies=dict(kwargs.get("cookies") or {}),
+            impersonate="chrome",
+        )
+
+    @classmethod
+    async def create_async_generator(
+            cls, model: str, messages: Messages, **kwargs: Any
+    ) -> AsyncResult:
+        auth_result = cls._explicit_auth(kwargs)
+        if auth_result is None:
+            async for chunk in super().create_async_generator(
+                    model, messages, **kwargs
+            ):
+                yield chunk
+            return
+        # Caller-supplied credentials are used only for this request: no
+        # browser launch, and the persisted auth cache is neither read
+        # (a stale cached login must not shadow them) nor written (they
+        # must not leak into later requests). Mirrors AccessTokenAuthMixin.
+        response = cast(
+            "AsyncGenerator[Any, None]",
+            cls.create_authed(model, messages, auth_result=auth_result, **kwargs),
+        )
+        timeout = (
+            kwargs.get("stream_timeout")
+            if cls.use_stream_timeout
+            else kwargs.get("timeout")
+        )
+        try:
+            while True:
+                try:
+                    yield await asyncio.wait_for(response.__anext__(), timeout=timeout)
+                except TimeoutError as error:
+                    raise TimeoutError(
+                        "The operation timed out after {} seconds in {}".format(
+                            timeout, cls.__name__
+                        )
+                    ) from error
+                except StopAsyncIteration:
+                    break
+        finally:
+            await response.aclose()
+
+    @classmethod
     async def on_auth_async(cls, proxy: Optional[str] = None, **kwargs: Any) -> AsyncResult:
         """
         Authenticate with a CDP-driven browser session.
@@ -275,7 +356,16 @@ class DeepSeek(AsyncAuthedProvider, ProviderModelMixin):
         Opens chat.deepseek.com, waits for the user to log in and captures
         the session cookies plus the ``authorization`` header from outgoing
         API requests (with a localStorage fallback for the bearer token).
+
+        Explicit credentials in ``kwargs`` (see ``_explicit_auth``) are
+        yielded as-is instead; the browser is only launched when the
+        caller provided no authorization of their own.
         """
+        explicit_auth = cls._explicit_auth(kwargs)
+        if explicit_auth is not None:
+            yield explicit_auth
+            return
+
         from ...requests.cdp import CDPSession
 
         auth_result = AuthResult(
@@ -538,7 +628,9 @@ class DeepSeek(AsyncAuthedProvider, ProviderModelMixin):
 
     @classmethod
     async def get_quota(cls, api_key: Optional[str] = None, **kwargs: Any) -> dict[str, Any]:
-        auth_result = cls.get_auth_result()
+        if api_key and "api_key" not in kwargs:
+            kwargs["api_key"] = api_key
+        auth_result = cls._explicit_auth(kwargs) or cls.get_auth_result()
         headers = _normalized_headers(getattr(auth_result, "headers", None) or {})
         if headers.get("authorization"):
             return {"success": True}
@@ -870,8 +962,9 @@ class DeepSeek(AsyncAuthedProvider, ProviderModelMixin):
         if not model:
             model = cls.default_model
 
-        # Browser cookies and headers captured during login (CDP session)
-        cookies = auth_result.cookies or {}
+        # Browser cookies and headers captured during login (CDP session);
+        # explicit caller cookies override them instead of being dropped.
+        cookies = {**(auth_result.cookies or {}), **(kwargs.get("cookies") or {})}
         source_headers = dict(auth_result.headers or {})
         # Explicit caller headers override the captured values, including when
         # their casing differs (normalization happens below).
@@ -881,8 +974,14 @@ class DeepSeek(AsyncAuthedProvider, ProviderModelMixin):
         if conversation is None:
             conversation = JsonConversation(parent_message_id=None)
 
-        token = kwargs.get("token", "") or kwargs.get("api_key", "")
-        authorization = (token if token.lower().startswith("bearer ") else f"Bearer {token}") if token else ""
+        token = kwargs.get("token") or kwargs.get("api_key")
+        if isinstance(token, str) and token.strip():
+            token = token.strip()
+            authorization: Optional[str] = (
+                token if token.lower().startswith("bearer ") else f"Bearer {token}"
+            )
+        else:
+            authorization = ""
         # Get auth token from the captured headers or conversation
         if not authorization:
             authorization = _normalized_headers(source_headers).get("authorization")
