@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -50,6 +51,11 @@ class HarnessContext:
     model: Optional[str]
     api_key: str
     tiers: Dict[str, str] = field(default_factory=dict)  # claude tier -> model
+    # Where the agent's tools come from (harnesses that support it):
+    # "g4f" the local g4f MCP server, "sandbox" the server's /mcp (tools run
+    # where that server runs, e.g. the sandbox container), "native" the
+    # harness's own tools.
+    tools: str = "g4f"
 
     @property
     def root(self) -> str:
@@ -164,6 +170,65 @@ def _pi(ctx: HarnessContext) -> HarnessPlan:
     )
 
 
+TOOL_MODES = ("g4f", "sandbox", "native")
+
+#: OpenCode built-in tools the g4f MCP server replaces (file_read, file_write,
+#: replace_string_in_file, apply_patch, file_search_glob, grep_search,
+#: file_list, fetch_webpage, web_search). The shell is replaced only where the
+#: MCP server offers shell_execute: OpenCode 2 calls it "shell", OpenCode 1
+#: "bash".
+OPENCODE_REPLACED_TOOLS = ("read", "write", "edit", "patch", "glob", "grep", "list", "webfetch", "websearch")
+OPENCODE_SHELL_TOOLS = ("shell", "bash")
+
+
+def _opencode_major_version() -> Optional[int]:
+    """Major version of the installed opencode, or None when unknown."""
+    executable = shutil.which("opencode")
+    if executable is None:
+        return None
+    try:
+        output = subprocess.run([executable, "--version"], capture_output=True,
+                                text=True, timeout=15).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    match = re.search(r"(\d+)\.\d+", output or "")
+    return int(match.group(1)) if match else None
+
+
+def _g4f_mcp_command() -> List[str]:
+    """Command that starts this g4f installation's MCP server (stdio)."""
+    return [sys.executable, "-m", "g4f", "mcp"]
+
+
+def _g4f_mcp_environment() -> Dict[str, str]:
+    # The MCP file tools work inside G4F_DIR: make that the directory
+    # OpenCode was opened in. OpenCode substitutes {env:PWD} itself.
+    env = {"G4F_DIR": "{env:PWD}"}
+    package_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if not any(part in package_root for part in ("site-packages", "dist-packages")):
+        # A source checkout: the MCP process starts in the project directory,
+        # where "-m g4f" would not find this checkout.
+        env["PYTHONPATH"] = package_root
+    return env
+
+
+def _local_mcp_shell() -> bool:
+    """Whether a local g4f MCP server offers shell_execute (sandbox detected)."""
+    from .mcp.sandbox import safe_mode_enabled, shell_tool_enabled
+    return not safe_mode_enabled() and shell_tool_enabled()
+
+
+def _remote_mcp_shell(ctx: HarnessContext) -> bool:
+    """Whether the server's /mcp offers shell_execute (GET /mcp reports it)."""
+    import urllib.request
+    request = urllib.request.Request(f"{ctx.server}/mcp", headers={"Authorization": f"Bearer {ctx.api_key}"})
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return bool(json.load(response).get("shell_execute"))
+    except Exception:
+        return False
+
+
 def _opencode(ctx: HarnessContext) -> HarnessPlan:
     config = {
         "$schema": "https://opencode.ai/config.json",
@@ -177,9 +242,39 @@ def _opencode(ctx: HarnessContext) -> HarnessPlan:
         },
         "model": f"g4f/{ctx.model_or_default}",
     }
+    notes = []
+    if ctx.tools in ("g4f", "sandbox"):
+        legacy = (_opencode_major_version() or 2) < 2
+        if ctx.tools == "sandbox":
+            server = {"type": "remote", "url": f"{ctx.server}/mcp",
+                      "headers": {"Authorization": f"Bearer {ctx.api_key}"}}
+            if not legacy:
+                server["oauth"] = False
+            shell = _remote_mcp_shell(ctx)
+            notes.append(f"Tools run on {ctx.server} (its /mcp), in that server's workspace.")
+        else:
+            server = {"type": "local", "command": _g4f_mcp_command(),
+                      "environment": _g4f_mcp_environment()}
+            shell = _local_mcp_shell()
+            notes.append("Tools come from the local g4f MCP server, working in the directory OpenCode is opened in.")
+        replaced = list(OPENCODE_REPLACED_TOOLS) + (list(OPENCODE_SHELL_TOOLS) if shell else [])
+        if legacy:
+            # OpenCode 1: a flat mcp map and a tools on/off map.
+            config["mcp"] = {"g4f": {**server, "enabled": True}}
+            config["tools"] = {name: False for name in replaced}
+        else:
+            # OpenCode 2: call the MCP tools directly (not through Code Mode)
+            # and deny the built-ins they replace.
+            config["mcp"] = {"servers": {"g4f": {**server, "codemode": False}}}
+            config["permissions"] = [{"action": name, "resource": "*", "effect": "deny"} for name in replaced]
+        if shell:
+            notes.append("Shell commands run through g4f shell_execute (sandbox).")
+        else:
+            notes.append("OpenCode keeps its own shell: the g4f MCP server offers shell_execute only "
+                         "in a sandbox (see G4F_SANDBOX / G4F_MCP_SHELL, or use --tools sandbox).")
     content = json.dumps(config, indent=2)
     return HarnessPlan(env={"OPENCODE_CONFIG_CONTENT": json.dumps(config)},
-                       files={"opencode.json": content + "\n"})
+                       files={"opencode.json": content + "\n"}, notes=notes)
 
 
 def _cline(ctx: HarnessContext) -> HarnessPlan:
@@ -289,13 +384,15 @@ def get_harness(name: str) -> Harness:
 
 
 def build_plan(harness: Harness, server: str, provider: Optional[str] = None, model: Optional[str] = None,
-               api_key: Optional[str] = None, tiers: Optional[Dict[str, str]] = None) -> HarnessPlan:
+               api_key: Optional[str] = None, tiers: Optional[Dict[str, str]] = None,
+               tools: Optional[str] = None) -> HarnessPlan:
     ctx = HarnessContext(
         server=server.rstrip("/"),
         provider=provider or None,
         model=model or None,
         api_key=api_key or DEFAULT_TOKEN,
         tiers={k: v for k, v in (tiers or {}).items() if v},
+        tools=tools or "g4f",
     )
     return harness.build(ctx)
 
@@ -362,6 +459,9 @@ def get_harness_parser(exit_on_error: bool = True) -> argparse.ArgumentParser:
     parser.add_argument("--api-key", default=os.environ.get("G4F_API_KEY"), help="g4f API key ($G4F_API_KEY).")
     for tier in ("fable", "opus", "sonnet", "haiku"):
         parser.add_argument(f"--{tier}", default=None, help=f"Claude Code: model for the {tier.title()} tier.")
+    parser.add_argument("--tools", choices=TOOL_MODES, default=os.environ.get("G4F_HARNESS_TOOLS") or "g4f",
+                        help="OpenCode: tools from the local g4f MCP server (g4f, default), from the "
+                             "server's /mcp, e.g. a sandbox (sandbox), or its own (native).")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--print", dest="action", action="store_const", const="print",
                         help="Print environment/config (default).")
@@ -400,7 +500,8 @@ def run_harness_args(args) -> int:
         print(str(e).strip("'\""), file=sys.stderr)
         return 2
     tiers = {t: getattr(args, t, None) for t in ("fable", "opus", "sonnet", "haiku")}
-    plan = build_plan(harness, args.server, args.provider, args.model, args.api_key, tiers)
+    plan = build_plan(harness, args.server, args.provider, args.model, args.api_key, tiers,
+                      getattr(args, "tools", None))
     if args.write_config:
         for path in write_files(plan):
             print(f"Wrote {path}", file=sys.stderr)

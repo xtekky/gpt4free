@@ -11,7 +11,7 @@ so streaming, tool use and interleaved thinking keep working end to end.
 | Claude Code | `claude` (alias `claude-code`) | Anthropic Messages | `ANTHROPIC_BASE_URL`, `ANTHROPIC_DEFAULT_*_MODEL` |
 | Codex | `codex` | OpenAI Responses | `-c model_providers.g4f={... wire_api="responses"}` / `~/.codex/config.toml` |
 | Pi | `pi` | OpenAI Chat Completions | `~/.pi/agent/models.json` |
-| OpenCode | `opencode` | OpenAI Chat Completions | `OPENCODE_CONFIG_CONTENT` / `opencode.json` |
+| OpenCode | `opencode` | OpenAI Chat Completions | `OPENCODE_CONFIG_CONTENT` / `opencode.json`, tools from the g4f MCP server |
 | Cline | `cline` | OpenAI Chat Completions | "OpenAI Compatible" provider settings |
 | Hermes | `hermes` | OpenAI Chat Completions | `~/.hermes/config.yaml`, `OPENAI_BASE_URL` |
 | DeepSeek Harness | `deepseek` | OpenAI Chat Completions | `DEEPSEEK_BASE_URL`, `OPENAI_BASE_URL` |
@@ -47,10 +47,35 @@ Options:
 | `--provider / -p` | Pin every request to one provider (uses `/api/{provider}/...`) |
 | `--fable/--opus/--sonnet/--haiku` | Claude Code tier routes |
 | `--api-key` | g4f server key (`$G4F_API_KEY`) |
+| `--tools g4f\|sandbox\|native` | OpenCode: where the agent's tools come from (see below; `$G4F_HARNESS_TOOLS`) |
 | `--print` (default), `--json`, `--run` | Print setup, print JSON plan, or launch |
 | `--write-config` | Write the harness config files (existing files are backed up to `*.bak`) |
 | `--shell powershell` | Print `$env:` assignments instead of `export` |
 | `-- ARGS` | Everything after `--` is passed to the harness |
+
+## OpenCode: tools from the g4f MCP server
+
+`g4f harness opencode` replaces OpenCode's built-in tools with the g4f MCP
+server's (`g4f_*` tools: `file_read`, `file_write`, `replace_string_in_file`,
+`apply_patch`, `file_search_glob`, `grep_search`, `file_list`,
+`fetch_webpage`, `web_search`, plus search, browser, image and Python tools).
+
+| `--tools` | MCP server | Shell |
+|-----------|------------|-------|
+| `g4f` (default) | `g4f mcp` over stdio, working in the directory OpenCode was opened in (`G4F_DIR={env:PWD}`) | OpenCode's own on a normal host; g4f `shell_execute` when the MCP server detects a sandbox (container, or `G4F_SANDBOX=1`) |
+| `sandbox` | The server's `/mcp` (`--server`), e.g. the sandbox container: tools run there, in its workspace | g4f `shell_execute` when that server offers it (`GET /mcp`), else OpenCode's own |
+| `native` | none | OpenCode's own tools, unchanged |
+
+OpenCode 2 gets the server under `mcp.servers` with `codemode: false` (the
+tools are called directly) and `permissions` rules that deny the replaced
+built-ins (`read`, `write`, `edit`, `patch`, `glob`, `grep`, `list`,
+`webfetch`, `websearch`, and `shell` when replaced). OpenCode 1 gets the flat
+`mcp` map and a `tools` on/off map instead; the installed version is detected
+with `opencode --version`.
+
+Inside the sandbox, `sandbox-cli opencode` sets the same configuration up
+(`G4F_OPENCODE_TOOLS=native` keeps OpenCode's own tools). Permission rules of
+your own in `OPENCODE_CONFIG_CONTENT` are kept after these and still win.
 
 ## Choosing models and providers
 

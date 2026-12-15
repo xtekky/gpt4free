@@ -640,7 +640,10 @@ HTTP_PROXY/HTTPS_PROXY/ALL_PROXY (for the agents), with loopback kept direct.
 The launchers always register the g4f provider with the "auto" model; a saved
 model is also registered and becomes the tool's default, while without one the
 tool keeps its own default model. Copilot only applies its BYOK provider when a
-model is set.
+model is set. OpenCode's file, search, web and (in a sandbox) shell tools are
+replaced by the g4f MCP server's, as `g4f harness opencode --tools g4f` sets
+them up; G4F_OPENCODE_TOOLS=sandbox uses the server's /mcp instead and
+G4F_OPENCODE_TOOLS=native keeps OpenCode's own tools.
 EOF
 }
 
@@ -2707,16 +2710,48 @@ configure_g4f() {
     export G4F_AUTO_MODEL G4F_PROVIDER_MODEL
 }
 
+# OpenCode's file, search, web (and, in a sandbox, shell) tools replaced by the
+# g4f MCP server's, as `g4f harness opencode` sets them up: the mcp server entry
+# plus the tool overrides for the installed OpenCode version. Prints {} when
+# no Python g4f is available or G4F_OPENCODE_TOOLS=native.
+opencode_g4f_tools_config() {
+    local mode="${G4F_OPENCODE_TOOLS:-g4f}" plan
+    local -a g4f_cmd
+    if [ "$mode" = native ]; then
+        printf '{}'
+        return 0
+    fi
+    if have g4f; then
+        g4f_cmd=(g4f)
+    elif have python3 && python3 -c 'import g4f.harness' >/dev/null 2>&1; then
+        g4f_cmd=(python3 -m g4f)
+    else
+        printf '{}'
+        return 0
+    fi
+    if ! plan=$("${g4f_cmd[@]}" harness opencode --tools "$mode" \
+            --server "${G4F_API_BASE_URL%/v1}" --api-key "${G4F_API_KEY:-g4f}" --json 2>/dev/null) \
+        || ! jq -ce '.files["opencode.json"] | fromjson | {mcp, permissions, tools} | with_entries(select(.value != null))' \
+            <<<"$plan" 2>/dev/null; then
+        printf '{}'
+    fi
+}
+
 configure_opencode_g4f() {
     # Always register the g4f provider so its "auto" model is available in the
     # OpenCode model picker. Only a model chosen in Sandbox Settings is added
     # to the model list and made the default; otherwise OpenCode keeps its own
-    # default model.
-    local previous config
+    # default model. The agent's tools come from the g4f MCP server (see
+    # opencode_g4f_tools_config); the user's own permission rules come after
+    # ours, so they still win.
+    local previous config tools
     previous="${OPENCODE_CONFIG_CONTENT:-}"
     [ -n "$previous" ] || previous='{}'
+    tools=$(opencode_g4f_tools_config)
+    [ -n "$tools" ] || tools='{}'
     if ! config=$(jq -cn \
         --argjson previous "$previous" \
+        --argjson tools "$tools" \
         --arg base_url "$G4F_API_BASE_URL" \
         --arg api_key "$G4F_API_KEY" \
         --arg auto "$G4F_AUTO_MODEL" \
@@ -2731,7 +2766,7 @@ configure_opencode_g4f() {
             end;
         ({($auto): {"name": $auto}}
          + (if $selected == 1 then {($model): {"name": $model}} else {} end)) as $models |
-        merge($previous; ({
+        merge(merge($tools; $previous); ({
             "$schema": "https://opencode.ai/config.json",
             "provider": {
                 "g4f": {
@@ -2744,7 +2779,10 @@ configure_opencode_g4f() {
                     "models": $models
                 }
             }
-        } + (if $selected == 1 then {"model": ("g4f/" + $model)} else {} end)))' 2>/dev/null); then
+        } + (if $selected == 1 then {"model": ("g4f/" + $model)} else {} end)))
+        | if ($tools.permissions != null) then
+            .permissions = ($tools.permissions + (($previous.permissions // []) | if type == "array" then . else [] end))
+          else . end' 2>/dev/null); then
         # A missing or empty inline config must never block launching OpenCode.
         # Stay silent when nothing was set; only report a non-empty bad value.
         if [ -n "$previous" ]; then

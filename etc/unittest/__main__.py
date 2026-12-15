@@ -37,12 +37,17 @@ from .test_browser_lifetime import *
 from .test_provider_login import *
 from .test_github_copilot_responses import *
 from .test_local_llamacpp import *
+from .test_harness_opencode import *
 try:
     from .test_api_auth import *
 except ImportError:
     pass
 try:
     from .test_api_cors import *
+except ImportError:
+    pass
+try:
+    from .test_backend_ws import *
 except ImportError:
     pass
 try:
