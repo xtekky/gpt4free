@@ -485,8 +485,12 @@ class Pollinations(AsyncGeneratorProvider, ProviderModelMixin):
                     ) as response:
                         await raise_for_status(response)
                 except Exception as e:
+                    # Report this error only: falling through would also add
+                    # "Unexpected content type" for the error's JSON body, and
+                    # either could be the one raised.
                     responses.add(e)
                     debug.error(f"Error fetching image:", e)
+                    return
                 if response.headers.get("x-error-type"):
                     responses.add(
                         PreviewResponse(ImageResponse(str(response.url), prompt))

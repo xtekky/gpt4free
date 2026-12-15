@@ -1384,6 +1384,11 @@ class Api:
                 return ErrorResponse.from_message(
                     "MissingAuthError: Authentication required", HTTP_401_UNAUTHORIZED
                 )
+            except NotImplementedError:
+                # Every provider has get_quota; the base one raises this.
+                return ErrorResponse.from_message(
+                    "Quota check not supported", HTTP_501_NOT_IMPLEMENTED
+                )
             except Exception as e:
                 _log_exception(e)
                 return ErrorResponse.from_message(
@@ -1733,10 +1738,12 @@ class Api:
             ):
                 config.api_key = credentials.credentials
             try:
+                # `provider` from the body is already resolved to provider_cls;
+                # passing both raised "multiple values for keyword argument".
                 response = await self.client.images.generate(
-                    **config.model_dump(exclude_none=True)
+                    **config.model_dump(exclude_none=True, exclude={"provider"})
                     if hasattr(config, "model_dump")
-                    else config.dict(exclude_none=True),
+                    else config.dict(exclude_none=True, exclude={"provider"}),
                     provider=provider_cls,
                 )
                 for image in response.data:

@@ -241,8 +241,9 @@ class ChatCompletionMessage(BaseModel):
         ))
 
     @field_serializer("content")
-    def serialize_content(self, content: str) -> str:
-        return str(content)
+    def serialize_content(self, content: Optional[str]) -> Optional[str]:
+        # null (e.g. a tool-call-only message), not the string "None".
+        return None if content is None else str(content)
 
     def save(
         self,
