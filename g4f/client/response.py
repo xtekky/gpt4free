@@ -48,6 +48,9 @@ def _process_chunk(content, chunk, stream, stop):
     if not stream:
         first, content, _ = find_stop(stop, add_chunk(content, chunk))
         return content, (), first != -1
+    # Keep side channels live even when a text prefix is undecided.
+    # They may reach the caller before that prefix, but never interrupt
+    # stop matching on the text channel.
     if not stop or isinstance(chunk, (Reasoning, ToolCalls)):
         return content, (chunk,), False
     if not isinstance(chunk, str):
@@ -157,7 +160,7 @@ def iter_response(
         elif isinstance(chunk, ProviderInfo):
             provider_info = chunk
             continue
-        elif isinstance(chunk, Reasoning):
+        elif isinstance(chunk, Reasoning) and not stream:
             reasoning.append(chunk)
         elif isinstance(chunk, HeadersResponse):
             headers = chunk
