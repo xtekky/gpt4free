@@ -1,4 +1,5 @@
 import gzip
+from typing import Any
 from flask import Flask, request
 
 # Small payloads (error pages, tiny JSON) are not worth the CPU or the extra
@@ -17,7 +18,7 @@ def create_app(compress: bool = True) -> Flask:
     app = Flask(__name__)
 
     @app.after_request
-    def compress_response(response):
+    def compress_response(response: Any) -> Any:
         if not compress or request.method == "HEAD":
             return response
         accept_encoding = request.headers.get("Accept-Encoding", "")

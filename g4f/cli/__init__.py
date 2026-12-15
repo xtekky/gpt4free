@@ -543,7 +543,7 @@ def run_pa_args(args) -> None:
 # --------------------------------------------------------------
 #  MAIN ENTRYPOINT
 # --------------------------------------------------------------
-def main():
+def main() -> None:
     """
     Main entry function exposed via CLI (e.g. g4f).
     Handles selecting: api / gui / client / mcp

@@ -256,12 +256,14 @@ def _resolve_remote_ref(date: str) -> str | None:
                 if isinstance(commits, list) and commits:
                     oldest = commits
                 page += 1
-        return oldest[-1].get("sha")
+        sha = oldest[-1].get("sha")
+        return str(sha) if sha else None
     commits = _github_json(
         f"/repos/{SITE_REPOSITORY}/commits?until={quote(date)}&per_page=1"
     )
     if isinstance(commits, list) and commits:
-        return commits[0].get("sha")
+        sha = commits[0].get("sha")
+        return str(sha) if sha else None
     return None
 
 
@@ -327,7 +329,7 @@ def _read_remote_file(sha: str, filename: str) -> bytes | None:
         try:
             response = _SESSION.get(url, timeout=20)
             if response.status_code == 200:
-                return response.content
+                return bytes(response.content)
         except requests.RequestException:
             continue
     return None

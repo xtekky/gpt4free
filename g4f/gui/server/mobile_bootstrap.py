@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+from typing import Any
 from urllib.parse import urlsplit
 
 
@@ -144,7 +145,7 @@ def inject_mobile_mcp_bootstrap(html: str) -> str:
     return html + script
 
 
-def with_mobile_mcp_bootstrap(result, filename: str):
+def with_mobile_mcp_bootstrap(result: Any, filename: str) -> Any:
     """Decorate only chat HTML responses when the host app enabled the bridge."""
     if not mobile_mcp_enabled():
         return result

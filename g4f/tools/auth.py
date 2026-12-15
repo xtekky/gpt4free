@@ -64,7 +64,7 @@ class AuthManager:
                 api_key = None
             if api_key:
                 debug.log(f"Loading API key for {provider_name} from stored credentials")
-                return api_key
+                return str(api_key)
         return None
 
     @classmethod
@@ -104,7 +104,7 @@ class AuthManager:
         provided = None
         if isinstance(api_key, dict):
             provided = api_key.get(provider.get_parent()) or api_key.get(
-                provider.__name__
+                getattr(provider, "__name__", type(provider).__name__)
             )
         elif isinstance(api_key, str):
             provided = api_key

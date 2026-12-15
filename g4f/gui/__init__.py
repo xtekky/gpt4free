@@ -1,5 +1,5 @@
 from ..errors import MissingRequirementsError
-from typing import Optional
+from typing import Any, Optional
 
 try:
     from .server.website import Website
@@ -11,7 +11,7 @@ except ImportError as e:
     import_error = e
 
 
-def get_gui_app(demo: bool = False, timeout: Optional[int] = None, stream_timeout: Optional[int] = None):
+def get_gui_app(demo: bool = False, timeout: Optional[int] = None, stream_timeout: Optional[int] = None) -> Any:
     if import_error is not None:
         raise MissingRequirementsError(
             f'Install "gui" requirements | pip install -U g4f[gui]\n{import_error}'

@@ -136,7 +136,7 @@ class ImageGenerationConfig(BaseModel):
     download_media: bool = True
 
     @model_validator(mode="before")
-    def parse_size(cls, values):
+    def parse_size(cls, values: Any) -> Any:
         if values.get("width") is not None and values.get("height") is not None:
             return values
 

@@ -37,7 +37,7 @@ import logging
 import os
 import re
 from dataclasses import dataclass
-from typing import Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import urlsplit
 
 from starlette.requests import Request
@@ -305,6 +305,8 @@ class DomainRouterMiddleware:
     def _proxy_for(self, route: DomainRoute) -> LocalGatewayProxy:
         proxy = self._proxies.get(route.name)
         if proxy is None:
+            # Only routes without a path prefix reach here; they all have one.
+            assert route.root_url is not None, route.name
             proxy = LocalGatewayProxy(
                 "",
                 route.root_url,
@@ -353,7 +355,7 @@ class DomainRouterMiddleware:
         await response(scope, receive, send)
 
 
-def register_domain_router(app) -> None:
+def register_domain_router(app: Any) -> None:
     """Install the host router on ``app`` unless ``G4F_DOMAIN_ROUTER=0``."""
     if not domain_router_enabled():
         logger.info("Host routing disabled (G4F_DOMAIN_ROUTER=0)")

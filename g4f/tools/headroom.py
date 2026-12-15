@@ -42,7 +42,7 @@ def _detect() -> Tuple[bool, Any]:
         return _AVAILABLE, _COMPRESS_FUNC
 
     try:
-        from headroom import compress  # type: ignore
+        from headroom import compress
 
         _COMPRESS_FUNC = compress
         _AVAILABLE = True

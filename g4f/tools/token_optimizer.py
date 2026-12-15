@@ -70,7 +70,7 @@ def _detect() -> Tuple[bool, Any]:
 
     optimize_func = None
     try:
-        import token_optimizer  # type: ignore  # noqa: F401
+        import token_optimizer  # noqa: F401
 
         # Prefer the documented entry point if present.
         optimize_func = getattr(token_optimizer, "optimize_messages", None)
@@ -97,12 +97,13 @@ def is_available() -> bool:
 def get_install_path() -> Optional[str]:
     """Return the filesystem path of the installed package, if any."""
     try:
-        import token_optimizer  # type: ignore
+        import token_optimizer
 
-        return (
+        path: Optional[str] = (
             getattr(token_optimizer, "__file__", None)
             or getattr(token_optimizer, "__path__", [None])[0]
         )
+        return path
     except Exception:
         return None
 

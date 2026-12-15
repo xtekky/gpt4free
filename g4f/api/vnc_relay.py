@@ -131,7 +131,7 @@ def register_vnc_routes(app: FastAPI) -> None:
 
     if os.path.isdir(novnc_dir):
         @app.api_route("/desktop", methods=["GET"])
-        async def serve_desktop():
+        async def serve_desktop() -> RedirectResponse:
             return RedirectResponse(url="/desktop/")
 
         # Serve the PWA files explicitly with their registered media types.
@@ -142,7 +142,7 @@ def register_vnc_routes(app: FastAPI) -> None:
 
         if os.path.isfile(manifest_path):
             @app.get("/desktop/manifest.webmanifest", include_in_schema=False)
-            async def serve_manifest():
+            async def serve_manifest() -> FileResponse:
                 return FileResponse(
                     manifest_path,
                     media_type="application/manifest+json",
@@ -151,7 +151,7 @@ def register_vnc_routes(app: FastAPI) -> None:
 
         if os.path.isfile(worker_path):
             @app.get("/desktop/sw.js", include_in_schema=False)
-            async def serve_service_worker():
+            async def serve_service_worker() -> FileResponse:
                 return FileResponse(
                     worker_path,
                     media_type="application/javascript; charset=utf-8",

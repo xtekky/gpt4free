@@ -29,7 +29,7 @@ import socket
 import subprocess
 import tempfile
 import time
-from typing import Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import urlsplit
 
 from fastapi.responses import JSONResponse
@@ -76,7 +76,7 @@ _TOOLS = frozenset(
 #: In-flight ``sandbox-cli`` processes, keyed by app name. A server app runs in
 #: the foreground, so the process stays alive while the app does; a GUI app
 #: exits right after starting the app detached.
-_processes: Dict[str, subprocess.Popen] = {}
+_processes: Dict[str, "subprocess.Popen[Any]"] = {}
 
 def autostart_enabled() -> bool:
     """Return whether apps are started on demand (``G4F_DOMAIN_AUTOSTART``)."""

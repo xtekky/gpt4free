@@ -96,7 +96,8 @@ class MobileActionTool:
             # Loopback must never be routed through an HTTP proxy.
             opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
             with opener.open(request, timeout=15) as response:
-                return json.loads(response.read().decode("utf-8"))
+                result: Dict[str, Any] = json.loads(response.read().decode("utf-8"))
+                return result
 
         try:
             loop = asyncio.get_running_loop()

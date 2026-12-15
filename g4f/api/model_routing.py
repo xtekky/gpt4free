@@ -74,7 +74,7 @@ def _env_aliases() -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-def _config():
+def _config() -> Any:
     try:
         from ..providers.config_provider import RouterConfig
     except Exception:  # pragma: no cover
