@@ -373,8 +373,13 @@ class Backend_Api(Api):
             # Fallback: provider.login (blocking) for interactive login flows
             if hasattr(provider_class, "login"):
                 try:
-                    run_async(provider_class.login())
-                    return jsonify({"status": "success"}), 200
+                    result = run_async(provider_class.login())
+                    payload = {"status": "success"}
+                    # A login may yield an API key (e.g. Ollama with a plan):
+                    # hand it to the UI for the provider's api_key field.
+                    if isinstance(result, dict) and isinstance(result.get("api_key"), str):
+                        payload["api_key"] = result["api_key"]
+                    return jsonify(payload), 200
                 except Exception as e:
                     _log_exception(e)
                     return jsonify({"error": {"message": "Login failed"}}), 500

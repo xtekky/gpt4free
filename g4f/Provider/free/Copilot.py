@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import asyncio
 import base64
+import time
 from urllib.parse import parse_qs, urlparse
 
 from ...requests.cdp import CDPSession
@@ -144,6 +145,24 @@ def _normalize_stream_message(msg):
         yield msg
 
 
+# True once copilot.com holds an account access token in localStorage:
+# MSAL "chatai" entries after a Microsoft sign-in, or a body.access_token
+# entry after a Google sign-in (as in CopilotLeagcy).
+SIGNED_IN_JS = """
+(() => {
+    for (let i = 0; i < localStorage.length; i++) {
+        try {
+            const key = localStorage.key(i);
+            const item = JSON.parse(localStorage.getItem(key));
+            if (item?.body?.access_token) return true;
+            if (key.includes("chatai") && item?.secret) return true;
+        } catch (e) {}
+    }
+    return false;
+})()
+"""
+
+
 class Copilot(AsyncGeneratorProvider, ProviderModelMixin):
     label = "Microsoft Copilot"
     url = "https://copilot.com"
@@ -164,6 +183,33 @@ class Copilot(AsyncGeneratorProvider, ProviderModelMixin):
         "study": "Study",
     }
     
+    @classmethod
+    async def login(cls, proxy: str = None, timeout: int = 300) -> dict:
+        """Sign in to Copilot in the visible CDP browser.
+
+        Wired to the chat UI's Login button (backend OAuth endpoint).
+        Copilot chats run in the same shared browser profile, so the
+        Microsoft (or Google) session stays there; this only waits until
+        copilot.com holds an account token.
+        """
+        async with CDPSession(proxy=proxy, headless=False) as session:
+            await session.navigate(cls.url)
+            deadline = time.monotonic() + timeout
+            while True:
+                try:
+                    signed_in = await session.evaluate_js(SIGNED_IN_JS)
+                except Exception:
+                    # The page is navigating (Microsoft login redirects).
+                    signed_in = False
+                if signed_in:
+                    debug.log("Copilot: signed in")
+                    return {"success": True, "message": "Login successful"}
+                if time.monotonic() >= deadline:
+                    raise MissingAuthError(
+                        "Copilot: login was not completed in the browser window in time"
+                    )
+                await asyncio.sleep(2)
+
     @classmethod
     async def create_async_generator(
         cls,

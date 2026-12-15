@@ -1,18 +1,70 @@
 from __future__ import annotations
 
+import asyncio
 import re
 import json
 import requests
 import os
 from typing import Optional
+from pathlib import Path
 
 from ..template import OpenaiTemplate
 from ...requests import StreamSession, raise_for_status
-from ...cookies import get_cookies, get_cookies_dir
+from ...cookies import get_cookies, get_cookies_dir, set_cookies
 from ...typing import AsyncResult, Messages
 from ...config import AppConfig
 from ...errors import MissingAuthError
 from ...tools.auth import AuthManager
+from ... import debug
+
+
+# Plan named on ollama.com/settings ("Free", "Pro", "Max", ...), or null.
+OLLAMA_PLAN_JS = r"""
+(() => {
+    const text = document.body ? document.body.innerText : "";
+    const match = text.match(/\b(free|pro|max|turbo|team|business|enterprise)\s+plan\b/i)
+        || text.match(/\bplan\b[\s:]*\b(free|pro|max|turbo|team|business|enterprise)\b/i);
+    return match ? match[1] : null;
+})()
+"""
+
+# Click "Create API key" on ollama.com/settings/keys, name the key, confirm,
+# and return the key the page shows once: {key} or {error}.
+OLLAMA_CREATE_KEY_JS = r"""
+(async () => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+    const tokens = () => new Set([...document.querySelectorAll("input, textarea, code, pre, span, div, p")]
+        .filter(visible)
+        .map((el) => (el.value !== undefined ? el.value : (el.children.length ? "" : el.textContent)) || "")
+        .map((t) => t.trim())
+        .filter((t) => /^[A-Za-z0-9][A-Za-z0-9._-]{31,}$/.test(t)));
+    const buttons = (re) => [...document.querySelectorAll("button, a, [role=button], input[type=submit]")]
+        .filter((el) => visible(el) && re.test((el.textContent || el.value || "").trim()));
+    const before = tokens();
+    const opener = buttons(/^(\+\s*)?(add|create|new|generate)( an?)?( new)?( api)? key$/i)[0];
+    if (!opener) return { error: "no create-key button" };
+    opener.click();
+    await sleep(1500);
+    const name = [...document.querySelectorAll("input[type=text], input:not([type])")]
+        .find((el) => visible(el) && !el.value);
+    if (name) {
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+        setter.call(name, "g4f");
+        name.dispatchEvent(new Event("input", { bubbles: true }));
+        name.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    // The confirm button of the dialog is rendered after the opener.
+    const confirm = buttons(/^(add|create|generate|save)( an?)?( new)?( api)?( key)?$/i)
+        .filter((el) => el !== opener).pop();
+    if (confirm) confirm.click();
+    for (let i = 0; i < 30; i++) {
+        await sleep(500);
+        for (const t of tokens()) if (!before.has(t)) return { key: t };
+    }
+    return { error: "no new key shown" };
+})()
+"""
 
 
 class Ollama(OpenaiTemplate):
@@ -55,10 +107,7 @@ class Ollama(OpenaiTemplate):
                     cdp.network.get_cookies(["https://ollama.com"])
                 )
                 cookie_list = result.get("cookies", [])
-                if any(
-                    c.get("name") == "__Secure-session" and c.get("value")
-                    for c in cookie_list
-                ):
+                if await cls._signed_in(page):
                     entries = [
                         {
                             "domain": c.get("domain") or ".ollama.com",
@@ -79,8 +128,20 @@ class Ollama(OpenaiTemplate):
                         path.chmod(0o600)
                     except OSError:
                         pass
+                    # The file is only read at startup: update the live
+                    # cookie cache too, so get_quota sees the session now.
+                    set_cookies("ollama.com", {c["name"]: c["value"] for c in entries})
                     debug.log("Ollama: login captured via CDP")
-                    return {"success": True, "message": "Login successful"}
+                    result = {"success": True, "message": "Login successful"}
+                    try:
+                        api_key = await cls._create_api_key(page)
+                    except Exception as e:
+                        api_key = None
+                        debug.error(f"Ollama: could not create an API key: {e}")
+                    if api_key:
+                        result["api_key"] = api_key
+                        result["message"] = "Login successful, API key created"
+                    return result
                 if time.time() > deadline:
                     raise MissingAuthError(
                         "Ollama: login was not completed in the browser "
@@ -91,18 +152,86 @@ class Ollama(OpenaiTemplate):
             await stop_browser()
 
     @classmethod
-    async def get_quota(cls, api_key: Optional[str] = None) -> Optional[dict]:
-        session_cookie = get_cookies("ollama.com", cache_result=False).get(
-            "__Secure-session"
+    def _api_key_file(cls) -> Path:
+        return Path(get_cookies_dir()) / "ollama.api_key"
+
+    @classmethod
+    def load_stored_api_key(cls) -> Optional[str]:
+        """API key created by :meth:`login` (used by AuthManager)."""
+        try:
+            return cls._api_key_file().read_text(encoding="utf-8").strip() or None
+        except OSError:
+            return None
+
+    @classmethod
+    async def _create_api_key(cls, page) -> Optional[str]:
+        """Create an ollama.com API key in the signed-in browser tab.
+
+        Only for accounts with a plan: the plan named on ollama.com/settings
+        must not be "Free". ollama.com has no API for this, so the
+        settings/keys page is driven like a user would, and the key it
+        shows once is read from the page. Returns None when that fails.
+        """
+        if cls.load_stored_api_key():
+            return cls.load_stored_api_key()
+        await page.get("https://ollama.com/settings")
+        await asyncio.sleep(2)
+        plan = await page.evaluate(OLLAMA_PLAN_JS, return_by_value=True)
+        debug.log(f"Ollama: plan {plan!r}")
+        if not plan or str(plan).lower() == "free":
+            return None
+        await page.get("https://ollama.com/settings/keys")
+        await asyncio.sleep(2)
+        result = await page.evaluate(
+            OLLAMA_CREATE_KEY_JS, return_by_value=True, await_promise=True
         )
-        if not session_cookie:
+        if hasattr(result, "value"):
+            result = result.value
+        if not isinstance(result, dict) or not result.get("key"):
+            debug.log(f"Ollama: API key not created: {result!r}")
+            return None
+        api_key = result["key"]
+        path = cls._api_key_file()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(api_key, encoding="utf-8")
+        try:
+            path.chmod(0o600)
+        except OSError:
+            pass
+        debug.log("Ollama: API key created")
+        return api_key
+
+    @staticmethod
+    async def _signed_in(page) -> bool:
+        """True once ollama.com/settings opens without a redirect to sign-in.
+
+        Independent of the session cookie's name, which changed with the
+        move of ollama.com's sign-in to WorkOS.
+        """
+        try:
+            return bool(await page.evaluate(
+                "location.hostname === 'ollama.com' && "
+                "fetch('/settings', {redirect: 'manual', credentials: 'include'})"
+                ".then(r => r.ok && r.type !== 'opaqueredirect').catch(() => false)",
+                return_by_value=True,
+                await_promise=True,
+            ))
+        except Exception:
+            return False
+
+    @classmethod
+    async def get_quota(cls, api_key: Optional[str] = None) -> Optional[dict]:
+        session_cookies = get_cookies("ollama.com", cache_result=False)
+        # Only a signed-in session counts ("__Secure-session" before,
+        # "wos-session" since WorkOS), not e.g. the anonymous "aid" cookie.
+        if not any("session" in name.lower() for name in session_cookies or {}):
             return await super().get_quota(api_key=api_key, reasoning_effort=cls.default_reasoning_effort)
         quota = {}
         try:
             async with StreamSession() as session:
                 async with session.get(
                     "https://ollama.com/settings",
-                    cookies={"__Secure-session": session_cookie},
+                    cookies=session_cookies,
                     headers={
                         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
                         "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
