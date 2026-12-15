@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
-from typing import Optional
+from typing import Any, Awaitable, Callable, Optional
+
+# ``await call(method, **params)``: a CDP command dispatcher for one page.
+CDPCall = Callable[..., Awaitable[Any]]
 
 _INTERACTIVE = (
     "button,textarea,a,input,select,"
@@ -86,7 +89,7 @@ _SNAPSHOT_JS = r"""
 """
 
 
-def snapshot_js(frames=None) -> str:
+def snapshot_js(frames: Optional[dict[int, str]] = None) -> str:
     """Return the snapshot script, optionally embedding frame documents.
 
     ``frames`` maps a document-order iframe index of the frame being captured
@@ -103,7 +106,7 @@ def snapshot_js(frames=None) -> str:
 SNAPSHOT_JS = snapshot_js()
 
 
-async def snapshot_frames(call) -> Optional[str]:
+async def snapshot_frames(call: CDPCall) -> Optional[str]:
     """Capture a page through CDP, including out-of-process iframe documents.
 
     ``call`` is an async CDP command dispatcher with the signature
@@ -119,8 +122,8 @@ async def snapshot_frames(call) -> Optional[str]:
     if not frame_tree:
         return None
 
-    async def capture(node, root=False):
-        child_frames = {}
+    async def capture(node: dict[str, Any], root: bool = False) -> Any:
+        child_frames: dict[int, str] = {}
         # Page.getFrameTree lists child frames in document order, which is the
         # same order as the parent document's <iframe> elements.
         for index, child in enumerate(node.get("childFrames") or []):
@@ -135,14 +138,15 @@ async def snapshot_frames(call) -> Optional[str]:
         )
 
     try:
-        return await capture(frame_tree, root=True)
+        html = await capture(frame_tree, root=True)
     except Exception:
         return None
+    return html if isinstance(html, str) else None
 
 
-async def _evaluate_in_frame(call, frame_id: str, expression: str, root: bool = False) -> Optional[str]:
-    """Evaluate *expression* in a CDP frame and return its value."""
-    params = {
+async def _evaluate_in_frame(call: CDPCall, frame_id: str, expression: str, root: bool = False) -> Any:
+    """Evaluate *expression* in a CDP frame and return its (JSON) value."""
+    params: dict[str, Any] = {
         "expression": expression,
         "returnByValue": True,
         "awaitPromise": True,

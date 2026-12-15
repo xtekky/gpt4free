@@ -344,11 +344,11 @@ def __dir__():
     return __all__
 
 
-class _ConvertDict(dict):
+class _ConvertDict(dict):  # type: ignore[type-arg]
     def _normalize(self, name: str) -> str:
         return name.lower().replace("-", "").replace("_", "")
 
-    def __contains__(self, item) -> bool:
+    def __contains__(self, item: object) -> bool:
         if not isinstance(item, str):
             return False
         try:
@@ -356,19 +356,19 @@ class _ConvertDict(dict):
         except Exception:
             return False
 
-    def __getitem__(self, item):
+    def __getitem__(self, item: str) -> Any:
         try:
             return ProviderLoader.from_name(item)
         except Exception as e:
             raise KeyError(f"Provider '{item}' not found") from e
 
-    def keys(self):
+    def keys(self) -> Any:
         return ProviderLoader.names
 
-    def items(self):
+    def items(self) -> Any:
         return [(k, self[k]) for k in ProviderLoader.names]
 
-    def get(self, item, default=None):
+    def get(self, item: str, default: Any = None) -> Any:
         try:
             return self[item]
         except KeyError:

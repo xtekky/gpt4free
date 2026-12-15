@@ -2,7 +2,7 @@ import json
 import time
 import re
 import bs4
-from typing import Any, BinaryIO, Dict, List, Optional, Union
+from typing import Any, BinaryIO, Callable, Dict, List, Optional, Union
 from urllib.parse import parse_qs, urlparse, unquote
 
 from markitdown._base_converter import DocumentConverter, DocumentConverterResult
@@ -202,29 +202,29 @@ class YouTubeConverter(DocumentConverter):
         # Start preparing the page
         webpage_text = "# YouTube\n"
 
-        title = self._get(metadata, ["title", "og:title", "name"])  # type: ignore
+        title = self._get(metadata, ["title", "og:title", "name"])
         assert isinstance(title, str)
 
         if title:
             webpage_text += f"\n## {title}\n"
 
         stats = ""
-        views = self._get(metadata, ["interactionCount"])  # type: ignore
+        views = self._get(metadata, ["interactionCount"])
         if views:
             stats += f"- **Views:** {views}\n"
 
-        keywords = self._get(metadata, ["keywords"])  # type: ignore
+        keywords = self._get(metadata, ["keywords"])
         if keywords:
             stats += f"- **Keywords:** {keywords}\n"
 
-        runtime = self._get(metadata, ["duration"])  # type: ignore
+        runtime = self._get(metadata, ["duration"])
         if runtime:
             stats += f"- **Runtime:** {runtime}\n"
 
         if len(stats) > 0:
             webpage_text += f"\n### Video Metadata\n{stats}\n"
 
-        description = self._get(metadata, ["description", "og:description"])  # type: ignore
+        description = self._get(metadata, ["description", "og:description"])
         if description:
             webpage_text += f"\n### Description\n{description}\n"
 
@@ -255,7 +255,7 @@ class YouTubeConverter(DocumentConverter):
                         if transcript:
                             transcript_text = " ".join(
                                 [part.text for part in transcript]
-                            )  # type: ignore
+                            )
                     except Exception as e:
                         # No transcript available
                         if len(languages) == 1:
@@ -311,7 +311,7 @@ class YouTubeConverter(DocumentConverter):
                     return result
         return None
 
-    def _retry_operation(self, operation, retries=3, delay=2):
+    def _retry_operation(self, operation: Callable[[], Any], retries: int = 3, delay: float = 2) -> Any:
         """Retries the operation if it fails."""
         attempt = 0
         while attempt < retries:

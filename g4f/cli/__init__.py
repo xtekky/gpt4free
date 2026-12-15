@@ -15,6 +15,7 @@ runtime function depending on the CLI arguments.
 import argparse
 import os
 import sys
+from typing import Any
 from argparse import ArgumentParser
 
 from ..config import DEFAULT_PORT, DEFAULT_TIMEOUT, DEFAULT_STREAM_TIMEOUT
@@ -214,7 +215,7 @@ def get_api_parser(exit_on_error: bool = True) -> ArgumentParser:
 # --------------------------------------------------------------
 #  API RUNNER
 # --------------------------------------------------------------
-def run_api_args(args) -> None:
+def run_api_args(args: argparse.Namespace) -> None:
     """
     Runs the API server using the parsed CLI arguments.
     """
@@ -351,7 +352,7 @@ def get_mcp_parser(exit_on_error: bool = True) -> ArgumentParser:
     return mcp_parser
 
 
-def run_mcp_args(args) -> None:
+def run_mcp_args(args: argparse.Namespace) -> None:
     """
     Runs the MCP server with the chosen transport method.
     """
@@ -429,7 +430,7 @@ def get_tray_parser(exit_on_error: bool = True) -> ArgumentParser:
     return tray_parser
 
 
-def run_tray_args(args) -> None:
+def run_tray_args(args: argparse.Namespace) -> None:
     """
     Launches the system tray icon using the parsed CLI arguments.
     Falls back to API server if system tray or display is unavailable (e.g. headless Docker).
@@ -510,7 +511,7 @@ def get_pa_parser(exit_on_error: bool = True) -> ArgumentParser:
     return pa_parser
 
 
-def run_pa_args(args) -> None:
+def run_pa_args(args: argparse.Namespace) -> None:
     """
     Runs the PA provider management action.
     """
@@ -650,7 +651,7 @@ def main() -> None:
             from ..cookies import read_cookie_files; read_cookie_files()
             from ..Provider import ProviderLoader
             async def run() -> None:
-                provider = ProviderLoader.from_name(remaining[0])
+                provider: Any = ProviderLoader.from_name(remaining[0])
                 async for chunk in provider.create_async_generator(
                     "", [{"role": "user", "content": "Hello"}]
                 ):
@@ -752,7 +753,7 @@ complete -F _g4f_completions g4f
     )
 
 
-def handle_auth(provider, action, remaining) -> None:
+def handle_auth(provider: str, action: str, remaining: list[str]) -> None:
     if provider == "gemini-cli":
         from ..Provider.needs_auth.GeminiCLI import cli_main as gemini_cli_main
 

@@ -217,7 +217,7 @@ async def save_content(
     return False
 
 
-def get_parser(exit_on_error=True):
+def get_parser(exit_on_error: bool = True) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="G4F CLI client with conversation history",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,

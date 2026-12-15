@@ -50,7 +50,7 @@ def ensure_media_dir() -> None:
         os.makedirs(media_dir, exist_ok=True)
 
 
-def get_source_url(image: str, default: Optional[str] = None) -> str:
+def get_source_url(image: str, default: Optional[str] = None) -> Optional[str]:
     """Extract original URL from image parameter if present."""
     if "url=" in image:
         decoded_url = quote_url(image.split("url=", 1)[1])
@@ -59,14 +59,14 @@ def get_source_url(image: str, default: Optional[str] = None) -> str:
     return default
 
 
-def update_filename(response, filename: str) -> str:
+def update_filename(response: Any, filename: str) -> str:
     date = response.headers.get("last-modified", response.headers.get("date"))
     timestamp = datetime.strptime(date, "%a, %d %b %Y %H:%M:%S %Z").timestamp()
     return str(int(timestamp)) + "_" + filename.split("_", maxsplit=1)[-1]
 
 
 async def save_response_media(
-    response,
+    response: Any,
     prompt: str,
     tags: Optional[list[str]] = None,
     transcript: Optional[str] = None,
@@ -129,7 +129,7 @@ async def save_response_media(
         yield ImageResponse(media_url, prompt, source_url=source_url)
 
 
-def get_filename(tags: list[str], alt: str, extension: str, image: str) -> str:
+def get_filename(tags: Optional[list[str]], alt: Optional[str], extension: str, image: str) -> str:
     tags_str = f"{'+'.join([str(tag) for tag in tags if tag])}+" if tags else ""
     return "".join(
         (
@@ -156,10 +156,10 @@ async def copy_media(
     ssl: Optional[bool] = None,
     timeout: Optional[int] = None,
     return_target: bool = False,
-) -> list[str]:
+) -> list[Any]:
     """
     Download and store images/videos locally with Unicode-safe filenames.
-    Returns list of relative media URLs.
+    Returns list of relative media URLs ((url, path) pairs with return_target).
     """
     ensure_media_dir()
     dest_dir = get_media_dir()
@@ -176,7 +176,7 @@ async def copy_media(
         timeout=ClientTimeout(total=timeout) if timeout else None,
     ) as session:
 
-        async def copy_image(image: str, target: Optional[str] = None):
+        async def copy_image(image: str, target: Optional[str] = None) -> Any:
             """Process individual image/video and return its local URL."""
             if image is None or image.startswith("/"):
                 return image
@@ -240,8 +240,8 @@ async def copy_media(
 
                 # Auto-detect extension from file magic if still unknown
                 if target is None and not media_extension:
-                    with open(target_path, "rb") as f:
-                        file_header = f.read(12)
+                    with open(target_path, "rb") as header_file:
+                        file_header = header_file.read(12)
                     try:
                         detected_type = is_accepted_format(file_header)
                         media_extension = f".{detected_type.split('/')[-1]}".replace("jpeg", "jpg")
@@ -275,4 +275,4 @@ async def copy_media(
                     os.unlink(target_path)
                 return image
 
-        return await asyncio.gather(*[copy_image(image, target) for image in images])
+        return list(await asyncio.gather(*[copy_image(image, target) for image in images]))

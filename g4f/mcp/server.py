@@ -22,7 +22,7 @@ import json
 import asyncio
 import hashlib
 from email.utils import formatdate
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, AsyncIterator, Dict, List, Optional, Tuple, Union
 from dataclasses import dataclass
 from urllib.parse import unquote_plus
 
@@ -197,7 +197,7 @@ class MCPServer:
             safe_mode = safe_mode_enabled()
         self.safe_mode = safe_mode
         self.github_token = github_token
-        self.tools = {
+        self.tools: Dict[str, Any] = {
             "web_search": WebSearchTool(),
             "image_generation": ImageGenerationTool(),
             "text_to_audio": TextToAudioTool(),
@@ -420,7 +420,7 @@ class MCPServer:
                         continue
 
                     # Write response to protocol stdout
-                    response_dict = {"jsonrpc": response.jsonrpc, "id": response.id}
+                    response_dict: Dict[str, Any] = {"jsonrpc": response.jsonrpc, "id": response.id}
                     if response.result is not None:
                         response_dict["result"] = response.result
                     if response.error is not None:
@@ -489,7 +489,7 @@ class MCPServer:
                     return web.Response(status=202)
 
                 # Build response dict
-                response_dict = {"jsonrpc": response.jsonrpc, "id": response.id}
+                response_dict: Dict[str, Any] = {"jsonrpc": response.jsonrpc, "id": response.id}
                 if response.result is not None:
                     response_dict["result"] = response.result
                 if response.error is not None:
@@ -531,7 +531,7 @@ class MCPServer:
             if not filename:
                 return web.Response(status=404, text="File not found")
 
-            def get_timestamp(s):
+            def get_timestamp(s: str) -> int:
                 m = re.match("^[0-9]+", s)
                 return int(m.group(0)) if m else 0
 
@@ -625,7 +625,7 @@ class MCPServer:
                 response_data = provider_handler.synthesize(params)
 
                 # Handle async generator
-                async def generate():
+                async def generate() -> AsyncIterator[bytes]:
                     async for chunk in response_data:
                         yield chunk
 

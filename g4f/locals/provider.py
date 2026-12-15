@@ -5,9 +5,10 @@ import os
 from gpt4all import GPT4All
 from .models import get_models
 from ..typing import Messages
-from typing import Any
+from ..providers.helper import to_string
+from typing import Any, Iterator, Optional
 
-MODEL_LIST: dict[str, dict[str, Any]] = None
+MODEL_LIST: Optional[dict[str, dict[str, Any]]] = None
 
 
 def find_model_dir(model_file: str) -> str:
@@ -36,15 +37,15 @@ class LocalProvider:
     @staticmethod
     def create_completion(
         model: str, messages: Messages, stream: bool = False, **kwargs: Any
-    ):
+    ) -> Iterator[str]:
         global MODEL_LIST
         if MODEL_LIST is None:
             MODEL_LIST = get_models()
         if model not in MODEL_LIST:
             raise ValueError(f'Model "{model}" not found / not yet implemented')
 
-        model = MODEL_LIST[model]
-        model_file = model["path"]
+        model_info = MODEL_LIST[model]
+        model_file = model_info["path"]
         model_dir = find_model_dir(model_file)
         if not os.path.isfile(os.path.join(model_dir, model_file)):
             print(f'Model file "models/{model_file}" not found.')
@@ -54,7 +55,7 @@ class LocalProvider:
             else:
                 raise ValueError(f'Model "{model_file}" not found.')
 
-        model = GPT4All(
+        gpt4all = GPT4All(
             model_name=model_file,
             # n_threads=8,
             verbose=False,
@@ -63,9 +64,9 @@ class LocalProvider:
         )
 
         system_message = "\n".join(
-            message["content"] for message in messages if message["role"] == "system"
+            to_string(message["content"]) for message in messages if message["role"] == "system"
         )
-        if system_message:
+        if not system_message:
             system_message = "A chat between a curious user and an artificial intelligence assistant."
 
         prompt_template = "USER: {0}\nASSISTANT: "
@@ -81,11 +82,11 @@ class LocalProvider:
         def should_not_stop(token_id: int, token: str) -> bool:
             return "USER" not in token
 
-        with model.chat_session(system_message, prompt_template):
+        with gpt4all.chat_session(system_message, prompt_template):
             if stream:
-                for token in model.generate(
+                for token in gpt4all.generate(
                     conversation, streaming=True, callback=should_not_stop
                 ):
-                    yield token
+                    yield str(token)
             else:
-                yield model.generate(conversation, callback=should_not_stop)
+                yield str(gpt4all.generate(conversation, callback=should_not_stop))

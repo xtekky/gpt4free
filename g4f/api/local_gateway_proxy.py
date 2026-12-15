@@ -16,12 +16,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from typing import Callable, Iterable, Optional
+from typing import Any, AsyncIterator, Callable, Iterable, Optional
 from urllib.parse import urlsplit, urlunsplit
 
 import aiohttp
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from .sandbox_apps import ensure_app_running, is_starting, starting_response
 
@@ -150,7 +150,7 @@ class LocalGatewayProxy:
             )
         return location
 
-    async def forward(self, request: Request, path: str, retry: bool = True):
+    async def forward(self, request: Request, path: str, retry: bool = True) -> Response:
         root_url = self.root_url()
         target_path = f"{self.target_prefix}/{path}" if path else (self.target_prefix or "")
         target_url = f"{root_url}{target_path}" if target_path else f"{root_url}/"
@@ -224,7 +224,7 @@ class LocalGatewayProxy:
                 upstream.headers["location"], root_url
             )
 
-        async def stream_response():
+        async def stream_response() -> AsyncIterator[bytes]:
             try:
                 async for chunk in upstream.content.iter_chunked(_CHUNK_SIZE):
                     yield chunk
@@ -342,19 +342,19 @@ class LocalGatewayProxy:
         prefix = self.prefix
 
         @app.api_route(prefix, methods=_METHODS, include_in_schema=False)
-        async def gateway_root(request: Request):
+        async def gateway_root(request: Request) -> Response:
             return await self.forward(request, "")
 
         @app.api_route(
             f"{prefix}/{{path:path}}", methods=_METHODS, include_in_schema=False
         )
-        async def gateway_path(path: str, request: Request):
+        async def gateway_path(path: str, request: Request) -> Response:
             return await self.forward(request, path)
 
     def register_extra_routes(
         self,
         app: FastAPI,
-        routes: Iterable[tuple],
+        routes: Iterable[tuple[str, Iterable[str], str]],
     ) -> None:
         """Register gateway web-UI routes that live outside the prefix.
 
@@ -366,8 +366,8 @@ class LocalGatewayProxy:
         """
         for route_path, methods, target_path in routes:
 
-            def make_handler(target: str):
-                async def handler(request: Request):
+            def make_handler(target: str) -> Callable[[Request], Any]:
+                async def handler(request: Request) -> Response:
                     path = target
                     for name, value in request.path_params.items():
                         path = path.replace(f"{{{name}}}", str(value))
