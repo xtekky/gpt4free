@@ -11,7 +11,7 @@ import webbrowser
 import threading
 import platform
 from pathlib import Path
-from typing import Any, AsyncGenerator, Dict, List, Optional, Union, Tuple
+from typing import Any, AsyncGenerator, Dict, List, Mapping, Optional, Union, Tuple
 from urllib.parse import urlencode, parse_qs, urlparse
 from http.server import HTTPServer, BaseHTTPRequestHandler
 
@@ -60,7 +60,7 @@ def _sanitize_schema(schema: dict[str, Any]) -> dict[str, Any]:
     """Recursively remove JSON Schema keywords unsupported by the Gemini API."""
     if not isinstance(schema, dict):
         return schema
-    result = {}
+    result: dict[str, Any] = {}
     for k, v in schema.items():
         if k in _UNSUPPORTED_SCHEMA_KEYS:
             continue
@@ -73,7 +73,7 @@ def _sanitize_schema(schema: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def get_oauth_creds_path():
+def get_oauth_creds_path() -> Path:
     return Path.home() / ".gemini" / "oauth_creds.json"
 
 
@@ -139,7 +139,7 @@ class GeminiCLIOAuthCallbackHandler(BaseHTTPRequestHandler):
     callback_result: Optional[Dict[str, str]] = None
     callback_error: Optional[str] = None
 
-    def log_message(self, format, *args: Any) -> None:
+    def log_message(self, format: str, *args: Any) -> None:
         """Suppress default logging."""
         pass
 
@@ -198,7 +198,7 @@ class GeminiCLIOAuthCallbackHandler(BaseHTTPRequestHandler):
 </html>"""
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Length", len(html.encode()))
+        self.send_header("Content-Length", str(len(html.encode())))
         self.end_headers()
         self.wfile.write(html.encode())
 
@@ -229,7 +229,7 @@ class GeminiCLIOAuthCallbackHandler(BaseHTTPRequestHandler):
 </html>"""
         self.send_response(400)
         self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Length", len(html.encode()))
+        self.send_header("Content-Length", str(len(html.encode())))
         self.end_headers()
         self.wfile.write(html.encode())
 
@@ -344,11 +344,11 @@ class AuthManager(AuthFileMixin):
     TOKEN_BUFFER_TIME = 5 * 60  # seconds, 5 minutes
     KV_TOKEN_KEY = "oauth_token_cache"
 
-    def __init__(self, env: Dict[str, Any]) -> None:
+    def __init__(self, env: Mapping[str, Any]) -> None:
         self.env = env
         self._access_token: Optional[str] = None
         self._expiry: Optional[float] = None  # Unix timestamp in seconds
-        self._token_cache = (
+        self._token_cache: Dict[str, Dict[str, Any]] = (
             {}
         )  # Example in-memory cache; replace with KV store for production
 
@@ -467,7 +467,7 @@ class AuthManager(AuthFileMixin):
         self,
         method: str,
         body: Dict[str, Any],
-        is_retry=False,
+        is_retry: bool = False,
         user_agent: Optional[str] = None,
     ) -> Any:
         """
@@ -516,9 +516,9 @@ class GeminiCLIProvider:
 
     # Required for authentication and token management; Expects a compatible AuthManager instance
     auth_manager: AuthManager
-    env: dict[str, Any]
+    env: Mapping[str, Any]
 
-    def __init__(self, env: dict[str, Any], auth_manager: AuthManager) -> None:
+    def __init__(self, env: Mapping[str, Any], auth_manager: AuthManager) -> None:
         self.env = env
         self.auth_manager = auth_manager
 
@@ -527,7 +527,7 @@ class GeminiCLIProvider:
 
     async def discover_project_id(self) -> str:
         if self.env.get("GEMINI_PROJECT_ID"):
-            return self.env["GEMINI_PROJECT_ID"]
+            return str(self.env["GEMINI_PROJECT_ID"])
         if self._project_id:
             return self._project_id
 
@@ -541,8 +541,8 @@ class GeminiCLIProvider:
             )
             project = load_response.get("cloudaicompanionProject")
             if project:
-                self._project_id = project
-                return project
+                self._project_id = str(project)
+                return self._project_id
             project = await self.onboard_managed_project(
                 access_token=self.auth_manager.get_access_token(), tier_id="free-tier"
             )
@@ -560,7 +560,7 @@ class GeminiCLIProvider:
 
     async def onboard_managed_project(
         self,
-        access_token: str,
+        access_token: Optional[str],
         tier_id: str,
         project_id: Optional[str] = "default-project",
         attempts: int = 10,
@@ -612,7 +612,7 @@ class GeminiCLIProvider:
                                 .get("id")
                             )
                             if payload.get("done") and managed_project_id:
-                                return managed_project_id
+                                return str(managed_project_id)
                             if payload.get("done") and project_id:
                                 return project_id
                         else:
@@ -636,9 +636,9 @@ class GeminiCLIProvider:
 
     @staticmethod
     def _messages_to_gemini_format(
-        messages: list[Any], media: MediaListType
-    ) -> Dict[str, Any]:
-        format_messages = []
+        messages: list[Any], media: Optional[MediaListType]
+    ) -> List[Dict[str, Any]]:
+        format_messages: List[Dict[str, Any]] = []
         for msg in messages:
             # Convert a ChatMessage dict to GeminiFormattedMessage dict
             role = "model" if msg["role"] == "assistant" else "user"
@@ -676,7 +676,7 @@ class GeminiCLIProvider:
 
             # Handle assistant messages with tool calls
             elif msg["role"] == "assistant" and msg.get("tool_calls"):
-                parts = []
+                parts: List[Dict[str, Any]] = []
                 content = msg.get("content")
                 if isinstance(content, str) and content.strip():
                     parts.append({"text": content})
@@ -744,7 +744,7 @@ class GeminiCLIProvider:
                         {
                             "fileData": {
                                 "mimeType": f"image/{extension}",
-                                "fileUri": image_url,
+                                "fileUri": media_data,
                             }
                         }
                     )
@@ -789,14 +789,14 @@ class GeminiCLIProvider:
             media=kwargs.get("media", None),
         )
         system_prompt = get_system_prompt(messages)
-        requestData = {}
+        requestData: Dict[str, Any] = {}
         if system_prompt:
             requestData["system_instruction"] = {"parts": {"text": system_prompt}}
 
         # Convert OpenAI-style tools to Gemini format
-        gemini_tools = None
+        gemini_tools: Optional[List[Dict[str, Any]]] = None
+        function_declarations: List[Dict[str, Any]] = []
         if tools:
-            function_declarations = []
             for tool in tools:
                 if tool.get("type") == "function" and "function" in tool:
                     func = tool["function"]
@@ -812,17 +812,17 @@ class GeminiCLIProvider:
 
         # Compose request body
         # Build toolConfig with allowedFunctionNames only if mode is ANY
-        tool_config = None
+        tool_config: Optional[Dict[str, Any]] = None
         if tool_choice and gemini_tools:
             mode = tool_choice.upper()
-            function_calling_config = {"mode": mode}
+            function_calling_config: Dict[str, Any] = {"mode": mode}
             if mode == "ANY":
                 function_calling_config["allowedFunctionNames"] = [
                     fd["name"] for fd in function_declarations
                 ]
             tool_config = {"functionCallingConfig": function_calling_config}
 
-        req_body = {
+        req_body: Dict[str, Any] = {
             "model": model,
             "project": project_id,
             "request": {
@@ -856,7 +856,7 @@ class GeminiCLIProvider:
         }
 
         # Remove None values recursively
-        def clean_none(d):
+        def clean_none(d: Any) -> Any:
             if isinstance(d, dict):
                 return {k: clean_none(v) for k, v in d.items() if v is not None}
             if isinstance(d, list):
@@ -917,8 +917,8 @@ class GeminiCLIProvider:
             async with session.post(url, json=req_body) as resp:
                 await raise_for_status(resp)
 
-                usage_metadata = {}
-                openai_tool_calls = []
+                usage_metadata: Dict[str, Any] = {}
+                openai_tool_calls: List[Dict[str, Any]] = []
                 tool_calls_index = 0
                 async for json_data in parse_sse_stream(resp.content):
                     # Process JSON data according to Gemini API structure
@@ -961,7 +961,9 @@ class GeminiCLIProvider:
                         elif "fileData" in part:
                             # Just yield the file URI for now
                             file_data = part["fileData"]
-                            yield ImageResponse(file_data.get("fileUri"))
+                            yield ImageResponse(
+                                file_data.get("fileUri"), format_media_prompt(messages)
+                            )
 
                     if tool_calls:
                         # Convert Gemini tool calls to OpenAI format
@@ -1022,7 +1024,8 @@ class GeminiCLIProvider:
                 url, headers=headers, json={"project": project_id}
             ) as response:
                 if response.ok:
-                    return await response.json()
+                    quota: Dict[str, Any] = await response.json()
+                    return quota
                 else:
                     error_body = await response.text()
                     raise RuntimeError(
@@ -1047,7 +1050,7 @@ class GeminiCLI(AsyncGeneratorProvider, ProviderModelMixin):
     auth_manager: Optional[AuthManager] = None
 
     @classmethod
-    def get_models(cls, **kwargs: Any):
+    def get_models(cls, **kwargs: Any) -> list[str]:
         if not cls.models:
             if cls.auth_manager is None:
                 cls.auth_manager = AuthManager(env=os.environ)
@@ -1384,11 +1387,11 @@ Examples:
     # Logout command
     subparsers.add_parser("logout", help="Remove saved credentials")
 
-    args = parser.parse_args(args)
+    parsed = parser.parse_args(args)
 
-    if args.command == "login":
+    if parsed.command == "login":
         try:
-            await GeminiCLI.login(no_browser=args.no_browser)
+            await GeminiCLI.login(no_browser=parsed.no_browser)
         except KeyboardInterrupt:
             print("\n\nLogin cancelled.")
             sys.exit(1)
@@ -1396,12 +1399,13 @@ Examples:
             print(f"\n❌ Login failed: {e}")
             sys.exit(1)
 
-    elif args.command == "status":
+    elif parsed.command == "status":
         print("\nGeminiCLI Authentication Status")
         print("=" * 40)
 
         if GeminiCLI.has_credentials():
             creds_path = GeminiCLI.get_credentials_path()
+            assert creds_path is not None
             print(f"✓ Credentials found at: {creds_path}")
 
             try:
@@ -1428,7 +1432,7 @@ Examples:
 
         print()
 
-    elif args.command == "logout":
+    elif parsed.command == "logout":
         print("\nGeminiCLI Logout")
         print("=" * 40)
 
