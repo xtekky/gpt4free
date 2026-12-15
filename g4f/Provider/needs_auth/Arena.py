@@ -70,7 +70,7 @@ def uuid7() -> str:
 ImagesCache: Dict[str, dict[str, str]] = {}
 
 
-def check_link_expiry(url):
+def check_link_expiry(url: str) -> bool:
     # Parse the URL and its query parameters
     parsed_url = urlparse(url)
     params = parse_qs(parsed_url.query)
@@ -88,10 +88,10 @@ def check_link_expiry(url):
 
 
 async def click_trunstile(
-    page: CDPTab, element='document.getElementById("cf-turnstile")'
+    page: CDPTab, element: str = 'document.getElementById("cf-turnstile")'
 ) -> None:
     for _ in range(3):
-        size = None
+        size: Any = None
         for idx in range(15):
             size = await page.js_dumps(f"{element}?.getBoundingClientRect()||{{}}")
             debug.log(f"Found size: {size.get('x'), size.get('y')}")
@@ -130,7 +130,10 @@ class Arena(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
         "getEmailProvider": "607c2dd3d84af5a00b322b577498d1b2a739c5dfe0",
         "deleteAccount": "40a57e8c369eaf8a82483fae2f8106489ce041dffd",
     }
-    _grecaptcha = []
+    _grecaptcha: list[Any] = []
+    text_models: dict[str, str] = {}
+    image_models: Any
+    video_models: Any
 
     @classmethod
     async def login(cls, proxy: Optional[str] = None, timeout: int = 300) -> dict[str, Any]:
@@ -206,7 +209,7 @@ class Arena(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
             await stop_browser()
 
     @classmethod
-    def load_models(cls, models_data: str) -> None:
+    def load_models(cls, models_data: object) -> None:
         if not isinstance(models_data, list):
             # e.g. "$undefined" placeholder on pages without model data
             return
@@ -261,7 +264,7 @@ class Arena(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
                 cls.load_models_from_cache()
             if cls._models_loaded:
                 return cls.models
-            response = curl_cffi.get(cls.models_url, **args, timeout=timeout)
+            response = curl_cffi.get(cls.models_url, **(args or {}), timeout=timeout)
             if response.ok:
                 for line in response.text.splitlines():
                     if "initialModels" not in line:
@@ -313,7 +316,9 @@ class Arena(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
         return cls.models
 
     @classmethod
-    async def get_args_from_nodriver(cls, proxy, clear_cookies=False):
+    async def get_args_from_nodriver(
+        cls, proxy: Optional[str], clear_cookies: bool = False
+    ) -> dict[str, Any]:
         cache_file = cls.get_cache_file()
 
         async def callback(page: CDPTab) -> None:
@@ -391,12 +396,14 @@ class Arena(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
         return args
 
     @classmethod
-    async def get_grecaptcha(cls, args, proxy):
+    async def get_grecaptcha(
+        cls, args: dict[str, Any], proxy: Optional[str]
+    ) -> dict[str, Any]:
         cache_file = cls.get_cache_file()
         if cls._grecaptcha:
             return args
 
-        async def callback(page: CDPTab):
+        async def callback(page: CDPTab) -> None:
             while not await page.evaluate(
                 "window.grecaptcha && window.grecaptcha.enterprise"
             ):
@@ -434,8 +441,8 @@ class Arena(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
         return args
 
     @classmethod
-    async def __load_actions(cls, html) -> None:
-        def pars_children(data) -> None:
+    async def __load_actions(cls, html: str) -> None:
+        def pars_children(data: Any) -> None:
             data = data["children"]
             if len(data) < 4:
                 return
@@ -448,7 +455,7 @@ class Arena(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
                     if isinstance(child, list) and len(data) >= 4:
                         pars_data(child[3])
 
-        def pars_data(data) -> None:
+        def pars_data(data: Any) -> None:
             if not isinstance(data, (list, dict)):
                 return
             if isinstance(data, dict):
@@ -504,7 +511,7 @@ class Arena(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
                         ...
 
     @classmethod
-    def __extract_actions(cls, js_text) -> None:
+    def __extract_actions(cls, js_text: str) -> None:
         # updateTouConsent, createPointwiseFeedback, createPairwiseFeedback, generateUploadUrl, getSignedUrl, getProxyImage
         start_id = re.findall(r'\("([a-f0-9]{40,})".*?"(\w+)"\)', js_text)
         for v, k in start_id:
@@ -514,8 +521,8 @@ class Arena(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
                 debug.error(f"wrong {k} value: {v}")
 
     @classmethod
-    async def prepare_images(cls, args, media: list[tuple[Any, ...]]) -> list[dict[str, str]]:
-        files = []
+    async def prepare_images(cls, args: dict[str, Any], media: list[tuple[Any, ...]]) -> list[dict[str, str]]:
+        files: list[dict[str, str]] = []
         if not media:
             return files
         async with StreamSession(
@@ -529,7 +536,7 @@ class Arena(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
                 image_hash = hasher.hexdigest()
                 file = ImagesCache.get(image_hash)
                 if cls.image_cache and file:
-                    if check_link_expiry(file.get("url")):
+                    if check_link_expiry(file.get("url") or ""):
                         debug.log("Using cached image")
                         files.append(file)
                         continue
@@ -603,7 +610,7 @@ class Arena(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
         return files
 
     @classmethod
-    def read_args(cls, args: dict[str, Any] = {}):
+    def read_args(cls, args: Optional[dict[str, Any]] = None) -> Optional[dict[str, Any]]:
         cache_file = cls.get_cache_file()
         if not args and cache_file.exists():
             try:
@@ -616,7 +623,7 @@ class Arena(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
         return args
 
     @classmethod
-    async def get_quota(cls, **kwargs: Any):
+    async def get_quota(cls, **kwargs: Any) -> dict[str, int]:
         args = cls.read_args()
         if not args:
             raise MissingAuthError("No authentication arguments found.")
@@ -647,7 +654,7 @@ class Arena(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
                 # change to async
                 await cls.get_models_async()
 
-            def get_mode_id(_model):
+            def get_mode_id(_model: str) -> Optional[str]:
                 if _model in ("auto", "default"):
                     # Run in default compare (battle) mode without a model id
                     return None
@@ -687,7 +694,7 @@ class Arena(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
             if not cls._grecaptcha:
                 debug.log("No grecaptcha token found, obtaining new one...")
                 args = await cls.get_grecaptcha(args, proxy)
-            files = await cls.prepare_images(args, media)
+            files = await cls.prepare_images(args, media or [])
             data = {
                 "id": evaluationSessionId,
                 "mode": mode,

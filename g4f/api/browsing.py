@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional
+from typing import Any, AsyncIterator, Optional
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -35,7 +35,7 @@ def _error(message: str, status: int = HTTP_400_BAD_REQUEST) -> JSONResponse:
     return JSONResponse(status_code=status, content={"error": {"message": message}})
 
 
-async def _json_body(request: Request) -> Dict:
+async def _json_body(request: Request) -> dict[str, Any]:
     try:
         body = await request.json()
     except Exception:
@@ -51,7 +51,7 @@ def register_browsing_routes(app: FastAPI) -> None:
         category: Optional[str] = None,
         capability: Optional[str] = None,
         include_unavailable: bool = True,
-    ):
+    ) -> Any:
         apis = list_apis(
             category=category,
             capability=capability,
@@ -65,8 +65,9 @@ def register_browsing_routes(app: FastAPI) -> None:
         }
 
     @app.api_route("/v1/search", methods=["GET", "POST"], tags=["browsing"])
-    async def search_endpoint(request: Request):
+    async def search_endpoint(request: Request) -> Any:
         """Top-level search endpoint (GET query params or POST JSON)."""
+        body: dict[str, Any]
         if request.method == "GET":
             params = request.query_params
             apis_param = params.get("apis") or ""
@@ -92,7 +93,7 @@ def register_browsing_routes(app: FastAPI) -> None:
             return _error(f"{type(exc).__name__}: {exc}", HTTP_500_INTERNAL_SERVER_ERROR)
 
     @app.post("/v1/browsing/search", tags=["browsing"])
-    async def browsing_search(request: Request):
+    async def browsing_search(request: Request) -> Any:
         body = await _json_body(request)
         query = body.get("query") or body.get("q") or ""
         if not str(query).strip():
@@ -108,7 +109,7 @@ def register_browsing_routes(app: FastAPI) -> None:
             return _error(f"{type(exc).__name__}: {exc}", HTTP_500_INTERNAL_SERVER_ERROR)
 
     @app.post("/v1/browsing/browse", tags=["browsing"])
-    async def browsing_browse(request: Request):
+    async def browsing_browse(request: Request) -> Any:
         body = await _json_body(request)
         urls = body.get("urls")
         if isinstance(urls, str):
@@ -128,7 +129,7 @@ def register_browsing_routes(app: FastAPI) -> None:
             return _error(f"{type(exc).__name__}: {exc}", HTTP_500_INTERNAL_SERVER_ERROR)
 
     @app.post("/v1/browsing/execute", tags=["browsing"])
-    async def browsing_execute(request: Request):
+    async def browsing_execute(request: Request) -> Any:
         body = await _json_body(request)
         api_id = body.get("api") or body.get("id")
         if not api_id:
@@ -150,7 +151,7 @@ def register_browsing_routes(app: FastAPI) -> None:
         url: str,
         limit: int = 50,
         conversation_id: Optional[str] = None,
-    ):
+    ) -> Any:
         if not url:
             return _error("A feed url is required")
         try:
@@ -166,7 +167,7 @@ def register_browsing_routes(app: FastAPI) -> None:
             return _error(f"{type(exc).__name__}: {exc}", HTTP_500_INTERNAL_SERVER_ERROR)
 
     @app.post("/v1/browsing/feeds/conversation", tags=["browsing"])
-    async def browsing_feed_conversation(request: Request):
+    async def browsing_feed_conversation(request: Request) -> Any:
         body = await _json_body(request)
         url = body.get("url") or body.get("feed_url")
         if not url:
@@ -183,7 +184,7 @@ def register_browsing_routes(app: FastAPI) -> None:
             return _error(f"{type(exc).__name__}: {exc}", HTTP_500_INTERNAL_SERVER_ERROR)
 
     @app.post("/v1/browsing/feeds/stream", tags=["browsing"])
-    async def browsing_feed_stream(request: Request):
+    async def browsing_feed_stream(request: Request) -> Any:
         """Server-sent events for a feed: initial snapshot then polls.
 
         Clients that can keep a request open get live conversations without a
@@ -198,8 +199,8 @@ def register_browsing_routes(app: FastAPI) -> None:
             return _error("A feed url is required")
         interval = max(15, min(int(body.get("interval") or 60), 3600))
 
-        async def events():
-            seen = set()
+        async def events() -> AsyncIterator[str]:
+            seen: set[Any] = set()
             while True:
                 try:
                     conversation = await fetch_feed_conversation(str(url), limit=50)
@@ -230,12 +231,12 @@ def register_browsing_routes(app: FastAPI) -> None:
 
     # Triggers -------------------------------------------------------------
     @app.get("/v1/browsing/triggers", tags=["browsing"])
-    async def browsing_triggers():
+    async def browsing_triggers() -> Any:
         triggers = list_triggers()
         return {"object": "list", "data": triggers, "count": len(triggers)}
 
     @app.post("/v1/browsing/triggers", tags=["browsing"])
-    async def browsing_create_trigger(request: Request):
+    async def browsing_create_trigger(request: Request) -> Any:
         body = await _json_body(request)
         try:
             return create_trigger(body)
@@ -243,7 +244,7 @@ def register_browsing_routes(app: FastAPI) -> None:
             return _error(str(exc))
 
     @app.post("/v1/browsing/triggers/from-prompt", tags=["browsing"])
-    async def browsing_trigger_from_prompt(request: Request):
+    async def browsing_trigger_from_prompt(request: Request) -> Any:
         body = await _json_body(request)
         prompt = body.get("prompt") or body.get("name") or ""
         try:
@@ -258,18 +259,18 @@ def register_browsing_routes(app: FastAPI) -> None:
         return {"trigger": draft, "saved": False}
 
     @app.post("/v1/browsing/triggers/run-due", tags=["browsing"])
-    async def browsing_run_due_triggers():
+    async def browsing_run_due_triggers() -> Any:
         return {"data": await run_due_triggers()}
 
     @app.get("/v1/browsing/triggers/{trigger_id}", tags=["browsing"])
-    async def browsing_get_trigger(trigger_id: str):
+    async def browsing_get_trigger(trigger_id: str) -> Any:
         trigger = get_trigger(trigger_id)
         if trigger is None:
             return _error("Trigger not found", HTTP_404_NOT_FOUND)
         return trigger
 
     @app.patch("/v1/browsing/triggers/{trigger_id}", tags=["browsing"])
-    async def browsing_update_trigger(trigger_id: str, request: Request):
+    async def browsing_update_trigger(trigger_id: str, request: Request) -> Any:
         body = await _json_body(request)
         try:
             trigger = update_trigger(trigger_id, body)
@@ -280,13 +281,13 @@ def register_browsing_routes(app: FastAPI) -> None:
         return trigger
 
     @app.delete("/v1/browsing/triggers/{trigger_id}", tags=["browsing"])
-    async def browsing_delete_trigger(trigger_id: str):
+    async def browsing_delete_trigger(trigger_id: str) -> Any:
         if not delete_trigger(trigger_id):
             return _error("Trigger not found", HTTP_404_NOT_FOUND)
         return {"deleted": True, "id": trigger_id}
 
     @app.post("/v1/browsing/triggers/{trigger_id}/run", tags=["browsing"])
-    async def browsing_run_trigger(trigger_id: str, request: Request):
+    async def browsing_run_trigger(trigger_id: str, request: Request) -> Any:
         body = await _json_body(request)
         try:
             result = await run_trigger(
@@ -300,7 +301,7 @@ def register_browsing_routes(app: FastAPI) -> None:
 
     # Notifications --------------------------------------------------------
     @app.get("/v1/browsing/notifications", tags=["browsing"])
-    async def browsing_notifications(unread_only: bool = False, limit: int = 50):
+    async def browsing_notifications(unread_only: bool = False, limit: int = 50) -> Any:
         return {
             "object": "list",
             "data": notifications.list(unread_only=unread_only, limit=limit),
@@ -308,7 +309,7 @@ def register_browsing_routes(app: FastAPI) -> None:
         }
 
     @app.post("/v1/browsing/notifications", tags=["browsing"])
-    async def browsing_add_notification(request: Request):
+    async def browsing_add_notification(request: Request) -> Any:
         """Push a notification, e.g. when a chat or job finished."""
         body = await _json_body(request)
         title = body.get("title") or body.get("body") or "Notification"
@@ -323,13 +324,13 @@ def register_browsing_routes(app: FastAPI) -> None:
         )
 
     @app.post("/v1/browsing/notifications/read", tags=["browsing"])
-    async def browsing_read_notifications(request: Request):
+    async def browsing_read_notifications(request: Request) -> Any:
         body = await _json_body(request)
         notification_id = body.get("id")
         changed = notifications.mark_read(notification_id)
         return {"updated": changed, "unread": notifications.unread_count()}
 
     @app.delete("/v1/browsing/notifications", tags=["browsing"])
-    async def browsing_clear_notifications():
+    async def browsing_clear_notifications() -> Any:
         notifications.clear()
         return {"cleared": True}

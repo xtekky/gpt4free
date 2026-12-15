@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 from urllib.request import Request
 from concurrent.futures import Future
 from threading import Lock
+from typing import Any, Callable, Optional, cast
 
 from ... import debug
 from ...errors import CloudflareError, MissingAuthError, ResponseError, ResponseStatusError
@@ -26,8 +27,10 @@ _sessions: dict[str, "QwenAuth"] = {}
 _sessions_lock = Lock()
 
 
-def token_expiry(token):
+def token_expiry(token: Optional[str]) -> Optional[float]:
     """Read scheduling metadata, not a JWT authenticity check."""
+    if not token:
+        return None
     try:
         payload = token.split(".")[1]
         claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
@@ -37,7 +40,7 @@ def token_expiry(token):
         return None
 
 
-def cookie_expiry(value):
+def cookie_expiry(value: Any) -> Optional[int]:
     """Accept CDP epoch seconds and HAR ISO timestamps; -1 is a session cookie."""
     if value is None:
         return None
@@ -59,23 +62,29 @@ def cookie_expiry(value):
 class QwenAuth:
     """Reusable credentials; no credentials are written to disk or included in repr."""
 
-    def __init__(self, token=None, refresh_token=None, cookies=None, headers=None) -> None:
+    def __init__(
+        self,
+        token: Optional[str] = None,
+        refresh_token: Optional[str] = None,
+        cookies: Any = None,
+        headers: Optional[dict[str, Any]] = None,
+    ) -> None:
         if (token is not None and not isinstance(token, str)) or (refresh_token is not None and not isinstance(refresh_token, str)):
             raise TypeError("Qwen tokens must be strings")
-        self.access_token = token
-        self.expires_at = token_expiry(token)
-        self.fingerprint = {
+        self.access_token: Optional[str] = token
+        self.expires_at: Optional[float] = token_expiry(token)
+        self.fingerprint: dict[str, Any] = {
             k: v for k, v in (headers or {}).items()
             if k.lower() not in ("authorization", "cookie")
         }
         self.jar = CookieJar()
         self._guard = Lock()
-        self._refresh_future = None
-        self._refresh_task = None
+        self._refresh_future: Optional[Future[Any]] = None
+        self._refresh_task: Optional[asyncio.Task[None]] = None
         self._epoch = 0
         self._closed = False
         self._has_refresh = False
-        self.on_update = None
+        self.on_update: Optional[Callable[["QwenAuth"], Any]] = None
         if isinstance(cookies, dict):
             cookies = [dict(name=k, value=v) for k, v in cookies.items()]
         for cookie in cookies or []:
@@ -84,7 +93,7 @@ class QwenAuth:
             self._set_cookie(dict(name="refresh_token", value=refresh_token, domain=".qwen.ai"))
         self.cache_id = uuid.uuid4().hex
 
-    def _set_cookie(self, data) -> None:
+    def _set_cookie(self, data: dict[str, Any]) -> None:
         name, value = data.get("name"), data.get("value")
         if not name or not isinstance(value, str):
             return
@@ -100,11 +109,11 @@ class QwenAuth:
             domain_initial_dot=domain.startswith("."), path=data.get("path") or "/",
             path_specified=True, secure=data.get("secure", True), expires=expires,
             discard=expires is None, comment=None, comment_url=None,
-            rest={"HttpOnly": None} if data.get("httpOnly", True) else {}, rfc2109=False,
+            rest=cast(dict[str, str], {"HttpOnly": None}) if data.get("httpOnly", True) else {}, rfc2109=False,
         ))
 
     @property
-    def refresh_token(self):
+    def refresh_token(self) -> Optional[str]:
         """Read the current refresh cookie, respecting its scope and expiry."""
         if self._closed:
             return None
@@ -116,22 +125,27 @@ class QwenAuth:
         return cookie.value if cookie is not None and cookie.value else None
 
     @property
-    def can_refresh(self):
+    def can_refresh(self) -> bool:
         return bool(self.refresh_token)
 
     @property
-    def authenticated(self):
+    def authenticated(self) -> bool:
         # CookieJar prunes expired cookies when building a request. Remember
         # that credentials were supplied so expiration cannot enable guest mode.
         return not self._closed and bool(self.access_token or self._has_refresh)
 
-    def get_cookies(self):
+    def get_cookies(self) -> list[dict[str, Any]]:
         """Return current cookie records for an explicitly requested export."""
         return [dict(name=c.name, value=c.value, domain=c.domain, path=c.path,
-                     secure=c.secure, expires=c.expires, httpOnly="HttpOnly" in c._rest)
+                     secure=c.secure, expires=c.expires, httpOnly="HttpOnly" in getattr(c, "_rest", {}))
                 for c in self.jar if not c.is_expired()]
 
-    def request_headers(self, headers, url=CHAT_URL, authorization=True):
+    def request_headers(
+        self,
+        headers: dict[str, Any],
+        url: str = CHAT_URL,
+        authorization: bool = True,
+    ) -> dict[str, Any]:
         result = {k: v for k, v in headers.items() if k.lower() not in ("authorization", "cookie")}
         target = urlparse(url)
         if target.scheme != "https" or target.hostname not in ("chat.qwen.ai", "auth.qwen.ai"):
@@ -145,7 +159,7 @@ class QwenAuth:
             result["Authorization"] = f"Bearer {self.access_token}"
         return result
 
-    def update_cookies(self, response, url) -> None:
+    def update_cookies(self, response: Any, url: str) -> None:
         # Extract Set-Cookie with the stdlib policy, retaining domain/path/deletions.
         from email.message import Message
         message = Message()
@@ -160,9 +174,9 @@ class QwenAuth:
         for value in values:
             message.add_header("Set-Cookie", value)
         class CookieResponse:
-            def info(self):
+            def info(self) -> Any:
                 return message
-        self.jar.extract_cookies(CookieResponse(), Request(url))
+        self.jar.extract_cookies(cast(Any, CookieResponse()), Request(url))
         if any(cookie.name == "refresh_token" for cookie in self.jar):
             self._has_refresh = True
 
@@ -173,7 +187,7 @@ class QwenAuth:
             self.access_token = self.expires_at = None
             self.jar.clear()
 
-    def reset_guest(self, cookies):
+    def reset_guest(self, cookies: dict[str, Any]) -> None:
         """Discard an exhausted guest's cookies and session-scoped upload cache identity."""
         with self._guard:
             if self._closed or self.authenticated:
@@ -183,7 +197,13 @@ class QwenAuth:
             for name, value in cookies.items():
                 self._set_cookie(dict(name=name, value=value, domain="chat.qwen.ai"))
 
-    async def ensure_valid(self, session, proxy=None, rejected_token=None, recover=False):
+    async def ensure_valid(
+        self,
+        session: Any,
+        proxy: Optional[str] = None,
+        rejected_token: Optional[str] = None,
+        recover: bool = False,
+    ) -> Optional[str]:
         with self._guard:
             if self._closed:
                 raise MissingAuthError("Qwen session has ended; sign in again.")
@@ -209,9 +229,11 @@ class QwenAuth:
         # cancel the refresh another request is already relying on.
         wrapped = asyncio.wrap_future(future)
         wrapped.add_done_callback(lambda done: None if done.cancelled() else done.exception())
-        return await asyncio.shield(wrapped)
+        return cast(Optional[str], await asyncio.shield(wrapped))
 
-    async def _run_refresh(self, session, proxy, future) -> None:
+    async def _run_refresh(
+        self, session: Any, proxy: Optional[str], future: Future[Any]
+    ) -> None:
         try:
             # Refresh owns its transport: closing/cancelling the requesting chat
             # must not terminate a refresh that other requests are waiting for.
@@ -226,7 +248,7 @@ class QwenAuth:
                 if self._refresh_future is future:
                     self._refresh_future = self._refresh_task = None
 
-    async def _refresh(self, session, proxy):
+    async def _refresh(self, session: Any, proxy: Optional[str]) -> str:
         epoch = self._epoch
         headers = {
             "accept": "application/json", "content-type": "application/json",
@@ -292,7 +314,13 @@ class QwenAuth:
             return token
 
 
-def cached_auth(token=None, refresh_token=None, cookies=None, headers=None, proxy=None):
+def cached_auth(
+    token: Optional[str] = None,
+    refresh_token: Optional[str] = None,
+    cookies: Any = None,
+    headers: Optional[dict[str, Any]] = None,
+    proxy: Optional[str] = None,
+) -> QwenAuth:
     """Bounded in-memory credential cache, independent of event-loop lifetime."""
     candidate = QwenAuth(token, refresh_token, cookies, headers)
     if not candidate.authenticated:
