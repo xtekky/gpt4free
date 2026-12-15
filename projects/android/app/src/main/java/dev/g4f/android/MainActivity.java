@@ -66,6 +66,9 @@ public class MainActivity extends Activity {
     // API (LocalOrigin.CONTAINER_PORT), and both run side by side; 1338 is
     // the mobile MCP server. https://g4f.local serves whichever is healthy.
     public static final int PORT = 1339;
+    /** Set when the launcher (ContainerActivity) handed over because the
+     *  container is unavailable: this activity then runs the update check. */
+    public static final String EXTRA_FROM_LAUNCHER = "dev.g4f.android.FROM_LAUNCHER";
     // Startup wait budget for the embedded server, and the per-request read
     // timeout (the first request may fetch the UI from the CDN).
     private static final long STARTUP_TIMEOUT_MS = 120_000L;
@@ -102,6 +105,10 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         handleIncomingIntent(getIntent());
+        if (getIntent().getBooleanExtra(EXTRA_FROM_LAUNCHER, false)) {
+            // At most once a day, silently offer a newer GitHub release APK.
+            AppUpdater.checkOnLaunch(this);
+        }
 
         executor = Executors.newFixedThreadPool(2);
         if (checkSelfPermission(Manifest.permission.CAMERA)
@@ -142,7 +149,7 @@ public class MainActivity extends Activity {
         webView.addJavascriptInterface(new AutomationBridge(), "G4FAutomation");
         // Native cake baking (credits) for WebViews without WebGPU.
         cakeHasher = new dev.g4f.android.hash.NativeHasher(webView,
-                LocalOrigin.baseUrl(PORT) + "/chat", "http://127.0.0.1:" + PORT + "/chat");
+                "https://" + LocalOrigin.HOST + "/chat", "https://127.0.0.1:" + PORT + "/chat");
         webView.addJavascriptInterface(cakeHasher, dev.g4f.android.hash.NativeHasher.JS_NAME);
         WebViewClient chatClient = new WebViewClient() {
             @Override
@@ -590,11 +597,16 @@ public class MainActivity extends Activity {
                 } catch (Exception e) {
                     versionName = null;
                 }
+                // The server speaks only TLS, with the g4f.local certificate.
+                File[] tls = LocalOrigin.writeServerCertificate(new File(getFilesDir(), "tls"));
                 py.getModule("bootstrap").callAttr(
-                    "main", root.getAbsolutePath(), PORT, versionName);
+                    "main", root.getAbsolutePath(), PORT, versionName,
+                    tls[0].getAbsolutePath(), tls[1].getAbsolutePath());
             } catch (Exception e) {
                 e.printStackTrace();
-                showError("Server failed to start: " + e);
+                // loadChatWhenReady() stops waiting and opens g4f.local
+                // (the container's server, when it runs) instead.
+                serverError = "Server failed to start: " + e;
             }
         });
 
@@ -603,7 +615,7 @@ public class MainActivity extends Activity {
     }
 
     /** URL of the chat UI: https://g4f.local/chat/ once the local
-     *  origin is active (see LocalOrigin), else http://127.0.0.1. */
+     *  origin is active (see LocalOrigin), else https://127.0.0.1. */
     private String chatUrl() {
         return LocalOrigin.baseUrl(PORT) + "/chat/";
     }
@@ -611,8 +623,11 @@ public class MainActivity extends Activity {
     /** Readiness probe: always the plain server (Java's HTTP client
      *  does not go through the WebView proxy override). */
     private static String probeUrl() {
-        return "http://127.0.0.1:" + PORT + "/chat/";
+        return "https://127.0.0.1:" + PORT + "/chat/";
     }
+
+    /** Set when the Python server could not start (see startServer). */
+    private volatile String serverError;
 
     private void loadChatWhenReady() {
         executor.execute(() -> {
@@ -626,10 +641,14 @@ public class MainActivity extends Activity {
             boolean up = false;
             int serverErrors = 0;
             while (System.currentTimeMillis() < deadline) {
+                if (serverError != null) {
+                    lastError = serverError;
+                    break;
+                }
                 java.net.HttpURLConnection c = null;
                 boolean retry = true;
                 try {
-                    c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+                    c = LocalOrigin.openLoopback(url);
                     c.setInstanceFollowRedirects(true);
                     c.setConnectTimeout(2000);
                     // The first request may download the chat UI from the
@@ -675,9 +694,20 @@ public class MainActivity extends Activity {
                     LocalOrigin.start(PORT, MainActivity.this::runOnUiThread,
                             () -> webView.loadUrl(chatUrl()));
                 } else {
-                    showError("The g4f server is not serving " + url
-                        + "\n\n" + detail
-                        + "\n\nCheck logcat for [g4f-bootstrap] and [g4f-server].");
+                    // The classic server failed: open https://g4f.local
+                    // anyway. It reaches the container's g4f API when that
+                    // runs; only without the local origin show the error.
+                    android.util.Log.w("g4f-bootstrap", "classic server failed, opening https://"
+                            + LocalOrigin.HOST + ": " + detail);
+                    LocalOrigin.start(PORT, MainActivity.this::runOnUiThread, () -> {
+                        if (LocalOrigin.isActive()) {
+                            webView.loadUrl(chatUrl());
+                        } else {
+                            showError("The g4f server is not serving " + url
+                                + "\n\n" + detail
+                                + "\n\nCheck logcat for [g4f-bootstrap] and [g4f-server].");
+                        }
+                    });
                 }
             });
         });
@@ -850,6 +880,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        // Picks up a downloaded update after "install unknown apps" is granted.
+        AppUpdater.onResume(this);
         if (cakeHasher != null) cakeHasher.setPaused(false);
     }
 

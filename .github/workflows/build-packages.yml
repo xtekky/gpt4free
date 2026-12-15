@@ -562,8 +562,27 @@ jobs:
       - name: Prepare APK release artifacts
         run: |
           mkdir -p dist-android
-          find projects/android/app/build/outputs/apk -name "*.apk" -exec cp -v {} dist-android/g4f-${{ needs.prepare.outputs.version }}.apk \; || true
+          find projects/android/app/build/outputs/apk/release -name "*.apk" -exec cp -v {} dist-android/g4f-${{ needs.prepare.outputs.version }}.apk \; || true
           ls -la dist-android/
+
+      # The same app without the container assets (overlay, g4f-go, curl):
+      # it opens the classic chat and updates to the -no-container APK.
+      - name: Build Android APK without the container
+        working-directory: projects/android
+        env:
+          G4F_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          rm -rf app/build/outputs/apk/release
+          ./gradlew assembleRelease -PappVersionName="${G4F_VERSION}" -Pg4fContainer=false --no-daemon
+          apk="$(find app/build/outputs/apk/release -name '*.apk' -print -quit)"
+          test -n "$apk"
+          if unzip -l "$apk" | grep -q "assets/container/"; then
+            echo "the no-container APK still ships container assets" >&2
+            exit 1
+          fi
+          cp -v "$apk" "../../dist-android/g4f-${G4F_VERSION}-no-container.apk"
+          ls -la ../../dist-android/
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
@@ -735,13 +754,6 @@ jobs:
             **Python Package:**
             - PyPI: `pip install g4f==${{ needs.prepare.outputs.version }}`
 
-            **Executables (g4f-rs, native Rust, no Python runtime required):**
-            - Linux x64: `g4f-rs-${{ needs.prepare.outputs.version }}-x86_64-unknown-linux-gnu.tar.gz`
-            - Linux ARM64: `g4f-rs-${{ needs.prepare.outputs.version }}-aarch64-unknown-linux-gnu.tar.gz`
-            - macOS x64: `g4f-rs-${{ needs.prepare.outputs.version }}-x86_64-apple-darwin.tar.gz`
-            - macOS ARM64: `g4f-rs-${{ needs.prepare.outputs.version }}-aarch64-apple-darwin.tar.gz`
-            - Windows x64: `g4f-rs-${{ needs.prepare.outputs.version }}-x86_64-pc-windows-gnu.zip`
-
             **Executables (g4f-go, self-contained with embedded Python):**
             - Windows amd64: `g4f-go-${{ needs.prepare.outputs.version }}-windows-amd64.zip`
             - Linux x64: `g4f-go-${{ needs.prepare.outputs.version }}-linux-amd64.zip`
@@ -753,8 +765,8 @@ jobs:
             - Sandbox: `g4f-go sandbox` starts the small API-only image (`latest-slim`); `g4f-go sandbox --desktop` pulls the full desktop image only when needed. Termux/Android uses udocker automatically.
 
             **Android App:**
-            - Android APK (container app): `g4f-${{ needs.prepare.outputs.version }}.apk`
-            - Android APK (Tauri Rust app): `g4f-app-${{ needs.prepare.outputs.version }}.apk`
+            - Android APK (with the Debian container): `g4f-${{ needs.prepare.outputs.version }}.apk`
+            - Android APK without the container (smaller; classic chat, also for 32-bit phones): `g4f-${{ needs.prepare.outputs.version }}-no-container.apk`
 
             **Browser Extension (Chrome/Edge):**
             - `g4f-browser-extension-${{ needs.prepare.outputs.version }}.zip` (unzip, then load unpacked via `chrome://extensions`)

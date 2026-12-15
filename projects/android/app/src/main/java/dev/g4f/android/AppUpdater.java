@@ -87,8 +87,11 @@ public final class AppUpdater {
 
     private static final Pattern TAG_PATTERN =
             Pattern.compile("^v?(\\d+)\\.(\\d+)\\.(\\d+)(?:[-+].*)?$");
+    // g4f-<tag>.apk, or g4f-<tag>-no-container.apk for the build without
+    // the container: each build updates to its own variant.
     private static final Pattern APK_ASSET_PATTERN =
-            Pattern.compile("^g4f-(v?\\d+\\.\\d+\\.\\d+)\\.apk$");
+            Pattern.compile("^g4f-(v?\\d+\\.\\d+\\.\\d+)"
+                    + Pattern.quote(BuildConfig.APK_SUFFIX) + "\\.apk$");
 
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "g4f-updater");
@@ -242,7 +245,7 @@ public final class AppUpdater {
     private static Update findUpdate(String currentVersion) throws IOException {
         String latestTag = latestReleaseTag();
         if (latestTag != null && compareVersions(latestTag, currentVersion) > 0) {
-            String assetName = "g4f-" + latestTag + ".apk";
+            String assetName = "g4f-" + latestTag + BuildConfig.APK_SUFFIX + ".apk";
             String url = RELEASE_DOWNLOAD_BASE + latestTag + "/" + assetName;
             long size = remoteSize(url);
             if (size >= 0) {

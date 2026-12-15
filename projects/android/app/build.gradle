@@ -54,9 +54,18 @@ if (g4fHasReleaseKey && g4fKeystorePassword == null) {
     logger.warn("G4F_KEYSTORE is set but G4F_KEYSTORE_PASSWORD is empty; signing will fail")
 }
 
+// -Pg4fContainer=false builds the APK without the Debian container: no
+// container assets (overlay, g4f-go, curl, scripts); the app opens the
+// classic chat directly and updates to the matching -no-container APK.
+def withContainer = (project.findProperty("g4fContainer") ?: "true").toString() != "false"
+
 android {
     namespace 'dev.g4f.android'
     compileSdk 34
+
+    buildFeatures {
+        buildConfig true
+    }
 
     defaultConfig {
         applicationId "dev.g4f.android"
@@ -64,6 +73,9 @@ android {
         targetSdk 34
         versionCode g4fVersionCode
         versionName g4fVersionName
+        buildConfigField "boolean", "WITH_CONTAINER", withContainer.toString()
+        // Release asset name suffix: g4f-<tag><suffix>.apk
+        buildConfigField "String", "APK_SUFFIX", withContainer ? '""' : '"-no-container"'
 
         ndk {
             // Chaquopy supports all three. armeabi-v7a (32-bit phones such as
@@ -145,6 +157,12 @@ android {
             excludes += ['META-INF/DEPENDENCIES']
         }
     }
+}
+
+if (!withContainer) {
+    // Default pattern plus the container asset tree.
+    android.androidResources.ignoreAssetsPattern =
+            "<dir>container:!.svn:!.git:!.ds_store:!*.scc:.*:<dir>_*:!CVS:!thumbs.db:!picasa.ini:!*~"
 }
 
 // One APK asset tree cannot hold both architectures; default to arm64-v8a.

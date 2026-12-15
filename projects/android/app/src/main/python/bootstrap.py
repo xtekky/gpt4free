@@ -39,7 +39,8 @@ def _start_pa_download() -> None:
     ).start()
 
 
-def main(app_root: str, port: int, version: str | None = None) -> None:
+def main(app_root: str, port: int, version: str | None = None,
+         tls_cert: str | None = None, tls_key: str | None = None) -> None:
     _log("starting, app_root=", app_root, "port=", port)
 
     # HOME must be writable for g4f config (~/.g4f). Chaquopy sets it to the
@@ -75,6 +76,11 @@ def main(app_root: str, port: int, version: str | None = None) -> None:
     app = g4f.gui.get_gui_app()
     app.debug = False
 
-    _log(f"serving on 127.0.0.1:{port}")
+    # The app opens no plain-HTTP port: with the g4f.local certificate from
+    # MainActivity the server speaks only TLS (https://g4f.local tunnels to
+    # it, pinned to that certificate).
+    ssl_context = (tls_cert, tls_key) if tls_cert and tls_key else None
+    _log(f"serving on {'https' if ssl_context else 'http'}://127.0.0.1:{port}")
     # Werkzeug dev server is fine for a local, single-user app.
-    app.run(host="127.0.0.1", port=port, debug=False, use_reloader=False, threaded=True)
+    app.run(host="127.0.0.1", port=port, debug=False, use_reloader=False, threaded=True,
+            ssl_context=ssl_context)

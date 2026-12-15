@@ -171,6 +171,14 @@ public final class ContainerActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (!containerUsable()) {
+            // Built without the container, or no rootfs for this ABI (32-bit
+            // phones): the launcher opens the classic chat instead.
+            startActivity(new Intent(this, dev.g4f.android.MainActivity.class)
+                    .putExtra(dev.g4f.android.MainActivity.EXTRA_FROM_LAUNCHER, true));
+            finish();
+            return;
+        }
         // Expose @webview_devtools_remote_<pid> so CDPSession in the container
         // can attach to the app's WebView (no installable Chrome on Android).
         WebView.setWebContentsDebuggingEnabled(isWebViewDebugEnabled());
@@ -180,6 +188,17 @@ public final class ContainerActivity extends Activity {
         startAndBindService();
         // At most once a day, silently offer a newer GitHub release APK.
         AppUpdater.checkOnLaunch(this);
+    }
+
+    private boolean containerUsable() {
+        if (!dev.g4f.android.BuildConfig.WITH_CONTAINER) return false;
+        try {
+            ContainerCatalog.load(this);
+            return true;
+        } catch (Exception e) {
+            android.util.Log.i("g4f-container", "container unavailable, opening the classic chat: " + e);
+            return false;
+        }
     }
 
     @Override
