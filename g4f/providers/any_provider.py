@@ -78,6 +78,18 @@ LABELS = {
 }
 
 
+# The generated any_model_map.py is annotated so the package type-checks.
+MODEL_MAP_ANNOTATIONS = {
+    "audio_models": "list[str]",
+    "image_models": "list[str]",
+    "vision_models": "list[str]",
+    "video_models": "list[str]",
+    "model_map": "dict[str, dict[str, Any]]",
+    "models_count": "dict[str, int]",
+    "parents": "dict[str, list[str]]",
+    "model_aliases": "dict[str, Any]",
+}
+
 class AnyModelProviderMixin(ProviderModelMixin):
     """Mixin to provide model-related methods for providers."""
 
@@ -119,19 +131,11 @@ class AnyModelProviderMixin(ProviderModelMixin):
         await cls.create_model_map()
         file = os.path.join(os.path.dirname(__file__), "any_model_map.py")
         with open(file, "w", encoding="utf-8") as f:
-            for key in [
-                "audio_models",
-                "image_models",
-                "vision_models",
-                "video_models",
-                "model_map",
-                "models_count",
-                "parents",
-                "model_aliases",
-            ]:
+            f.write("from typing import Any\n\n")
+            for key, annotation in MODEL_MAP_ANNOTATIONS.items():
                 value = getattr(cls, key)
                 f.write(
-                    f"{key} = {json.dumps(value, indent=2) if isinstance(value, dict) else repr(value)}\n"
+                    f"{key}: {annotation} = {json.dumps(value, indent=2) if isinstance(value, dict) else repr(value)}\n"
                 )
 
     @classmethod

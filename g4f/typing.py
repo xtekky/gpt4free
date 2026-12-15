@@ -82,7 +82,7 @@ Messages = List[Message]
 # ---- Media inputs ------------------------------------------------------------
 
 # Paths, raw bytes, file-like objects, or PIL Image objects are accepted.
-ImageType = Union[str, bytes, IO[bytes], PILImage, os.PathLike]
+ImageType = Union[str, bytes, IO[bytes], PILImage, os.PathLike[str]]
 MediaListType = List[Tuple[ImageType, Optional[str]]]
 
 __all__ = [

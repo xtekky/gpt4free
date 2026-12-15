@@ -197,5 +197,5 @@ def _repeat(error: BaseException, remaining: float) -> BaseException:
         return error
     for name, value in vars(error).items():
         setattr(copy, name, value)
-    copy.retry_after = remaining
+    setattr(copy, "retry_after", remaining)
     return copy

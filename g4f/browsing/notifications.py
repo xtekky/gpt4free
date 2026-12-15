@@ -12,14 +12,14 @@ from __future__ import annotations
 import threading
 import time
 import uuid
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 MAX_NOTIFICATIONS = 200
 
 
 class NotificationStore:
     def __init__(self, max_items: int = MAX_NOTIFICATIONS):
-        self._items: List[Dict] = []
+        self._items: List[Dict[str, Any]] = []
         self._lock = threading.RLock()
         self.max_items = max_items
 
@@ -31,8 +31,8 @@ class NotificationStore:
         source: Optional[str] = None,
         url: Optional[str] = None,
         trigger_id: Optional[str] = None,
-        metadata: Optional[Dict] = None,
-    ) -> Dict:
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
         item = {
             "id": uuid.uuid4().hex[:16],
             "title": title or "Notification",
@@ -50,7 +50,7 @@ class NotificationStore:
             del self._items[self.max_items :]
         return dict(item)
 
-    def list(self, unread_only: bool = False, limit: int = 50) -> List[Dict]:
+    def list(self, unread_only: bool = False, limit: int = 50) -> List[Dict[str, Any]]:
         with self._lock:
             items = [item for item in self._items if not unread_only or not item["read"]]
             return [dict(item) for item in items[: max(1, limit)]]

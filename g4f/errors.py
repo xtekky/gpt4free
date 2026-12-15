@@ -95,7 +95,7 @@ class ResponseStatusError(ResponseError):
     ``Retry-After`` header), or None.
     """
 
-    def __init__(self, *args, retry_after: "float | None" = None,
+    def __init__(self, *args: object, retry_after: "float | None" = None,
                  status_code: "int | None" = None) -> None:
         super().__init__(*args)
         self.retry_after = retry_after

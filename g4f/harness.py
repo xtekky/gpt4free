@@ -30,7 +30,7 @@ import shutil
 import subprocess
 import sys
 from dataclasses import dataclass, field
-from typing import Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .config import DEFAULT_PORT
 
@@ -88,7 +88,7 @@ class Harness:
     api: str
     binary: Optional[str]
     build: Callable[[HarnessContext], HarnessPlan]
-    aliases: tuple = ()
+    aliases: Tuple[str, ...] = ()
     homepage: str = ""
 
     @property
@@ -230,7 +230,7 @@ def _remote_mcp_shell(ctx: HarnessContext) -> bool:
 
 
 def _opencode(ctx: HarnessContext) -> HarnessPlan:
-    config = {
+    config: Dict[str, Any] = {
         "$schema": "https://opencode.ai/config.json",
         "provider": {
             "g4f": {
@@ -246,7 +246,7 @@ def _opencode(ctx: HarnessContext) -> HarnessPlan:
     if ctx.tools in ("g4f", "sandbox"):
         legacy = (_opencode_major_version() or 2) < 2
         if ctx.tools == "sandbox":
-            server = {"type": "remote", "url": f"{ctx.server}/mcp",
+            server: Dict[str, Any] = {"type": "remote", "url": f"{ctx.server}/mcp",
                       "headers": {"Authorization": f"Bearer {ctx.api_key}"}}
             if not legacy:
                 server["oauth"] = False
@@ -384,7 +384,7 @@ def get_harness(name: str) -> Harness:
 
 
 def build_plan(harness: Harness, server: str, provider: Optional[str] = None, model: Optional[str] = None,
-               api_key: Optional[str] = None, tiers: Optional[Dict[str, str]] = None,
+               api_key: Optional[str] = None, tiers: Optional[Dict[str, Optional[str]]] = None,
                tools: Optional[str] = None) -> HarnessPlan:
     ctx = HarnessContext(
         server=server.rstrip("/"),
@@ -472,7 +472,7 @@ def get_harness_parser(exit_on_error: bool = True) -> argparse.ArgumentParser:
     return parser
 
 
-def parse_harness_args(argv: List[str], exit_on_error: bool = True):
+def parse_harness_args(argv: List[str], exit_on_error: bool = True) -> argparse.Namespace:
     """Parse CLI args; everything after a bare "--" is passed to the harness."""
     argv = list(argv)
     extra: List[str] = []
@@ -490,7 +490,7 @@ def list_harnesses() -> str:
     return "\n".join(rows)
 
 
-def run_harness_args(args) -> int:
+def run_harness_args(args: argparse.Namespace) -> int:
     if args.harness in ("list", "ls"):
         print(list_harnesses())
         return 0

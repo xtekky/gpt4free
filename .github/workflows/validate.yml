@@ -89,3 +89,21 @@ jobs:
             node --check "$file" || fail=1
           done
           exit $fail
+
+  typecheck:
+    name: Strict typing (mypy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      # Only mypy is installed: third-party imports are treated as Any
+      # (ignore_missing_imports), so the result does not depend on which
+      # optional g4f dependencies happen to be present.
+      - name: Install mypy
+        run: python -m pip install "mypy==2.4.1"
+      - name: Type-check g4f (config in pyproject.toml)
+        run: mypy

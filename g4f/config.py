@@ -4,16 +4,15 @@ import os
 import secrets
 import sys
 from pathlib import Path
-from typing import Optional
+from typing import Any, Mapping, Optional
 
 
 def get_config_dir() -> Path:
     """Get platform-appropriate config directory."""
 
-    import os
-    config_dir = os.environ.get("G4F_CONFIG_DIR")
-    if config_dir:
-        return Path(config_dir)
+    env_dir = os.environ.get("G4F_CONFIG_DIR")
+    if env_dir:
+        return Path(env_dir)
 
     def get_fallback_config_dir() -> Path:
         if sys.platform == "win32":
@@ -49,11 +48,8 @@ def get_cache_dir() -> str:
     (model lists, scrape caches, usage logs, etc.).
     Can be overridden with the `G4F_CACHE_DIR` environment variable.
     """
-    cache_dir = os.environ.get("G4F_CACHE_DIR")
-    if cache_dir:
-        cache_dir = Path(cache_dir)
-    else:
-        cache_dir = CACHE_DIR
+    env_dir = os.environ.get("G4F_CACHE_DIR")
+    cache_dir = Path(env_dir) if env_dir else CACHE_DIR
     if not cache_dir.exists():
         cache_dir.mkdir(parents=True, exist_ok=True)
         try:
@@ -85,7 +81,7 @@ INTERNAL_TRUST_HEADER = "x-g4f-internal-trust"
 INTERNAL_TRUST_TOKEN = secrets.token_urlsafe(32)
 
 
-def is_internal_trusted(headers) -> bool:
+def is_internal_trusted(headers: Optional[Mapping[str, str]]) -> bool:
     """True for a request dispatched in-process by the API itself."""
     value = headers.get(INTERNAL_TRUST_HEADER) if headers is not None else None
     return bool(value) and secrets.compare_digest(str(value), INTERNAL_TRUST_TOKEN)
@@ -112,13 +108,13 @@ class AppConfig:
     mcp_safe_mode: Optional[bool] = None
 
     @classmethod
-    def set_config(cls, **data):
+    def set_config(cls, **data: Any) -> None:
         for key, value in data.items():
             if value is not None:
                 setattr(cls, key, value)
 
     @classmethod
-    def load_from_env(cls):
+    def load_from_env(cls) -> None:
         cls.g4f_api_key = os.environ.get("G4F_API_KEY", cls.g4f_api_key)
         cls.timeout = int(os.environ.get("G4F_TIMEOUT", cls.timeout))
         cls.stream_timeout = int(

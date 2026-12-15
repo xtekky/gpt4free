@@ -7,7 +7,7 @@ import json
 import re
 from inspect import signature, Parameter, iscoroutinefunction
 import threading
-from typing import Optional, _GenericAlias, AsyncIterator
+from typing import Any, AsyncIterator, Callable, Iterator, Optional, _GenericAlias
 from pathlib import Path
 from aiohttp import ClientSession
 
@@ -136,43 +136,45 @@ async def wait_for(response: AsyncIterator, timeout: int = None) -> AsyncIterato
                 pass
 
 
-def get_async_provider_method(provider: type) -> Optional[callable]:
+def get_async_provider_method(provider: Any) -> Callable[..., AsyncIterator[Any]]:
     if hasattr(provider, "create_async_generator"):
-        return provider.create_async_generator
+        method: Callable[..., AsyncIterator[Any]] = provider.create_async_generator
+        return method
     if hasattr(provider, "create_async"):
 
-        async def wrapper(*args, **kwargs):
+        async def wrap_async(*args: Any, **kwargs: Any) -> AsyncIterator[Any]:
             yield await provider.create_async(*args, **kwargs)
 
-        return wrapper
+        return wrap_async
     if hasattr(provider, "create_completion"):
 
-        async def wrapper(*args, **kwargs):
+        async def wrap_sync(*args: Any, **kwargs: Any) -> AsyncIterator[Any]:
             for chunk in provider.create_completion(*args, **kwargs):
                 yield chunk
 
-        return wrapper
+        return wrap_sync
     raise NotImplementedError(f"{provider.__name__} does not implement an async method")
 
 
-def get_provider_method(provider: type) -> Optional[callable]:
+def get_provider_method(provider: Any) -> Callable[..., Iterator[Any]]:
     if hasattr(provider, "create_completion"):
-        return provider.create_completion
+        method: Callable[..., Iterator[Any]] = provider.create_completion
+        return method
     if hasattr(provider, "create_async_generator"):
 
-        def wrapper(*args, **kwargs):
+        def wrap_generator(*args: Any, **kwargs: Any) -> Iterator[Any]:
             return to_sync_generator(
                 provider.create_async_generator(*args, **kwargs),
                 stream=provider.supports_stream,
             )
 
-        return wrapper
+        return wrap_generator
     if hasattr(provider, "create_async"):
 
-        def wrapper(*args, **kwargs):
+        def wrap_async(*args: Any, **kwargs: Any) -> Iterator[Any]:
             yield run_async(provider.create_async(*args, **kwargs))
 
-        return wrapper
+        return wrap_async
     raise NotImplementedError(f"{provider.__name__} does not implement a create method")
 
 

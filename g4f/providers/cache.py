@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import os
 import json
-from ..image.copy_images import secure_filename
+from typing import Any
+
+from ..files import secure_filename
 from ..config import get_cache_dir
 
 class FileStorage:
@@ -19,7 +21,7 @@ class FileStorage:
             + ".json"
         )
 
-    def set(self, key: str, value: str):
+    def set(self, key: str, value: Any) -> None:
         file = self.get_file(key)
         dirname = os.path.dirname(file)
         if not os.path.exists(dirname):
@@ -30,20 +32,20 @@ class FileStorage:
         except Exception as e:
             print(f"Error writing to {file}: {e}")
 
-    def get(self, key: str) -> str | None:
+    def get(self, key: str) -> Any:
         try:
             with open(self.get_file(key), "r", encoding="utf-8") as f:
                 return json.load(f)
         except (FileNotFoundError, json.JSONDecodeError, OSError) as e:
             return None
 
-    def delete(self, key: str):
+    def delete(self, key: str) -> None:
         try:
             os.remove(self.get_file(key))
         except (FileNotFoundError, OSError) as e:
             pass
 
-    def clear(self):
+    def clear(self) -> None:
         for root, dirs, files in os.walk(self.storage_dir, topdown=False):
             for name in files:
                 os.remove(os.path.join(root, name))

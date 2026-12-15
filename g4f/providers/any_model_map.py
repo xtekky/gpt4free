@@ -1,8 +1,10 @@
-audio_models = []
-image_models = ['dall-e-3', 'gpt-image', 'sdxl-turbo', 'sd-3.5-large', 'flux', 'flux-pro', 'flux-kontext', 'black-forest-labs/FLUX-2-klein-4b', 'black-forest-labs/FLUX-2-klein-9b', 'flux-2-klein-4b', 'flux-2-klein-9b']
-vision_models = []
-video_models = ['video']
-model_map = {
+from typing import Any
+
+audio_models: list[str] = []
+image_models: list[str] = ['dall-e-3', 'gpt-image', 'sdxl-turbo', 'sd-3.5-large', 'flux', 'flux-pro', 'flux-kontext', 'black-forest-labs/FLUX-2-klein-4b', 'black-forest-labs/FLUX-2-klein-9b', 'flux-2-klein-4b', 'flux-2-klein-9b']
+vision_models: list[str] = []
+video_models: list[str] = ['video']
+model_map: dict[str, dict[str, Any]] = {
   "auto": {
     "DeepInfra": "",
     "ChatGPT": "",
@@ -607,7 +609,7 @@ model_map = {
     "Video": "video"
   }
 }
-models_count = {
+models_count: dict[str, int] = {
   "default": 16,
   "gpt-4": 2,
   "gpt-4o": 8,
@@ -841,7 +843,7 @@ models_count = {
   "hy4-flash": 2,
   "kimi-k3.1-pro": 2
 }
-parents = {
+parents: dict[str, list[str]] = {
   "HuggingSpace": [
     "BlackForestLabs_Flux1Dev",
     "BlackForestLabs_Flux1KontextDev",
@@ -859,7 +861,7 @@ parents = {
     "PollinationsImage"
   ]
 }
-model_aliases = {
+model_aliases: dict[str, Any] = {
   "": "auto",
   "chat": "gpt-4o-mini",
   "Copilot": "gpt-4o",

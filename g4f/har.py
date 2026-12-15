@@ -18,7 +18,9 @@ import json
 import os
 import re
 import shutil
-from typing import Any, Optional
+from typing import Any, Optional, Union
+
+StrPath = Union[str, "os.PathLike[str]"]
 
 # MIME types whose bodies are never useful as text.
 BINARY_MIME_PREFIXES = (
@@ -126,7 +128,7 @@ def decode_base64_text(text: str) -> Optional[str]:
         return None
 
 
-def _placeholder(content: dict, size: int) -> str:
+def _placeholder(content: dict[str, Any], size: int) -> str:
     mime_type = content.get("mimeType") or "unknown"
     return f"<binary data removed: {mime_type}, {size} bytes>"
 
@@ -155,7 +157,7 @@ def _strip_content(content: Any) -> bool:
     return True
 
 
-def _prune_keys(mapping: Any, keys: frozenset) -> int:
+def _prune_keys(mapping: Any, keys: frozenset[str]) -> int:
     """Drop *keys* from *mapping* in place, returning the number removed."""
     if not isinstance(mapping, dict):
         return 0
@@ -236,7 +238,7 @@ def sanitize_har_text(text: str) -> str:
         return text
 
 
-def _backup_path(path) -> str:
+def _backup_path(path: StrPath) -> str:
     """Return the one-time backup path for a HAR file (``x.har`` -> ``x.har.orig``).
 
     The ``.orig`` suffix is deliberately not ``.har`` so the backup is not
@@ -244,11 +246,11 @@ def _backup_path(path) -> str:
     """
     return f"{path}.orig"
 
-def _write_har(path, har: dict) -> None:
+def _write_har(path: StrPath, har: dict[str, Any]) -> None:
     with open(path, "w", encoding="utf-8") as file:
         json.dump(har, file, ensure_ascii=False, indent=2)
 
-def load_har(path, save: bool = True) -> dict:
+def load_har(path: StrPath, save: bool = True) -> dict[str, Any]:
     """Read a HAR file and strip binary bodies and bookkeeping fields from it.
 
     When anything was removed and *save* is true, the sanitized document is
@@ -258,7 +260,7 @@ def load_har(path, save: bool = True) -> dict:
     ignored, so reading a read-only capture still works.
     """
     with open(path, "rb") as file:
-        har = json.load(file)
+        har: dict[str, Any] = json.load(file)
     changed = _strip_har_binary(har) + _prune_har(har)
     if not changed or not save:
         return har

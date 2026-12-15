@@ -29,7 +29,7 @@ def get_pypi_version(package_name: str) -> str:
             f"https://pypi.org/pypi/{package_name}/json", timeout=REQUEST_TIMEOUT
         )
         response.raise_for_status()
-        return response.json()["info"]["version"]
+        return str(response.json()["info"]["version"])
     except Exception as e:
         raise VersionNotFoundError(
             f"Failed to get PyPI version for '{package_name}'"
@@ -57,7 +57,7 @@ def get_github_version(repo: str) -> str:
             raise VersionNotFoundError(
                 f"No tag_name found in latest GitHub release for '{repo}'"
             )
-        return data["tag_name"]
+        return str(data["tag_name"])
     except Exception as e:
         raise VersionNotFoundError(
             f"Failed to get GitHub release version for '{repo}'"
@@ -106,7 +106,7 @@ class VersionUtils:
     """
 
     @cached_property
-    def current_version(self) -> str:
+    def current_version(self) -> str | None:
         """
         Returns the current installed version of g4f from:
         - debug override
@@ -152,7 +152,7 @@ class VersionUtils:
         return None
 
     @property
-    def latest_version(self) -> str:
+    def latest_version(self) -> str | None:
         """
         Returns the latest available version of g4f.
         If not installed via PyPI, falls back to GitHub releases.
@@ -178,7 +178,7 @@ class VersionUtils:
             return self.current_version
 
     @cached_property
-    def latest_version_cached(self) -> str:
+    def latest_version_cached(self) -> str | None:
         return self.latest_version
 
     def check_version(self, silent: bool = False) -> bool:

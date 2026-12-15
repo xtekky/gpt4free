@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import logging
-from typing import Union, Optional, Coroutine
+from typing import Any, Coroutine, Optional, Union
 
 from . import debug, version
 
@@ -38,8 +38,8 @@ class ChatCompletion:
         image_name: Optional[str],
         ignore_working: bool,
         ignore_stream: bool,
-        **kwargs,
-    ):
+        **kwargs: Any,
+    ) -> tuple[str, ProviderType, dict[str, Any]]:
         """Shared pre-processing for sync/async create methods."""
         if image is not None:
             kwargs["media"] = [(image, image_name)]
@@ -70,11 +70,11 @@ class ChatCompletion:
         messages: Messages,
         provider: Union[ProviderType, str, None] = None,
         stream: bool = False,
-        image: ImageType = None,
+        image: Optional[ImageType] = None,
         image_name: Optional[str] = None,
         ignore_working: bool = False,
         ignore_stream: bool = False,
-        **kwargs,
+        **kwargs: Any,
     ) -> Union[CreateResult, str]:
         model, provider, kwargs = ChatCompletion._prepare_request(
             model,
@@ -97,12 +97,12 @@ class ChatCompletion:
         messages: Messages,
         provider: Union[ProviderType, str, None] = None,
         stream: bool = False,
-        image: ImageType = None,
+        image: Optional[ImageType] = None,
         image_name: Optional[str] = None,
         ignore_working: bool = False,
         ignore_stream: bool = False,
-        **kwargs,
-    ) -> Union[AsyncResult, Coroutine[str]]:
+        **kwargs: Any,
+    ) -> Union[AsyncResult, Coroutine[Any, Any, str]]:
         model, provider, kwargs = ChatCompletion._prepare_request(
             model,
             messages,
@@ -115,7 +115,7 @@ class ChatCompletion:
             **kwargs,
         )
         method = get_async_provider_method(provider)
-        result = method(model, messages, stream=stream, **kwargs)
+        result: AsyncResult = method(model, messages, stream=stream, **kwargs)
         if not stream and not ignore_stream and hasattr(result, "__aiter__"):
-            result = async_concat_chunks(result)
+            return async_concat_chunks(result)
         return result

@@ -33,7 +33,7 @@ def _env_flag(name: str, default: bool = True) -> bool:
     return value.strip().lower() not in ("", "0", "false", "no", "off")
 
 
-def _get_client():
+def _get_client() -> Any:
     """Return a configured Langfuse client, or None when tracing is off.
 
     Tracing stays off unless the SDK is installed *and* both credentials are
@@ -64,7 +64,7 @@ def is_enabled() -> bool:
     return _get_client() is not None
 
 
-def model_parameters(config: Any) -> Optional[dict]:
+def model_parameters(config: Any) -> Optional[dict[str, Any]]:
     """Collect the sampling parameters of a request config for Langfuse."""
     params = {}
     for field in _MODEL_PARAMETER_FIELDS:
@@ -90,7 +90,7 @@ def _extract_text(result: Any) -> Optional[str]:
     return None
 
 
-def _extract_usage(result: Any) -> Optional[dict]:
+def _extract_usage(result: Any) -> Optional[dict[str, Any]]:
     """Map a g4f usage model onto Langfuse's usage_details keys."""
     usage = getattr(result, "usage", None)
     if usage is None:
@@ -126,7 +126,7 @@ class RequestTrace:
         self._observation = observation
         self.trace_id = trace_id
         self._output_parts: list[str] = []
-        self._usage: Optional[dict] = None
+        self._usage: Optional[dict[str, Any]] = None
         self._model: Optional[str] = None
         self._provider: Optional[str] = None
         self._finished = False
@@ -168,7 +168,7 @@ class RequestTrace:
         if self._observation is None or self._finished:
             return
         self._finished = True
-        update = {}
+        update: dict[str, Any] = {}
         if self._output_parts:
             update["output"] = "".join(self._output_parts)
         if self._usage:
@@ -191,8 +191,8 @@ def start_request_trace(
     input: Any = None,
     model: Optional[str] = None,
     provider: Optional[str] = None,
-    model_parameters: Optional[dict] = None,
-    metadata: Optional[dict] = None,
+    model_parameters: Optional[dict[str, Any]] = None,
+    metadata: Optional[dict[str, Any]] = None,
     user_id: Optional[str] = None,
     session_id: Optional[str] = None,
     tags: Optional[list[str]] = None,

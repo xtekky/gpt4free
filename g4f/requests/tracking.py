@@ -13,9 +13,9 @@ from __future__ import annotations
 
 import threading
 import time
-from typing import Callable, Mapping, Optional
+from typing import Any, Callable, Dict, Mapping, Optional
 
-RequestLogSink = Callable[[dict], None]
+RequestLogSink = Callable[[Dict[str, Any]], None]
 
 _sinks: list[RequestLogSink] = []
 _sinks_lock = threading.Lock()
@@ -40,7 +40,7 @@ def has_request_sinks() -> bool:
         return bool(_sinks)
 
 
-def _headers_to_dict(headers) -> dict:
+def _headers_to_dict(headers: Any) -> Dict[str, Any]:
     if not headers:
         return {}
     try:
@@ -49,7 +49,7 @@ def _headers_to_dict(headers) -> dict:
         return {}
 
 
-def _emit(entry: dict) -> None:
+def _emit(entry: Dict[str, Any]) -> None:
     with _sinks_lock:
         sinks = list(_sinks)
     for sink in sinks:
@@ -67,7 +67,7 @@ class RequestTracker:
         self,
         method: str,
         url: str,
-        headers: Optional[Mapping] = None,
+        headers: Optional[Mapping[str, Any]] = None,
         body: Optional[str] = None,
     ):
         self.method = str(method).upper()
@@ -81,7 +81,7 @@ class RequestTracker:
     def finish(
         self,
         status: Optional[int] = None,
-        headers: Optional[Mapping] = None,
+        headers: Optional[Mapping[str, Any]] = None,
         url: Optional[str] = None,
         error: Optional[BaseException] = None,
     ) -> None:
@@ -108,7 +108,7 @@ class RequestTracker:
 def start_request(
     method: str,
     url: str,
-    headers: Optional[Mapping] = None,
+    headers: Optional[Mapping[str, Any]] = None,
     body: Optional[str] = None,
 ) -> Optional[RequestTracker]:
     """Start tracking a request, or return ``None`` when nobody is listening."""
