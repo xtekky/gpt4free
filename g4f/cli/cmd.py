@@ -179,8 +179,9 @@ def resolve_cmd_model(
 def default_ask_model(provider: str, model: Optional[str]) -> AskModel:
     def ask(messages: list[dict[str, str]]) -> str:
         from ..client import Client
+        from ..client.service import convert_to_provider
 
-        client = Client(provider=provider)
+        client = Client(provider=convert_to_provider(provider))
         response = client.chat.completions.create(
             messages=messages,  # type: ignore[arg-type]
             model=model or "",
