@@ -490,7 +490,7 @@ be installed with `sandbox-cli install nodejs`.
 - Four APIs, any model: Anthropic Messages (`/v1/messages`), OpenAI Chat Completions (`/v1/chat/completions`), OpenAI Responses (`/v1/responses`) and Gemini (`/v1beta/models/{model}:generateContent`).
 ```bash
 g4f harness list
-g4f harness claude --opus GeminiCLI:gemini-2.5-pro --haiku Ollama:qwen3 --run
+g4f harness claude --opus GeminiCLI:gemini-3-pro-preview --haiku Ollama:qwen3 --run
 g4f harness codex --model Pollinations:openai --print
 ```
 - Guide incl. "Use The API Directly": [docs/harnesses.md](docs/harnesses.md)

@@ -91,7 +91,19 @@ class GLM(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
     api_endpoint = f"{GLM_BASE_URL}/api/v2/chat/completions"
     working = True
     active_by_default = True
-    default_model = "GLM-4.7"
+    # Live guest catalog (chat.z.ai/api/models, probed 2026-12-16):
+    # GLM-5.4 (glm-5.4), GLM-5.3-Flash (x-preview-l), GLM-5.3, GLM-5.2.
+    # The Flash model is the free guest default; GLM-5.4 is the paid
+    # flagship.  These lists are only a fallback: get_models() replaces
+    # them with the live catalog on first use.
+    default_model = "GLM-5.3-Flash"
+    models = ["GLM-5.4", "GLM-5.3-Flash", "GLM-5.3", "GLM-5.2"]
+    model_aliases = {
+        "GLM-5.4": "glm-5.4",
+        "GLM-5.3-Flash": "x-preview-l",
+        "GLM-5.3": "glm-5.3",
+        "GLM-5.2": "glm-5.2",
+    }
     # Captcha solving requires zendriver (browser automation).
     use_nodriver = captcha_solver_available()
 
@@ -324,34 +336,52 @@ class GLM(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
 
     # ── Models ──────────────────────────────────────────────────────────────
 
+    @staticmethod
+    def _is_glm5(model: str) -> bool:
+        # GLM-5.3-Flash is served under the opaque id "x-preview-l",
+        # which contains no "glm-5" substring to match on.
+        return "glm-5" in model or model == "x-preview-l"
+
     @classmethod
     def get_models(cls, **kwargs: Any) -> list[Any]:
-        if not cls.models:
-            if not cls.api_key:
-                # Anonymous guest token; a token captured by login()
-                # must not be overwritten with a guest one.
+        if not cls.models_loaded:
+            try:
+                if not cls.api_key:
+                    # Anonymous guest token; a token captured by login()
+                    # must not be overwritten with a guest one.
+                    response = requests.get(
+                        f"{cls.url}/api/v1/auths/",
+                        timeout=kwargs.get("timeout", 15),
+                    )
+                    auth_data = response.json()
+                    cls.api_key = auth_data.get("token")
+                    cls.auth_user_id = str(auth_data.get("id", ""))
+                    cls.auth_user_name = (
+                        auth_data.get("name")
+                        or auth_data.get("nickname")
+                        or "User"
+                    )
                 response = requests.get(
-                    f"{cls.url}/api/v1/auths/", timeout=kwargs.get("timeout", 15)
+                    f"{cls.url}/api/models",
+                    headers={"Authorization": f"Bearer {cls.api_key}"},
+                    timeout=kwargs.get("timeout", 15),
                 )
-                auth_data = response.json()
-                cls.api_key = auth_data.get("token")
-                cls.auth_user_id = str(auth_data.get("id", ""))
-                cls.auth_user_name = (
-                    auth_data.get("name") or auth_data.get("nickname") or "User"
-                )
-            response = requests.get(
-                f"{cls.url}/api/models",
-                headers={"Authorization": f"Bearer {cls.api_key}"},
-                timeout=kwargs.get("timeout", 15),
-            )
-            items = response.json().get("data", [])
-            cls.model_aliases = {
-                item.get("name", "").replace(
-                    "\u4efb\u52a1\u4e13\u7528", "ChatGLM"
-                ): item.get("id")
-                for item in items
-            }
-            cls.models = list(cls.model_aliases.keys())
+                items = response.json().get("data", [])
+                aliases = {
+                    item.get("name", "").replace(
+                        "\u4efb\u52a1\u4e13\u7528", "ChatGLM"
+                    ): item.get("id")
+                    for item in items
+                    if item.get("name") and item.get("id")
+                }
+                if aliases:
+                    cls.model_aliases = aliases
+                    cls.models = list(aliases.keys())
+                    cls.models_loaded = True
+            except Exception:
+                # Keep the static fallback list; a later call retries
+                # the live catalog because models_loaded stays False.
+                pass
         return cls.models
 
     # ── Session (session.ts: getOrCreateChatSession) ────────────────────────
@@ -396,8 +426,8 @@ class GLM(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
                     {"server": "tool_selector", "status": "hidden", "type": "tool_selector"},
                 ],
                 "mcp_servers": [],
-                "enable_thinking": "glm-5" in model or "glm-4" in model,
-                "reasoning_effort": "max" if "glm-5" in model else "",
+                "enable_thinking": cls._is_glm5(model) or "glm-4" in model,
+                "reasoning_effort": "max" if cls._is_glm5(model) else "",
                 "auto_web_search": False,
                 "message_version": 1,
                 "extra": {},
@@ -474,7 +504,7 @@ class GLM(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
         )[:500]
 
         # Determine model-specific features (pipeline.ts)
-        is_glm5 = "glm-5" in model
+        is_glm5 = cls._is_glm5(model)
         glm_features = {
             "image_generation": False,
             "web_search": web_search,
