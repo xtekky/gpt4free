@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, patch
 from g4f.Provider.needs_auth.Gemini import (
     ACCOUNT_STATUS_AVAILABLE,
     ACCOUNT_STATUS_UNAUTHENTICATED,
+    MODEL_ALIASES,
     MODEL_HEADER_KEY,
     Gemini,
     _build_model_headers,
@@ -232,7 +233,10 @@ class GeminiHelpersTest(unittest.TestCase):
         ):
             with self.subTest(model=model):
                 self.assertEqual(ModelRegistry.get(model).name, model)
-                self.assertEqual(model_map[model]["Gemini"], model)
+                # The generated map carries the provider's actual
+                # model id: identity for current models, the alias
+                # target for legacy/thinking names.
+                self.assertEqual(model_map[model]["Gemini"], MODEL_ALIASES[model])
 
     def test_prompt_only_requests_accept_missing_messages(self):
         messages = _normalize_messages(None)

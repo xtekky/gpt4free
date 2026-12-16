@@ -34,6 +34,7 @@ from ...providers.helper import format_media_prompt
 from ...providers.response import *
 from ...providers.any_model_map import model_map
 from ...providers.any_provider import AnyProvider
+from ...providers.provider_info import provider_info, with_any_provider
 from ...providers.cache import FileStorage
 from ...config import AppConfig
 from ...version import utils as version_utils
@@ -151,32 +152,11 @@ class Api:
 
         return []
 
-    @staticmethod
-    def _provider_info(provider: Any) -> dict[str, Any]:
-        return {
-            "name": provider.__name__,
-            "label": getattr(provider, "label", provider.__name__),
-            "parent": getattr(provider, "parent", None),
-            "image": len(getattr(provider, "image_models", [])),
-            "audio": len(getattr(provider, "audio_models", [])),
-            "video": len(getattr(provider, "video_models", [])),
-            "vision": getattr(provider, "default_vision_model", None) is not None,
-            "nodriver": getattr(provider, "use_nodriver", False),
-            "hf_space": getattr(provider, "hf_space", False),
-            "active_by_default": False
-            if provider.active_by_default is None
-            else provider.active_by_default,
-            "auth": provider.needs_auth,
-            "login_url": getattr(provider, "login_url", None),
-            "live": provider.live,
-            "login": hasattr(provider, "login"),
-        }
-
-    @staticmethod
-    def _with_any_provider(providers: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        if any(provider.get("name") == AnyProvider.__name__ for provider in providers):
-            return providers
-        return [Api._provider_info(AnyProvider), *providers]
+    # The provider-info build lives in g4f.providers.provider_info so
+    # etc/tool/generate_registry.py can regenerate providers.json
+    # without importing flask; these keep the Api surface unchanged.
+    _provider_info = staticmethod(provider_info)
+    _with_any_provider = staticmethod(with_any_provider)
 
     @staticmethod
     def get_providers() -> list[dict[str, Any]]:
