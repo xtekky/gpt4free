@@ -147,16 +147,27 @@ class AnyModelProviderMixin(ProviderModelMixin):
         return filtered
 
     @classmethod
+    def render_model_map(cls) -> str:
+        """Render the current model map as any_model_map.py source.
+
+        Used by update_model_map() and by etc/tool/generate_registry.py
+        (which also needs the rendered text for its --check mode).
+        """
+        lines = ["from typing import Any\n\n"]
+        for key, annotation in MODEL_MAP_ANNOTATIONS.items():
+            value = getattr(cls, key)
+            rendered = (
+                json.dumps(value, indent=2) if isinstance(value, dict) else repr(value)
+            )
+            lines.append(f"{key}: {annotation} = {rendered}\n")
+        return "".join(lines)
+
+    @classmethod
     async def update_model_map(cls) -> None:
         await cls.create_model_map()
         file = os.path.join(os.path.dirname(__file__), "any_model_map.py")
         with open(file, "w", encoding="utf-8") as f:
-            f.write("from typing import Any\n\n")
-            for key, annotation in MODEL_MAP_ANNOTATIONS.items():
-                value = getattr(cls, key)
-                f.write(
-                    f"{key}: {annotation} = {json.dumps(value, indent=2) if isinstance(value, dict) else repr(value)}\n"
-                )
+            f.write(cls.render_model_map())
 
     @classmethod
     async def create_model_map(cls) -> None:
@@ -164,6 +175,16 @@ class AnyModelProviderMixin(ProviderModelMixin):
         cls.image_models = []
         cls.vision_models = []
         cls.video_models = []
+        # Reset the accumulated state too: without this, regenerating
+        # kept stale models_count/model_aliases entries from the
+        # previously generated file (191 of 232 counts no longer
+        # matched the map, and 799 aliases had accumulated).
+        cls.models_count = {}
+        # Seed with the model registry's legacy-name aliases (e.g.
+        # gemini-2.5-pro -> gemini-3.8-flash) so legacy names keep
+        # resolving through AnyProvider after a relabel; catalog
+        # aliases discovered below are added on top.
+        cls.model_aliases = dict(models.ModelRegistry.all_aliases())
 
         def resolve_provider(p: Any) -> Any:
             if isinstance(p, str):
@@ -272,7 +293,12 @@ class AnyModelProviderMixin(ProviderModelMixin):
                     if provider == ProviderLoader.from_name("GeminiPro"):
                         for model_name in cls.model_map.keys():
                             if "gemini" in model_name or "gemma" in model_name:
-                                cls.model_map[model_name].update({provider.__name__: model_name})
+                                # Do not clobber an explicit alias id
+                                # (e.g. models/gemini-3.8-flash) with
+                                # the bare model name.
+                                cls.model_map[model_name].setdefault(
+                                    provider.__name__, model_name
+                                )
             except Exception as e:
                 debug.error(
                     f"Error getting models for provider {provider.__name__}:", e
@@ -318,7 +344,20 @@ class AnyModelProviderMixin(ProviderModelMixin):
                 ):
                     if cls.model_aliases is None:
                         cls.model_aliases = {}
-                    cls.model_aliases[alias] = model_name
+                    # A registry legacy-name alias wins over a catalog
+                    # alias of the same name: it is the verified
+                    # replacement mapping, not a catalog guess.
+                    cls.model_aliases.setdefault(alias, model_name)
+
+        # Flat capability lists are membership lists; the catalog
+        # loops above append originals plus cleaned names and can
+        # duplicate entries.
+        for attr in ("audio_models", "image_models", "vision_models", "video_models"):
+            setattr(cls, attr, list(dict.fromkeys(getattr(cls, attr))))
+
+        # get_models() serves cls.models; refresh it so a regenerated
+        # map is not shadowed by the list imported from the old file.
+        cls.models = list(cls.model_map.keys())
 
     @classmethod
     async def get_grouped_models(cls, ignored: list[str] = []) -> list[dict[str, Any]]:
