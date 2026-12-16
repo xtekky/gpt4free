@@ -19,6 +19,38 @@ class TestGuiCompression(unittest.TestCase):
 
     def setUp(self):
         self.client = self.app.test_client()
+        # Serve local fixtures instead of the real GUI snapshot: without a
+        # g4f.dev checkout beside the repo, render() downloads /chat/ and
+        # /dist/... from GitHub (and _latest_version() queries PyPI), which
+        # makes these tests network-dependent in CI. Fixtures stay above
+        # the compressor's 512-byte minimum and compressible.
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dist = os.path.join(self._tmp.name, "dist")
+        os.makedirs(os.path.join(self.dist, "css"))
+        os.makedirs(os.path.join(self._tmp.name, "chat"))
+        with open(
+            os.path.join(self._tmp.name, "chat", "index.html"), "w", encoding="utf-8"
+        ) as file:
+            file.write(
+                "<!DOCTYPE html><html><body>"
+                + "<p>chat {{ v }}</p>" * 64
+                + "</body></html>"
+            )
+        with open(
+            os.path.join(self.dist, "css", "style.css"), "w", encoding="utf-8"
+        ) as file:
+            file.write(".chat { color: red; margin: 0; padding: 0; }\n" * 32)
+        self._patches = [
+            patch.object(website, "DIST_DIR", self.dist),
+            patch.object(website, "_latest_version", return_value="9.9.9"),
+        ]
+        for item in self._patches:
+            item.start()
+
+    def tearDown(self):
+        for item in self._patches:
+            item.stop()
+        self._tmp.cleanup()
 
     def test_chat_page_is_gzipped(self):
         response = self.client.get(
