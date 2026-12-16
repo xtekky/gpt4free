@@ -64,6 +64,22 @@
     "login": false
   },
   {
+    "name": "AIHorde",
+    "label": "AI Horde",
+    "parent": null,
+    "image": 0,
+    "audio": 0,
+    "video": 0,
+    "vision": false,
+    "nodriver": false,
+    "hf_space": false,
+    "active_by_default": false,
+    "auth": false,
+    "login_url": "https://aihorde.net/register",
+    "live": 0,
+    "login": false
+  },
+  {
     "name": "BingCreateImages",
     "label": "Microsoft Designer in Bing",
     "parent": null,

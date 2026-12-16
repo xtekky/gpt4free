@@ -29,6 +29,7 @@ class ProviderLoader:
         "Antigravity",
         "AgentTools",
         "Airforce",
+        "AIHorde",
         "BingCreateImages",
         "BraveSearch",
         "BlackForestLabs_Flux1Dev",
@@ -98,6 +99,9 @@ class ProviderLoader:
     ]
     extra = [
         "APIRoute",
+        "AIHubMix",
+        "BlazeAPI",
+        "Requesty",
         "LLM7",
         "OpenCode",
         "OpenaiTemplate",
