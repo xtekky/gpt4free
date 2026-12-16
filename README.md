@@ -303,6 +303,19 @@ python -m g4f --port 8080 --debug
 ```bash
 python -m g4f.cli gui --port 8080 --debug
 ```
+- Describe the expected result and let a local AI run the executable for it:
+```bash
+g4f cmd "show directory"          # proposes `ls`, asks, then runs it
+g4f cmd --yes "free disk space"   # execute without confirmation
+g4f cmd --provider Ollama "list the 5 largest files here"
+```
+  The default is gpt4free's own local model stack (the `Local`
+  provider, GPT4All GGUF models; needs `pip install -U "g4f[local]"`),
+  with Llama 3.2 3B (1.92 GB, 4 GB RAM) as the default model,
+  downloaded on first use. `--provider`/`--model` (or
+  `G4F_CMD_PROVIDER`/`G4F_CMD_MODEL`) select another local provider such
+  as `Ollama` or `LlamaCpp`. The proposed command is shown and confirmed
+  before it runs; on failure the model gets one corrected attempt.
 
 ### MCP Server
 GPT4Free now includes a Model Context Protocol (MCP) server that allows AI assistants like Claude to access web search, scraping, and image generation capabilities.
