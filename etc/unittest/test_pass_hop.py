@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
 import g4f.api
+from g4f.config import AppConfig
 from g4f.requests.pass_hop import (
     PASS_HOP_HEADER,
     add_pass_hop,
@@ -32,7 +34,10 @@ class TestAddPassHop(unittest.TestCase):
 
 
 def _app_with_probe() -> TestClient:
-    app = g4f.api.create_app()
+    # No GUI: it mounts at "/" inside create_app and would shadow the probe
+    # route registered below (another test may have enabled it globally).
+    with patch.object(AppConfig, "gui", False):
+        app = g4f.api.create_app()
 
     @app.get("/_test/pass-hop")
     async def probe() -> dict:

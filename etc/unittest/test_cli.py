@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import tempfile
 import unittest
+from contextlib import contextmanager
 from unittest.mock import patch
 
 from g4f.cli import get_api_parser, run_api_args
@@ -16,6 +17,24 @@ try:
     has_api_deps = True
 except ImportError:
     has_api_deps = False
+
+
+@contextmanager
+def _preserve_app_config():
+    """run_api_args applies the CLI config to the global AppConfig (gui
+    defaults to on); restore it so later tests in the same process do not
+    inherit e.g. a GUI-mounted app."""
+    saved = {
+        name: value
+        for name, value in vars(AppConfig).items()
+        if not name.startswith("_")
+        and not isinstance(value, (classmethod, staticmethod))
+    }
+    try:
+        yield
+    finally:
+        for name, value in saved.items():
+            setattr(AppConfig, name, value)
 
 
 class TestCLI(unittest.TestCase):
@@ -34,7 +53,7 @@ class TestCLI(unittest.TestCase):
         called = {}
 
         # patch run_api so we don't actually start uvicorn
-        with patch(
+        with _preserve_app_config(), patch(
             "g4f.api.run_api",
             side_effect=lambda **kwargs: called.setdefault("ran", True),
         ), patch.object(
@@ -63,7 +82,7 @@ class TestCLI(unittest.TestCase):
             ]
         )
 
-        with patch("g4f.api.run_api"), patch.object(
+        with _preserve_app_config(), patch("g4f.api.run_api"), patch.object(
             AppConfig, "g4f_api_key", None
         ), patch.dict(os.environ, {}, clear=False):
             os.environ.pop("G4F_API_KEY", None)
@@ -76,7 +95,7 @@ class TestCLI(unittest.TestCase):
         self.assertIsNone(parser.parse_args([]).mcp_safe_mode)
         for value, expected, env in (("off", False, "0"), ("on", True, "1"), ("auto", None, None)):
             args = parser.parse_args(["--mcp-safe-mode", value, "--disable-pa-auto-download"])
-            with patch("g4f.api.run_api"), patch.object(
+            with _preserve_app_config(), patch("g4f.api.run_api"), patch.object(
                 AppConfig, "mcp_safe_mode", None
             ), patch.dict(os.environ, {"G4F_MCP_SAFE_MODE": "x"}, clear=False):
                 run_api_args(args)
