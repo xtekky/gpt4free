@@ -190,34 +190,32 @@ model_map: dict[str, dict[str, Any]] = {
     "Together": "hermes-2-dpo"
   },
   "gemini-3-pro-preview": {
-    "GeminiCLI": "gemini-3-pro-preview",
-    "GeminiPro": "gemini-3-pro-preview"
+    "GeminiCLI": "gemini-3-pro-preview"
   },
   "gemini-3.1-pro": {
     "Gemini": "gemini-3.1-pro",
-    "Airforce": "gemini-3.1-pro-preview",
-    "GeminiPro": "gemini-3.1-pro"
+    "Airforce": "gemini-3.1-pro-preview"
   },
   "gemini-3.1-flash-lite": {
     "Gemini": "gemini-3.5-flash-lite",
     "Antigravity": "gemini-3.1-flash-lite",
     "Airforce": "gemini-3.1-flash-lite-preview",
     "G4FSpace": "gemini-3.1-flash-lite",
-    "GeminiPro": "gemini-3.1-flash-lite"
+    "GeminiPro": "models/gemini-3.1-flash-lite"
   },
   "gemini-3.6-flash": {
     "Gemini": "gemini-3.6-flash",
     "Antigravity": "gemini-3.6-flash",
     "Airforce": "gemini-3.6-flash",
     "G4FSpace": "GeminiPro:models/gemini-3.6-flash",
-    "GeminiPro": "gemini-3.6-flash"
+    "GeminiPro": "models/gemini-3.6-flash"
   },
   "gemini-3.7-flash": {
     "Gemini": "gemini-3.7-flash",
     "Antigravity": "gemini-3.7-flash",
     "Airforce": "gemini-3.7-flash",
     "G4FSpace": "GeminiPro:models/gemini-3.7-flash",
-    "GeminiPro": "gemini-3.7-flash"
+    "GeminiPro": "models/gemini-3.7-flash"
   },
   "gemini-3.8-flash": {
     "Gemini": "gemini-3.8-flash",
@@ -226,8 +224,7 @@ model_map: dict[str, dict[str, Any]] = {
     "Airforce": "gemini-3.8-flash"
   },
   "gemini-3.8-pro": {
-    "Gemini": "gemini-3.8-pro",
-    "GeminiPro": "gemini-3.8-pro"
+    "Gemini": "gemini-3.8-pro"
   },
   "gemini-3.5-flash-lite": {
     "Gemini": "gemini-3.5-flash-lite",
@@ -239,25 +236,22 @@ model_map: dict[str, dict[str, Any]] = {
     "Gemini": "gemini-3.6-flash",
     "Airforce": "gemini-3.5-flash",
     "G4FSpace": "models/gemini-3.5-flash",
-    "GeminiPro": "gemini-3.5-flash"
+    "GeminiPro": "models/gemini-3.5-flash"
   },
   "gemini-3.5-flash-thinking": {
-    "Gemini": "gemini-3.6-flash",
-    "GeminiPro": "gemini-3.5-flash-thinking"
+    "Gemini": "gemini-3.6-flash"
   },
   "gemini-auto": {
-    "Gemini": "gemini-3.6-flash",
-    "GeminiPro": "gemini-auto"
+    "Gemini": "gemini-3.6-flash"
   },
   "gemini-3.5-flash-thinking-lite": {
-    "Gemini": "gemini-3.5-flash-lite",
-    "GeminiPro": "gemini-3.5-flash-thinking-lite"
+    "Gemini": "gemini-3.5-flash-lite"
   },
   "gemini-flash-lite": {
     "Gemini": "gemini-3.5-flash-lite",
     "Airforce": "gemini-flash-lite-latest",
     "G4FSpace": "models/gemini-flash-lite-latest",
-    "GeminiPro": "gemini-flash-lite"
+    "GeminiPro": "models/gemini-flash-lite-latest"
   },
   "command-r7b": {
     "HuggingSpace": [
@@ -565,7 +559,6 @@ model_map: dict[str, dict[str, Any]] = {
     "HuggingFace": "google/gemma-4-26B-A4B-it",
     "Cloudflare": "@cf/google/gemma-4-26b-a4b-it",
     "G4FSpace": "@cf/google/gemma-4-26b-a4b-it",
-    "GeminiPro": "gemma-4-26b-a4b-it",
     "HuggingChat": "google/gemma-4-26B-A4B-it",
     "RelayRouter": "gemma-4-26b-a4b-it",
     "OpenRouterFree": "google/gemma-4-26b-a4b-it:free"
@@ -574,7 +567,6 @@ model_map: dict[str, dict[str, Any]] = {
     "DeepInfra": "google/gemma-4-31B-it",
     "HuggingFace": "google/gemma-4-31B-it",
     "Airforce": "gemma-4-31b-it",
-    "GeminiPro": "gemma-4-31b-it",
     "HuggingChat": "google/gemma-4-31B-it",
     "OpenRouterFree": "google/gemma-4-31b-it:free"
   },
@@ -658,7 +650,6 @@ model_map: dict[str, dict[str, Any]] = {
   "gemma-3-4b-it": {
     "HuggingFace": "google/gemma-3-4b-it",
     "Airforce": "gemma-3-4b-it",
-    "GeminiPro": "gemma-3-4b-it",
     "HuggingChat": "google/gemma-3-4b-it",
     "Nvidia": "google/gemma-3-4b-it",
     "RelayRouter": "gemma-3-4b-it"
@@ -671,7 +662,6 @@ model_map: dict[str, dict[str, Any]] = {
   "gemma-3-12b-it": {
     "HuggingFace": "google/gemma-3-12b-it",
     "Airforce": "gemma-3-12b-it",
-    "GeminiPro": "gemma-3-12b-it",
     "HuggingChat": "google/gemma-3-12b-it",
     "Nvidia": "google/gemma-3-12b-it",
     "RelayRouter": "gemma-3-12b-it"
@@ -810,13 +800,11 @@ model_map: dict[str, dict[str, Any]] = {
   "gemma-2-27b-it": {
     "HuggingFace": "google/gemma-2-27b-it",
     "Airforce": "gemma-2-27b-it",
-    "GeminiPro": "gemma-2-27b-it",
     "HuggingChat": "google/gemma-2-27b-it"
   },
   "gemma-3-27b-it": {
     "HuggingFace": "google/gemma-3-27b-it",
     "Airforce": "gemma-3-27b-it",
-    "GeminiPro": "gemma-3-27b-it",
     "HuggingChat": "google/gemma-3-27b-it",
     "RelayRouter": "gemma-3-27b-it"
   },
@@ -1077,18 +1065,13 @@ models_count: dict[str, int] = {
   "llama-4-maverick": 2,
   "mixtral-8x7b": 2,
   "mistral-small-3.1-24b": 3,
-  "gemini-3-pro-preview": 2,
-  "gemini-3.1-pro": 3,
+  "gemini-3.1-pro": 2,
   "gemini-3.1-flash-lite": 5,
   "gemini-3.6-flash": 5,
   "gemini-3.7-flash": 5,
   "gemini-3.8-flash": 4,
-  "gemini-3.8-pro": 2,
   "gemini-3.5-flash-lite": 4,
   "gemini-3.5-flash": 4,
-  "gemini-3.5-flash-thinking": 2,
-  "gemini-auto": 2,
-  "gemini-3.5-flash-thinking-lite": 2,
   "gemini-flash-lite": 4,
   "command-r7b": 2,
   "command-a": 3,
@@ -1127,8 +1110,8 @@ models_count: dict[str, int] = {
   "kimi-k2.6": 7,
   "qwen-3.6-35b-a3b": 6,
   "qwen-3.5-397b-a17b": 7,
-  "gemma-4-26b-a4b-it": 8,
-  "gemma-4-31b-it": 6,
+  "gemma-4-26b-a4b-it": 7,
+  "gemma-4-31b-it": 5,
   "nemotron-3-super-120b-a12b": 3,
   "deepseek-v3.2": 6,
   "deepseek-v4.1-flash-1214": 2,
@@ -1141,9 +1124,9 @@ models_count: dict[str, int] = {
   "lfm3-1.7b": 2,
   "qwen-3.5-9b": 4,
   "gpt-oss-20b": 8,
-  "gemma-3-4b-it": 6,
+  "gemma-3-4b-it": 5,
   "muse-glimmer-30b": 3,
-  "gemma-3-12b-it": 6,
+  "gemma-3-12b-it": 5,
   "minimax-m3.1-flash": 6,
   "qwen-3-coder-30b-a3b": 4,
   "dolphin-mistral-24b-venice-edition": 3,
@@ -1169,8 +1152,8 @@ models_count: dict[str, int] = {
   "mimo-v2.6-flash-rl": 2,
   "nemotron-3.5-super-vl-120b-a12b": 4,
   "lingsante-3.1-air-vl": 2,
-  "gemma-2-27b-it": 4,
-  "gemma-3-27b-it": 5,
+  "gemma-2-27b-it": 3,
+  "gemma-3-27b-it": 4,
   "ui-tars-1.5-7b": 3,
   "qwen-3-30b-a3b": 4,
   "glm-4.7-flash": 6,
@@ -1474,5 +1457,8 @@ model_aliases: dict[str, Any] = {
   "Qwen/Qwen3.6-27B": "qwen-3.6-27b",
   "qwen3.6-27b": "qwen-3.6-27b",
   "Qwen3.6-27B": "qwen-3.6-27b",
-  "CohereLabs/command-a-plus-05-2026-bf16": "command-a-plus26"
+  "CohereLabs/command-a-plus-05-2026-bf16": "command-a-plus26",
+  "models/gemini-3.1-flash-lite": "gemini-3.1-flash-lite",
+  "models/gemini-3.6-flash": "gemini-3.6-flash",
+  "models/gemini-3.7-flash": "gemini-3.7-flash"
 }
