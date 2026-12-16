@@ -182,24 +182,24 @@ def exception_status_code(exception: BaseException) -> int:
     OpenAI clients raised InternalServerError instead of backing off.
     """
     if isinstance(exception, (ModelNotFoundError, ProviderNotFoundError)):
-        return HTTP_404_NOT_FOUND
+        return int(HTTP_404_NOT_FOUND)
     if isinstance(exception, (MissingAuthError, NoValidHarFileError)):
-        return HTTP_401_UNAUTHORIZED
+        return int(HTTP_401_UNAUTHORIZED)
     if isinstance(exception, RateLimitError):
-        return HTTP_429_TOO_MANY_REQUESTS
+        return int(HTTP_429_TOO_MANY_REQUESTS)
     if isinstance(exception, PaymentRequiredError):
         return 402
     if isinstance(exception, BadRequestError):
-        return HTTP_400_BAD_REQUEST
+        return int(HTTP_400_BAD_REQUEST)
     if isinstance(exception, ModelNotAllowedError):
-        return HTTP_403_FORBIDDEN
+        return int(HTTP_403_FORBIDDEN)
     if isinstance(exception, G4FTimeoutError):
         return 504
     if isinstance(
         exception, (ProviderNotWorkingError, RetryNoProviderError, CloudflareError)
     ):
         return 503
-    return HTTP_500_INTERNAL_SERVER_ERROR
+    return int(HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 def error_type_and_code(
