@@ -122,7 +122,85 @@ class Grok(AsyncAuthedProvider, ProviderModelMixin):
         return "sso" in cookies or "sso_rw" in cookies
 
     @classmethod
+    def _explicit_auth(cls, kwargs: dict[str, Any]) -> Optional[AuthResult]:
+        """Build an AuthResult from caller-supplied credentials, if any.
+
+        Grok's mgw WebSocket is authenticated with cookies only (there is
+        no bearer <redacted>), so the explicit credential is the ``sso`` (or
+        ``sso_rw``) login cookie: either inside ``cookies`` or passed as
+        ``api_key``/``token`` and taken as the ``sso`` cookie value.
+        Returns None when no login cookie is present -- cookies without
+        ``sso`` cannot authenticate, so the browser login stays in charge.
+        """
+        cookies = dict(kwargs.get("cookies") or {})
+        token = kwargs.get("token") or kwargs.get("api_key")
+        if isinstance(token, str) and token.strip():
+            cookies.setdefault("sso", token.strip())
+        if not (cookies.get("sso") or cookies.get("sso_rw")):
+            return None
+        headers = dict(DEFAULT_HEADERS)
+        headers["referer"] = cls.url + "/"
+        headers.update(
+            {
+                str(key).lower(): value
+                for key, value in (kwargs.get("headers") or {}).items()
+            }
+        )
+        auth_result = AuthResult(
+            headers=headers, cookies=cookies, impersonate="chrome"
+        )
+        if kwargs.get("proxy"):
+            auth_result.proxy = kwargs["proxy"]
+        return auth_result
+
+    @classmethod
+    async def create_async_generator(
+        cls, model: str, messages: Messages, **kwargs: Any
+    ) -> AsyncResult:
+        auth_result = cls._explicit_auth(kwargs)
+        if auth_result is None:
+            async for chunk in super().create_async_generator(
+                model, messages, **kwargs
+            ):
+                yield chunk
+            return
+        # Caller-supplied credentials are used only for this request: no
+        # browser launch, and the persisted auth cache is neither read
+        # (a stale cached login must not shadow them) nor written/reset
+        # (they must not leak into later requests, and a rejection
+        # propagates instead of silently falling back to the browser).
+        # Mirrors the DeepSeek explicit-auth pattern.
+        response = cls.create_authed(
+            model, messages, auth_result=auth_result, **kwargs
+        )
+        timeout = (
+            kwargs.get("stream_timeout")
+            if cls.use_stream_timeout
+            else kwargs.get("timeout")
+        )
+        try:
+            while True:
+                try:
+                    yield await asyncio.wait_for(response.__anext__(), timeout=timeout)
+                except TimeoutError as error:
+                    raise TimeoutError(
+                        "The operation timed out after {} seconds in {}".format(
+                            timeout, cls.__name__
+                        )
+                    ) from error
+                except StopAsyncIteration:
+                    break
+        finally:
+            await response.aclose()
+
+    @classmethod
     async def on_auth_async(cls, proxy: Optional[str] = None, **kwargs: Any) -> AsyncIterator[Any]:
+        # Explicit credentials are yielded as-is; the browser is only
+        # launched when the caller provided no login cookie of their own.
+        explicit_auth = cls._explicit_auth(kwargs)
+        if explicit_auth is not None:
+            yield explicit_auth
+            return
         yield RequestLogin(cls.__name__, os.environ.get("G4F_LOGIN_URL") or "")
         yield await cls._browser_auth(proxy)
 
@@ -216,6 +294,13 @@ class Grok(AsyncAuthedProvider, ProviderModelMixin):
         )
         mode_id = cls._get_mode_id(model)
 
+        # Explicit caller cookies override the captured ones instead of
+        # being dropped (relevant when cached auth serves the request).
+        auth_result.cookies = {
+            **(auth_result.cookies or {}),
+            **(kwargs.get("cookies") or {}),
+        }
+        auth_result.headers = dict(auth_result.headers or {})
         auth_result.headers.setdefault("origin", cls.url)
 
         async with StreamSession(**auth_result.get_dict()) as session:

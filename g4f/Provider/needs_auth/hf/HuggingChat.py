@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import requests
@@ -76,9 +77,101 @@ class HuggingChat(AsyncAuthedProvider, ProviderModelMixin):
         return cls.models
 
     @classmethod
+    def _explicit_auth(
+        cls, kwargs: dict[str, Any], cookies: Optional[Cookies] = None
+    ) -> Optional[AuthResult]:
+        """Build an AuthResult from caller-supplied credentials, if any.
+
+        HuggingChat is cookie-session auth, so explicit ``cookies`` alone
+        are the credential and go straight through (unlike DeepSeek,
+        whose web API additionally requires a bearer <redacted>). An
+        ``api_key``/``token`` (with or without the ``Bearer`` prefix) or
+        an ``authorization`` header (any casing) is carried as a bearer
+        header alongside the cookies. Returns None when neither cookies
+        nor an authorization source is present, so the browser login
+        (with its local-profile cookie fallback) stays in charge.
+        """
+        cookies = dict(cookies or kwargs.get("cookies") or {})
+        token = kwargs.get("token") or kwargs.get("api_key")
+        authorization = None
+        if isinstance(token, str) and token.strip():
+            token = token.strip()
+            authorization = (
+                token if token.lower().startswith("bearer ") else f"Bearer {token}"
+            )
+        caller_headers = {
+            str(key).lower(): value
+            for key, value in (kwargs.get("headers") or {}).items()
+        }
+        if not authorization:
+            header_auth = caller_headers.get("authorization")
+            if isinstance(header_auth, str) and header_auth.strip():
+                authorization = header_auth.strip()
+        if not cookies and not authorization:
+            return None
+        headers = dict(DEFAULT_HEADERS)
+        headers["referer"] = f"{cls.url}/"
+        headers.update(caller_headers)
+        if authorization:
+            headers["authorization"] = authorization
+        auth_result = AuthResult(
+            cookies=cookies, headers=headers, impersonate="chrome"
+        )
+        if kwargs.get("proxy"):
+            auth_result.proxy = kwargs["proxy"]
+        return auth_result
+
+    @classmethod
+    async def create_async_generator(
+        cls, model: str, messages: Messages, **kwargs: Any
+    ) -> AsyncResult:
+        auth_result = cls._explicit_auth(kwargs)
+        if auth_result is None:
+            async for chunk in super().create_async_generator(
+                model, messages, **kwargs
+            ):
+                yield chunk
+            return
+        # Caller-supplied credentials are used only for this request: no
+        # browser launch, and the persisted auth cache is neither read
+        # (a stale cached login must not shadow them) nor written/reset
+        # (they must not leak into later requests, and a rejection
+        # propagates instead of silently falling back to the browser).
+        # Mirrors the DeepSeek explicit-auth pattern.
+        response = cls.create_authed(
+            model, messages, auth_result=auth_result, **kwargs
+        )
+        timeout = (
+            kwargs.get("stream_timeout")
+            if cls.use_stream_timeout
+            else kwargs.get("timeout")
+        )
+        try:
+            while True:
+                try:
+                    yield await asyncio.wait_for(response.__anext__(), timeout=timeout)
+                except TimeoutError as error:
+                    raise TimeoutError(
+                        "The operation timed out after {} seconds in {}".format(
+                            timeout, cls.__name__
+                        )
+                    ) from error
+                except StopAsyncIteration:
+                    break
+        finally:
+            await response.aclose()
+
+    @classmethod
     async def on_auth_async(
         cls, cookies: Optional[Cookies] = None, proxy: Optional[str] = None, **kwargs: Any
     ) -> AsyncIterator[Any]:
+        # Explicit credentials are yielded as-is; the browser (and the
+        # local-profile cookie read) only happens when the caller
+        # provided no cookies/authorization of their own.
+        explicit_auth = cls._explicit_auth({**kwargs, "proxy": proxy}, cookies)
+        if explicit_auth is not None:
+            yield explicit_auth
+            return
         if cookies is None:
             cookies = get_cookies(
                 cls.domain, raise_requirements_error=False, single_browser=True
@@ -114,7 +207,14 @@ class HuggingChat(AsyncAuthedProvider, ProviderModelMixin):
             )
         model = cls.get_model(model)
 
-        session = Session(**auth_result.get_dict())
+        # Explicit caller cookies override the captured ones instead of
+        # being dropped (relevant when cached auth serves the request).
+        auth_dict = auth_result.get_dict()
+        auth_dict["cookies"] = {
+            **(auth_dict.get("cookies") or {}),
+            **(kwargs.get("cookies") or {}),
+        }
+        session = Session(**auth_dict)
 
         if conversation is None or not hasattr(conversation, "models"):
             conversation = Conversation({})
