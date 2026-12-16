@@ -27,6 +27,7 @@ import asyncio
 import base64
 import fnmatch
 import json
+import math
 import os
 import signal
 import re
@@ -2164,7 +2165,11 @@ class _SharedCDPSession:
                 idle_timeout = float(
                     os.environ.get("G4F_MCP_BROWSER_IDLE_TIMEOUT", self._DEFAULT_IDLE_TIMEOUT)
                 )
+                if not math.isfinite(idle_timeout) or idle_timeout < 0:
+                    raise ValueError
             except (TypeError, ValueError):
+                # 0 disables auto-close; empty/invalid/negative/nan/inf
+                # fall back to the default instead of disabling it silently.
                 idle_timeout = self._DEFAULT_IDLE_TIMEOUT
         self.idle_timeout = idle_timeout
         self._session: Optional[CDPSession] = None

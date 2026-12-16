@@ -336,6 +336,9 @@ class CDPTab:
 
     def __init__(self, session: CDPSession) -> None:
         self._session = session
+        # Set by CDPBrowser.get: deregister from the wrapper's tab list so
+        # stop() does not close an already-closed tab a second time.
+        self._on_close: Optional[Callable[[], None]] = None
         # Expose cdp shim for providers that do ``page.send(cdp.network.enable())``
         self.cdp = _CdpShim
 
@@ -352,7 +355,12 @@ class CDPTab:
 
     async def close(self) -> None:
         """Close this tab."""
-        await self._session.close()
+        try:
+            await self._session.close()
+        finally:
+            if self._on_close is not None:
+                on_close, self._on_close = self._on_close, None
+                on_close()
 
     # -- evaluation -------------------------------------------------------
 
@@ -638,11 +646,11 @@ class CDPBrowser:
         await session.start()
         tab = CDPTab(session)
         self._tabs.append(tab)
+        tab._on_close = lambda: self._tabs.remove(tab) if tab in self._tabs else None
         try:
             if url and url != "about:blank":
                 await tab.get(url)
         except BaseException:
-            self._tabs.remove(tab)
             await tab.close()
             raise
         return tab

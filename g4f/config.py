@@ -116,10 +116,19 @@ class AppConfig:
     @classmethod
     def load_from_env(cls) -> None:
         cls.g4f_api_key = os.environ.get("G4F_API_KEY", cls.g4f_api_key)
-        cls.timeout = int(os.environ.get("G4F_TIMEOUT", cls.timeout))
-        cls.stream_timeout = int(
-            os.environ.get("G4F_STREAM_TIMEOUT", cls.stream_timeout)
-        )
+        # Empty values in example.env mean "use the default"; invalid or
+        # negative timeouts keep the current value instead of crashing.
+        for name, attr in (("G4F_TIMEOUT", "timeout"),
+                           ("G4F_STREAM_TIMEOUT", "stream_timeout")):
+            raw = os.environ.get(name)
+            if raw is None or not raw.strip():
+                continue
+            try:
+                value = int(raw)
+            except ValueError:
+                continue
+            if value >= 0:
+                setattr(cls, attr, value)
         cls.proxy = os.environ.get("G4F_PROXY", cls.proxy)
         cls.ca_bundle = os.environ.get("G4F_CA_BUNDLE", cls.ca_bundle)
         cls.model = os.environ.get("G4F_MODEL", cls.model)

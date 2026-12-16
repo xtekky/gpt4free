@@ -5,6 +5,7 @@ import base64
 import hashlib
 import html
 import json
+import math
 import os
 import random
 import re
@@ -1539,7 +1540,11 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
         """
         try:
             timeout = float(os.environ.get("G4F_LOGIN_TIMEOUT", 300))
+            if not math.isfinite(timeout) or timeout < 0:
+                raise ValueError
         except ValueError:
+            # Empty/invalid/negative/nan/inf: nan or inf would wait
+            # forever with the login window open (#3604).
             timeout = 300
         # A stale token from the cache would end the token wait below early.
         cls._api_key = None
