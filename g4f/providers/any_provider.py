@@ -282,23 +282,44 @@ class AnyModelProviderMixin(ProviderModelMixin):
                     ]
                 ):
                     provider_models = await ProviderRouter.get_provider_models(provider)
+                    # clean_name() folds variants onto one key
+                    # (models/gemini-3.1-flash-lite-preview ->
+                    # gemini-3.1-flash-lite).  Within one provider's
+                    # catalog the exact id must win over a variant,
+                    # and the first variant wins otherwise; a later
+                    # variant must not silently replace the claim.
+                    claimed: dict[str, bool] = {}
                     for model_name in provider_models:
                         clean = clean_name(model_name)
-                        if clean in cls.model_map:
-                            cls.model_map[clean].update({provider.__name__: model_name})
+                        if clean not in cls.model_map:
+                            continue
+                        exact = (
+                            model_name.split("/")[-1].split(":")[0].lower()
+                            == clean
+                        )
+                        if clean in claimed and (claimed[clean] or not exact):
+                            continue
+                        claimed[clean] = exact
+                        cls.model_map[clean].update({provider.__name__: model_name})
+                    # Explicit aliases are applied after the catalog
+                    # claims above, so an alias id (e.g. GeminiPro's
+                    # models/gemini-3.8-flash) always wins over a
+                    # catalog/best_provider claim for the same key.
+                    # There is deliberately no name-substring catch-all:
+                    # GeminiPro used to claim every key containing
+                    # "gemini"/"gemma", including Gemini-web alias
+                    # names and gemma-* keys its catalog does not
+                    # list, which also let rank() promote it ahead of
+                    # the explicit best_provider (e.g. GeminiCLI for
+                    # gemini-3-pro-preview, Gemini for gemini-auto
+                    # with tools).  A provider may only claim models
+                    # from its catalog (live, or its static
+                    # fallback_models while unconfigured), its
+                    # explicit aliases, or a best_provider entry.
                     if provider.model_aliases is not None:
                         for alias, model_name in provider.model_aliases.items():
                             if alias in cls.model_map:
                                 cls.model_map[alias].update({provider.__name__: model_name})
-                    if provider == ProviderLoader.from_name("GeminiPro"):
-                        for model_name in cls.model_map.keys():
-                            if "gemini" in model_name or "gemma" in model_name:
-                                # Do not clobber an explicit alias id
-                                # (e.g. models/gemini-3.8-flash) with
-                                # the bare model name.
-                                cls.model_map[model_name].setdefault(
-                                    provider.__name__, model_name
-                                )
             except Exception as e:
                 debug.error(
                     f"Error getting models for provider {provider.__name__}:", e

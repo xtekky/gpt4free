@@ -14,13 +14,16 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from g4f import Provider, models
 from g4f.Provider import ProviderLoader
+from g4f.Provider.needs_auth.GeminiPro import GeminiPro
 from g4f.providers.any_model_map import model_aliases, model_map, models_count
-from g4f.providers.any_provider import PROVIDERS_LIST_3, AnyProvider
+from g4f.providers.any_provider import PROVIDERS_LIST_3, AnyProvider, clean_name
 from g4f.providers.provider_info import build_providers_list
 from g4f.providers.provider_router import ProviderRouter, _static_models
 
@@ -78,6 +81,153 @@ class TestGeneratedModelMap(unittest.TestCase):
         for name in ("gemini-3.8-flash", "gemini-3.5-flash-lite"):
             self.assertIn("Gemini", model_map[name])
             self.assertIn("GeminiPro", model_map[name])
+
+
+class TestGeminiProClaims(unittest.TestCase):
+    """GeminiPro claims only catalog/alias/best_provider models.
+
+    Regression: create_model_map() used to add GeminiPro to every
+    model_map key containing "gemini"/"gemma".  That claimed
+    Gemini-web alias names (gemini-auto, *-thinking), names
+    absent from the Gemini API catalog
+    (gemini-3-pro-preview, gemini-3.1-pro, gemini-3.8-pro; backup
+    catalog probed live 2026-12-16) and every gemma-* key, and
+    rank() then promoted GeminiPro ahead of the explicit
+    best_provider (GeminiCLI for gemini-3-pro-preview always;
+    Gemini for gemini-auto when tools were requested, via native
+    tool support).
+    """
+
+    NOT_CLAIMED = (
+        "gemini-auto",
+        "gemini-3.5-flash-thinking",
+        "gemini-3.5-flash-thinking-lite",
+        "gemini-3-pro-preview",
+        "gemini-3.1-pro",
+        "gemini-3.8-pro",
+    )
+    # Key -> catalog id.  gemini-flash-lite is claimed through the
+    # catalog's gemini-flash-lite-latest (clean_name folds -latest),
+    # matching the Airforce/G4FSpace claims for the same key; the
+    # exact gemini-3.1-flash-lite id must win over its -preview
+    # variant in the same catalog.
+    CLAIMED = {
+        "gemini-3.1-flash-lite": "models/gemini-3.1-flash-lite",
+        "gemini-3.5-flash": "models/gemini-3.5-flash",
+        "gemini-3.5-flash-lite": "models/gemini-3.5-flash-lite",
+        "gemini-3.6-flash": "models/gemini-3.6-flash",
+        "gemini-3.7-flash": "models/gemini-3.7-flash",
+        "gemini-3.8-flash": "models/gemini-3.8-flash",
+        "gemini-flash-lite": "models/gemini-flash-lite-latest",
+    }
+
+    def test_packaged_map_has_no_catch_all_claims(self):
+        for name in self.NOT_CLAIMED:
+            self.assertIn(name, model_map)
+            self.assertNotIn("GeminiPro", model_map[name], name)
+        for name, providers in model_map.items():
+            if name.startswith("gemma-"):
+                self.assertNotIn("GeminiPro", providers, name)
+
+    def test_packaged_map_claims_use_catalog_ids(self):
+        for name, catalog_id in self.CLAIMED.items():
+            self.assertEqual(
+                model_map[name]["GeminiPro"], catalog_id, name
+            )
+
+    def test_every_claim_is_catalog_alias_or_seed(self):
+        allowed = set(GeminiPro.fallback_models) | set(
+            GeminiPro.model_aliases.values()
+        )
+        for name, providers in model_map.items():
+            if "GeminiPro" in providers and name != "auto":
+                self.assertIn(providers["GeminiPro"], allowed, name)
+
+    def test_fallback_models_are_catalog_ids(self):
+        self.assertTrue(GeminiPro.fallback_models)
+        for model_id in GeminiPro.fallback_models:
+            self.assertTrue(model_id.startswith("models/"), model_id)
+            self.assertTrue(clean_name(model_id).startswith("gemini-"))
+
+    def test_static_matching_rejects_web_alias_names(self):
+        # Fake/static catalog only; no live request.
+        self.assertIsNone(
+            ProviderRouter.match_model(
+                GeminiPro, "gemini-auto", GeminiPro.fallback_models
+            )
+        )
+        self.assertIsNone(
+            ProviderRouter.match_model(
+                GeminiPro, "gemma-3-27b-it", GeminiPro.fallback_models
+            )
+        )
+        self.assertEqual(
+            ProviderRouter.match_model(
+                GeminiPro, "gemini-3.6-flash", GeminiPro.fallback_models
+            ),
+            "models/gemini-3.6-flash",
+        )
+        # Explicit alias still wins over the catalog claim.
+        self.assertEqual(
+            ProviderRouter.match_model(
+                GeminiPro, "gemini-2.5-pro", GeminiPro.fallback_models
+            ),
+            "models/gemini-3.8-flash",
+        )
+
+    def test_rank_keeps_explicit_best_provider_first(self):
+        # No configured keys: rank() must not promote GeminiPro over
+        # the explicit best_provider for names it does not claim,
+        # and Gemini web stays ahead of it for a shared name.
+        env = {
+            name: value
+            for name, value in os.environ.items()
+            if not name.endswith("_API_KEY")
+        }
+        with mock.patch.dict(os.environ, env, clear=True):
+            for name, kwargs in (
+                ("gemini-3-pro-preview", {}),
+                ("gemini-auto", {"has_tools": True}),
+            ):
+                providers = [
+                    ProviderLoader.from_name(provider)
+                    for provider in model_map[name]
+                ]
+                ranked = [
+                    provider.__name__
+                    for provider in ProviderRouter.rank(
+                        providers, model=name, **kwargs
+                    )
+                ]
+                self.assertNotIn("GeminiPro", ranked, name)
+                self.assertEqual(ranked[0], list(model_map[name])[0], name)
+            providers = [
+                ProviderLoader.from_name(provider)
+                for provider in model_map["gemini-3.8-flash"]
+            ]
+            ranked = [
+                provider.__name__
+                for provider in ProviderRouter.rank(
+                    providers, model="gemini-3.8-flash"
+                )
+            ]
+            self.assertLess(
+                ranked.index("Gemini"), ranked.index("GeminiPro")
+            )
+
+    def test_unknown_gemini_name_fallback_order(self):
+        # Request-time fallback for an unknown name (not a catalog
+        # claim): Gemini web, then GeminiPro, then GeminiCLI.
+        name = "gemini-9.9-unknown-test"
+        try:
+            model = models.ModelUtils.get_model(name)
+            self.assertEqual(
+                model.best_provider.providers,
+                ["Gemini", "GeminiPro", "GeminiCLI"],
+            )
+        finally:
+            models.ModelRegistry._models.pop(name, None)
+            models.ModelUtils.refresh()
 
 
 class TestProvidersJson(unittest.TestCase):
@@ -153,6 +303,30 @@ class TestCreateModelMapReset(unittest.TestCase):
         self.assertEqual(AnyProvider.models, list(AnyProvider.model_map.keys()))
         for name, count in AnyProvider.models_count.items():
             self.assertEqual(len(AnyProvider.model_map[name]), count, name)
+
+    def test_regeneration_has_no_geminipro_catch_all(self):
+        # Static catalogs only (fake router): GeminiPro may claim
+        # its fallback catalog ids and explicit aliases, nothing
+        # else -- in particular not every gemini/gemma key.
+        asyncio.run(AnyProvider.create_model_map())
+        regenerated = AnyProvider.model_map
+        for name in TestGeminiProClaims.NOT_CLAIMED:
+            self.assertNotIn("GeminiPro", regenerated[name], name)
+        for name, providers in regenerated.items():
+            if name.startswith("gemma-"):
+                self.assertNotIn("GeminiPro", providers, name)
+        # Catalog claims carry the catalog id; the explicit alias
+        # for gemini-3.8-flash wins over the seed's bare name.
+        for name, catalog_id in TestGeminiProClaims.CLAIMED.items():
+            self.assertEqual(
+                regenerated[name]["GeminiPro"], catalog_id, name
+            )
+        # The explicit best_provider is the only claim left for the
+        # GeminiCLI model, and Gemini web for its alias name.
+        self.assertEqual(
+            list(regenerated["gemini-3-pro-preview"]), ["GeminiCLI"]
+        )
+        self.assertNotIn("GeminiPro", regenerated["gemini-auto"])
 
 
 if __name__ == "__main__":

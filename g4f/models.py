@@ -629,6 +629,11 @@ class ModelUtils:
     def get_model(cls, name: str) -> Optional[Model]:
         """Get model by name or alias"""
         model = ModelRegistry.get(name)
+        # Unknown gemini-* names get an explicit fallback order --
+        # Gemini web first, then the Gemini API, then GeminiCLI.
+        # This is a request-time fallback for a name the user asked
+        # for, not a catalog claim: it does not add the name to the
+        # generated model_map (see create_model_map()).
         if model is None and isinstance(name, str) and name.startswith("gemini-"):
             model = Model(
                 name=name,
