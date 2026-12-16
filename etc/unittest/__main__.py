@@ -24,7 +24,7 @@ from .test_duckduckgo_solver import *
 from .test_chatgpt import *
 from .test_openai_token_images import *
 # from .test_qwen_stream import *
-# from .test_qwen_auth import *
+from .test_qwen_auth import *
 from .test_qwen_guest import *
 from .test_deepseek_chunk_log import *
 from .test_deepseek_stream import *
@@ -85,6 +85,8 @@ from .test_strict_browsing import *
 from .test_strict_core import *
 from .test_strict_gemini import *
 from .test_strict_misc_providers import *
+from .test_providers_cache import *
+from .test_huggingface_media import *
 
 # Registered by the excluded-test triage (2026-12-16): these files passed
 # locally but were never collected by CI.
@@ -150,9 +152,7 @@ try:
     from .test_model_tags import *
 except ImportError:
     pass
-# Still excluded after triage: test_qwen_auth and test_models_cache are
-# fixed on the overnight/fixes-2026-12-15 and
-# overnight/openai-template-models-cache branches; register them when
-# those land.
+# test_qwen_auth and test_models_cache were registered by the
+# overnight/fixes-2026-12-15 and openai-template-models-cache branches.
 
 unittest.main()

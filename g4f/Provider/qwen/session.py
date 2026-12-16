@@ -2,7 +2,10 @@
 
 import asyncio
 import base64
+import hashlib
+import hmac
 import json
+import secrets
 import math
 import datetime
 import uuid
@@ -25,6 +28,16 @@ CHAT_URL = "https://chat.qwen.ai"
 # Insertion-ordered (dict keeps order): least recently used first.
 _sessions: dict[str, "QwenAuth"] = {}
 _sessions_lock = Lock()
+# Per-process key: cache identities are deterministic within this process
+# (so the session cache can hit) but cannot be reversed to, or correlated
+# with, the credential outside it. A plain hash of a credential would be
+# brute-forceable / correlatable; HMAC with a random key is not.
+_identity_key = secrets.token_bytes(32)
+
+
+def _identity(*parts: Any) -> str:
+    payload = json.dumps(parts, sort_keys=True, default=str).encode()
+    return hmac.new(_identity_key, payload, hashlib.sha256).hexdigest()
 
 
 def token_expiry(token: Optional[str]) -> Optional[float]:
@@ -91,7 +104,11 @@ class QwenAuth:
             self._set_cookie(cookie)
         if refresh_token is not None:
             self._set_cookie(dict(name="refresh_token", value=refresh_token, domain=".qwen.ai"))
-        self.cache_id = uuid.uuid4().hex
+        credential = self.refresh_token or token
+        # Guests have no credential to key on: keep a random per-session id
+        # (reset_guest likewise rotates it). Authenticated sessions get a
+        # stable id so equal credentials map to the same cache entry.
+        self.cache_id = _identity("cache_id", credential) if credential else uuid.uuid4().hex
 
     def _set_cookie(self, data: dict[str, Any]) -> None:
         name, value = data.get("name"), data.get("value")
@@ -328,7 +345,7 @@ def cached_auth(
     credential = candidate.refresh_token or token
     if not credential:
         return candidate
-    identity = candidate.cache_id
+    identity = _identity("session", credential, candidate.fingerprint, proxy)
     with _sessions_lock:
         if identity not in _sessions:
             if len(_sessions) >= 32:

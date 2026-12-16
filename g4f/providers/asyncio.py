@@ -129,14 +129,26 @@ def to_sync_generator(
             yield loop.run_until_complete(await_callback(gen.__anext__, timeout))
     except StopAsyncIteration:
         pass
-    except GeneratorExit:
+    except BaseException:
         # A borrowed loop stays alive and will not run shutdown_asyncgens
-        # here. Close only the iterator that this bridge owns.
+        # here, so close only the iterator that this bridge owns. (A loop
+        # we created is handled by shutdown_asyncgens in the finally.)
+        # If that loop is already closed, aclose() can never run: close
+        # the aclose coroutine itself so it does not warn "was never
+        # awaited", and never let cleanup mask the original exit with
+        # RuntimeError("Event loop is closed") from the finalizer.
         if not new_loop and hasattr(gen, "aclose"):
-            loop.run_until_complete(gen.aclose())
+            aclose = gen.aclose()
+            if loop.is_closed():
+                aclose.close()
+            else:
+                try:
+                    loop.run_until_complete(aclose)
+                except Exception:
+                    aclose.close()
         raise
     finally:
-        if new_loop:
+        if new_loop and not loop.is_closed():
             try:
                 getattr(runners, "_cancel_all_tasks")(loop)
                 loop.run_until_complete(loop.shutdown_asyncgens())

@@ -190,7 +190,7 @@ class Api:
                     return result
                 if not _providers_cache_writable:
                     saved = storage.get(f"{version_utils.current_version}/providers")
-                    if saved is not None:
+                    if saved is not None and Api._providers_cache_is_current(saved):
                         result = Api._with_any_provider(saved)
                         Api._providers_memory_cache = result
                         Api._providers_memory_key = cache_key
@@ -229,6 +229,32 @@ class Api:
             return False
 
     @staticmethod
+    def _providers_cache_is_current(providers: Any) -> bool:
+        """True when a cached provider list matches the live registry.
+
+        The packaged providers.json went stale unnoticed because the only
+        staleness check was an mtime TTL in dev mode. Comparing names is
+        cheap and unconditional: it also covers demo/Android/read-only
+        installs, where the file mtime is meaningless and a rebuild is
+        served from memory/storage when the file cannot be rewritten.
+        """
+        if not isinstance(providers, list):
+            return False
+        names = {
+            provider.get("name")
+            for provider in providers
+            if isinstance(provider, dict)
+        }
+        if len(names) != len(providers):
+            return False
+        expected = {AnyProvider.__name__} | {
+            provider.__name__
+            for provider in Provider.__providers__
+            if provider.working
+        }
+        return names == expected
+
+    @staticmethod
     def _read_providers_cache() -> list[Any] | None:
         """Read the packaged provider list, returning None when missing or stale."""
         try:
@@ -239,7 +265,11 @@ class Api:
                 if time.time() - cache_file.stat().st_mtime > PROVIDERS_CACHE_TTL:
                     return None
             with open(cache_file, "r", encoding="utf-8") as f:
-                return cast("list[Any] | None", json.load(f))
+                providers = cast("list[Any] | None", json.load(f))
+            if not Api._providers_cache_is_current(providers):
+                logger.info("providers.json is stale; rebuilding provider list")
+                return None
+            return providers
         except (OSError, json.JSONDecodeError) as e:
             logger.warning(f"Failed to read providers cache: {e}")
             return None

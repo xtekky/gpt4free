@@ -91,6 +91,22 @@ def filter_none(**kwargs: Any) -> dict[str, Any]:
     return {key: value for key, value in kwargs.items() if value is not None}
 
 
+def safe_close(generator: Optional[Iterator[Any]]) -> None:
+    """Sync twin of safe_aclose: close a provider generator deterministically.
+
+    Without this, closing the client stream only abandoned the provider
+    generator to the GC/finalizer, which may run after its event loop is
+    gone. Lists/plain iterators have no close() and are left alone.
+    """
+    try:
+        if generator:
+            close = getattr(generator, "close", None)
+            if close is not None:
+                close()
+    except Exception as e:
+        logging.warning(f"Error while closing generator: {e}")
+
+
 async def safe_aclose(generator: Optional[AsyncIterator[Any]]) -> None:
     try:
         if generator:

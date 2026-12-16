@@ -52,7 +52,7 @@ keywords = [
 ]
 dependencies = [
     "requests",
-    "aiohttp",
+    "aiohttp>=3.14.4",
     "brotli>=1.2.1",
     "pycryptodome",
     "nest-asyncio2",
@@ -63,7 +63,7 @@ all = [
     "requests",
     "pycryptodome",
     "curl_cffi>=0.6.2",
-    "aiohttp",
+    "aiohttp>=3.14.4",
     "certifi",
     "nest-asyncio2",
     "werkzeug",
@@ -91,7 +91,7 @@ all = [
 ]
 min = [
     "requests",
-    "aiohttp",
+    "aiohttp>=3.14.4",
     "brotli>=1.2.1",
     "pycryptodome",
     "nest-asyncio2",
@@ -100,7 +100,7 @@ slim = [
     "requests",
     "pycryptodome",
     "curl_cffi>=0.6.2",
-    "aiohttp",
+    "aiohttp>=3.14.4",
     "certifi",
     "nest-asyncio2",
     "werkzeug",
