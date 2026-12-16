@@ -50,14 +50,13 @@ class Anthropic(OpenaiTemplate):
     def get_models(cls, api_key: Optional[str] = None, **kwargs: Any) -> list[str]:
         if not cls.models:
             url = f"https://api.anthropic.com/v1/models"
-            response = requests.get(
-                url,
-                headers={
-                    "Content-Type": "application/json",
-                    "x-api-key": api_key,
-                    "anthropic-version": "2023-06-01",
-                },
-            )
+            headers = {
+                "Content-Type": "application/json",
+                "anthropic-version": "2023-06-01",
+            }
+            if api_key:
+                headers["x-api-key"] = api_key
+            response = requests.get(url, headers=headers)
             raise_for_status(response)
             models = response.json()
             cls.models = [model["id"] for model in models["data"]]

@@ -4,9 +4,9 @@ from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
 from ..helper import format_prompt, filter_none
 from ...typing import AsyncResult, Messages
 from ...requests import raise_for_status
-from ...requests.aiohttp import StreamSession
+from ...requests.aiohttp import StreamResponse, StreamSession
 from ...errors import ResponseError, MissingAuthError
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 
 class Replicate(AsyncGeneratorProvider, ProviderModelMixin):
@@ -75,7 +75,8 @@ class Replicate(AsyncGeneratorProvider, ProviderModelMixin):
                 ) as response:
                     await raise_for_status(response)
                     event = None
-                    async for line in response.iter_lines():
+                    # StreamSession sets response_class=StreamResponse.
+                    async for line in cast(StreamResponse, response).iter_lines():
                         if line.startswith(b"event: "):
                             event = line[7:]
                             if event == b"done":

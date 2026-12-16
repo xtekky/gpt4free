@@ -70,6 +70,7 @@ try:
 except ImportError:
     has_pillow = False
 from types import SimpleNamespace
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Annotated, Any, AsyncIterator, Awaitable, Callable, Union, Optional, List, cast
 
 if TYPE_CHECKING:
@@ -1003,7 +1004,9 @@ def create_app() -> FastAPI:
         from .backend_ws import register_backend_ws
 
         register_backend_ws(app)
-        app.mount("/", gui_app)
+        # a2wsgi's __call__ typing is narrower than Starlette's ASGIApp,
+        # but WSGIMiddleware is an ASGI app at runtime.
+        app.mount("/", cast(Any, gui_app))
 
     # Register authorization after the domain router so HTTP requests for
     # host-routed apps pass through the same API-key check before the router
@@ -1072,7 +1075,7 @@ class ErrorResponse(Response):
         cls,
         message: str,
         status_code: int = HTTP_500_INTERNAL_SERVER_ERROR,
-        headers: Optional[dict[str, str]] = None,
+        headers: Optional[Mapping[str, str]] = None,
     ) -> ErrorResponse:
         if not isinstance(message, str):
             message = "An error occurred"
@@ -1199,7 +1202,7 @@ class Api:
         api_key = AppConfig.g4f_api_key
         # An empty key means authentication is disabled. Never accept an empty
         # Basic password as a valid credential.
-        if api_key and secrets.compare_digest(
+        if credentials is not None and api_key and secrets.compare_digest(
             credentials.password.encode(), api_key.encode()
         ):
             return str(credentials.username)
@@ -1358,7 +1361,7 @@ class Api:
         async def provider_models(
             provider: str,
             credentials: Annotated[
-                HTTPAuthorizationCredentials, Depends(Api.security)
+                Optional[HTTPAuthorizationCredentials], Depends(Api.security)
             ] = None,
         ) -> RouteResult:
             try:
@@ -1406,7 +1409,7 @@ class Api:
         async def provider_quota(
             provider: str,
             credentials: Annotated[
-                HTTPAuthorizationCredentials, Depends(Api.security)
+                Optional[HTTPAuthorizationCredentials], Depends(Api.security)
             ] = None,
         ) -> RouteResult:
             try:
@@ -1443,7 +1446,7 @@ class Api:
         async def provider_health(
             provider: str,
             credentials: Annotated[
-                HTTPAuthorizationCredentials, Depends(Api.security)
+                Optional[HTTPAuthorizationCredentials], Depends(Api.security)
             ] = None,
         ) -> RouteResult:
             try:
@@ -1526,9 +1529,9 @@ class Api:
         )
         async def chat_completions(
             config: ChatCompletionsConfig,
-            request: Request = None,
+            request: Request,
             credentials: Annotated[
-                HTTPAuthorizationCredentials, Depends(Api.security)
+                Optional[HTTPAuthorizationCredentials], Depends(Api.security)
             ] = None,
             mode: str | None = None,
             provider: str | None = None,
@@ -1762,7 +1765,7 @@ class Api:
             config: ImageGenerationConfig,
             provider: str = None,  # type: ignore[assignment]  # FastAPI reads this default at runtime
             credentials: Annotated[
-                HTTPAuthorizationCredentials, Depends(Api.security)
+                Optional[HTTPAuthorizationCredentials], Depends(Api.security)
             ] = None,
         ) -> RouteResult:
             provider_arg: Any = provider
@@ -2516,7 +2519,7 @@ class Api:
             request: Request,
             url: str,
             credentials: Annotated[
-                HTTPAuthorizationCredentials, Depends(Api.security)
+                Optional[HTTPAuthorizationCredentials], Depends(Api.security)
             ] = None,
         ) -> RouteResult:
             """Convert a URL to Markdown using MarkItDown.
@@ -2581,7 +2584,7 @@ class Api:
             config: AudioSpeechConfig,
             provider: Optional[str] = None,
             credentials: Annotated[
-                HTTPAuthorizationCredentials, Depends(Api.security)
+                Optional[HTTPAuthorizationCredentials], Depends(Api.security)
             ] = None,
         ) -> RouteResult:
             api_key = None
@@ -2659,7 +2662,7 @@ class Api:
             request: Request,
             files: List[UploadFile],
             credentials: Annotated[
-                HTTPAuthorizationCredentials, Depends(Api.security)
+                Optional[HTTPAuthorizationCredentials], Depends(Api.security)
             ] = None,
         ) -> RouteResult:
             # Security: without an API key the middleware allows all origins,

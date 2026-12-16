@@ -71,7 +71,7 @@ from .gemini_utils import (
     parse_google_frames as _parse_google_frames,
     raise_gemini_error as _raise_gemini_error,
 )
-from typing import Any, Iterable, Iterator, Optional, Union
+from typing import Any, Iterable, Iterator, Optional, TypedDict, Union
 
 REQUEST_HEADERS = {
     "accept": "*/*",
@@ -87,7 +87,12 @@ REQUEST_HEADERS = {
 # Gemini responses occasionally include very large header values (e.g. Set-Cookie
 # chains or x-goog-* metadata) that exceed aiohttp's default 8190-byte limit.
 # Raise both the per-line and per-field limits so these responses parse cleanly.
-RESPONSE_HEADER_LIMITS = {
+class _ResponseHeaderLimits(TypedDict):
+    max_line_size: int
+    max_field_size: int
+
+
+RESPONSE_HEADER_LIMITS: _ResponseHeaderLimits = {
     "max_line_size": 64 * 1024,
     "max_field_size": 64 * 1024,
 }
@@ -993,7 +998,9 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
                     if retry_after is not None and retry_after > MAX_INLINE_RETRY_WAIT:
                         # Don't hold the request for minutes: hand the wait to
                         # the caller (fallback providers, API Retry-After).
-                        error.retry_after = retry_after
+                        # ClientError has no retry_after attribute; callers
+                        # read it via getattr (providers.retry_after).
+                        setattr(error, "retry_after", retry_after)
                         raise
                     delay = (
                         retry_after

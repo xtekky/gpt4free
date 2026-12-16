@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import json
 from typing import Any, Coroutine, Optional, Protocol, Union, cast, overload
-from aiohttp import ClientResponse
-from requests import Response as RequestsResponse
 
 from ..errors import (
     ResponseStatusError,
@@ -11,7 +9,6 @@ from ..errors import (
     MissingAuthError,
     CloudflareError,
 )
-from . import Response, StreamResponse
 from ..providers.retry_after import parse_retry_after
 
 
@@ -36,8 +33,30 @@ def is_arena(text: str) -> bool:
     return "recaptcha validation failed" in text
 
 
+class _AsyncResponse(Protocol):
+    @property
+    def ok(self) -> bool: ...
+    @property
+    def status(self) -> int: ...
+    @property
+    def headers(self) -> Any: ...
+    async def json(self) -> Any: ...
+    async def text(self) -> str: ...
+
+
+class _SyncResponse(Protocol):
+    @property
+    def ok(self) -> bool: ...
+    @property
+    def status_code(self) -> int: ...
+    @property
+    def headers(self) -> Any: ...
+    @property
+    def text(self) -> str: ...
+
+
 async def raise_for_status_async(
-    response: Union[StreamResponse, ClientResponse], message: Optional[str] = None
+    response: _AsyncResponse, message: Optional[str] = None
 ) -> None:
     if response.ok:
         return
@@ -108,28 +127,6 @@ async def raise_for_status_async(
         )
 
 
-class _AsyncResponse(Protocol):
-    @property
-    def ok(self) -> bool: ...
-    @property
-    def status(self) -> int: ...
-    @property
-    def headers(self) -> Any: ...
-    async def json(self) -> Any: ...
-    async def text(self) -> str: ...
-
-
-class _SyncResponse(Protocol):
-    @property
-    def ok(self) -> bool: ...
-    @property
-    def status_code(self) -> int: ...
-    @property
-    def headers(self) -> Any: ...
-    @property
-    def text(self) -> str: ...
-
-
 @overload
 def raise_for_status(
     response: _AsyncResponse, message: Optional[str] = None
@@ -143,12 +140,12 @@ def raise_for_status(
 
 
 def raise_for_status(
-    response: Union[Response, StreamResponse, ClientResponse, RequestsResponse],
+    response: Union[_AsyncResponse, _SyncResponse],
     message: Optional[str] = None,
 ) -> Union[None, Coroutine[Any, Any, None]]:
     if hasattr(response, "status"):
-        return raise_for_status_async(response, message)
-    sync_response = cast(RequestsResponse, response)
+        return raise_for_status_async(cast(_AsyncResponse, response), message)
+    sync_response = response
     detail: Any = message
     if sync_response.headers.get("content-type", "").startswith(
             "text/html"

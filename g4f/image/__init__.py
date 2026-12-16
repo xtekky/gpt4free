@@ -8,13 +8,15 @@ import socket
 import ipaddress
 from io import BytesIO
 from pathlib import Path
-from typing import IO, Any, Optional, Union, cast
+from typing import IO, Any, Callable, Optional, Union, cast
 from urllib.parse import urlparse
 
 import requests
 
 try:
-    from urllib3.util import parse_url as urllib3_parse_url
+    from urllib3.util import parse_url as _urllib3_parse_url
+
+    urllib3_parse_url: Optional[Callable[[str], Any]] = _urllib3_parse_url
 except ImportError:
     urllib3_parse_url = None
 

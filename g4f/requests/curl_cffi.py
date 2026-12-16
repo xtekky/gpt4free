@@ -1,5 +1,5 @@
 from __future__ import annotations
-from typing import Any, AsyncGenerator, Generator, Optional, cast
+from typing import Any, AsyncGenerator, Coroutine, Generator, Literal, Optional, Union, cast
 
 try:
     from curl_cffi.requests import AsyncSession as AsyncSession, Response
@@ -69,7 +69,11 @@ if has_curl_cffi:
             inner (Response): The original Response object.
         """
 
-        def __init__(self, inner: Response, tracker: Any = None) -> None:
+        def __init__(
+            self,
+            inner: Union[Response, Coroutine[Any, Any, Response]],
+            tracker: Any = None,
+        ) -> None:
             """Initialize the StreamResponse with the provided Response object."""
             self.inner: Any = inner
             self._tracker = tracker
@@ -116,7 +120,7 @@ if has_curl_cffi:
                 raise
             self.inner = inner
             self.url = inner.url
-            self.method = inner.request.method
+            self.method = inner.request.method if inner.request is not None else ""
             self.request = inner.request
             self.status: int = inner.status_code
             self.reason: str = inner.reason
@@ -135,7 +139,7 @@ if has_curl_cffi:
             """Asynchronously exit the runtime context for the response object."""
             await self.inner.aclose()
 
-    class StreamSession(AsyncSession):
+    class StreamSession(AsyncSession[Response]):
         """
         An asynchronous session class for handling HTTP requests with streaming.
 
@@ -157,7 +161,9 @@ if has_curl_cffi:
                 kwargs["verify"] = self._ca_bundle
             super().__init__(impersonate=impersonate, **kwargs)
 
-        def request(self, method: str, url: str, ssl: Any = None, **kwargs: Any) -> StreamResponse:
+        def request(  # type: ignore[override, unused-ignore]  # sync wrapper: returns an async-context-manager response, unlike the parent coroutine
+            self, method: str, url: str, ssl: Any = None, **kwargs: Any
+        ) -> StreamResponse:
             if (
                 has_curl_mime
                 and kwargs.get("data")
@@ -182,14 +188,25 @@ if has_curl_cffi:
                 # Don't let verify=None clobber a session CA bundle.
                 ssl = getattr(self, "_ca_bundle", None)
             try:
-                inner = super().request(method, url, stream=True, verify=ssl, **kwargs)
+                inner = super().request(
+                    cast(
+                        Literal["GET", "POST", "PUT", "DELETE", "OPTIONS", "HEAD", "TRACE", "PATCH", "QUERY"],
+                        method,
+                    ),
+                    url,
+                    stream=True,
+                    verify=ssl,
+                    **kwargs,
+                )
             except BaseException as error:
                 if tracker is not None:
                     tracker.finish(error=error)
                 raise
             return StreamResponse(inner, tracker=tracker)
 
-        def ws_connect(self, url: str, *args: Any, **kwargs: Any) -> WebSocket:
+        def ws_connect(  # type: ignore[override, unused-ignore]  # returns the g4f WebSocket wrapper, not curl_cffi's context type
+            self, url: str, *args: Any, **kwargs: Any
+        ) -> WebSocket:
             return WebSocket(self, url, **kwargs)
 
         def _ws_connect(self, url: str, **kwargs: Any) -> Any:

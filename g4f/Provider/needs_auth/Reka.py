@@ -19,6 +19,11 @@ class Reka(AbstractProvider):
     proxy: Optional[str] = None
 
     @classmethod
+    def _proxies(cls) -> Optional[dict[str, str]]:
+        # requests expects a dict; passing the bare proxy string breaks it.
+        return {"http": cls.proxy, "https": cls.proxy} if cls.proxy else None
+
+    @classmethod
     def create_completion(
         cls,
         model: str,
@@ -71,7 +76,7 @@ class Reka(AbstractProvider):
             "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
         }
 
-        json_data = {
+        json_data: dict[str, Any] = {
             "conversation_history": conversation,
             "stream": True,
             "use_search_engine": False,
@@ -87,7 +92,7 @@ class Reka(AbstractProvider):
             cookies=cls.cookies,
             headers=headers,
             json=json_data,
-            proxies=cls.proxy,
+            proxies=cls._proxies(),
             stream=True,
         )
 
@@ -131,7 +136,7 @@ class Reka(AbstractProvider):
             f"{cls.url}/api/upload-image",
             cookies=cls.cookies,
             headers=headers,
-            proxies=cls.proxy,
+            proxies=cls._proxies(),
             data=data.encode("latin-1"),
         )
 
@@ -158,7 +163,7 @@ class Reka(AbstractProvider):
                 f"{cls.url}/bff/auth/access_token",
                 cookies=cls.cookies,
                 headers=headers,
-                proxies=cls.proxy,
+                proxies=cls._proxies(),
             )
 
             return str(response.json()["accessToken"])

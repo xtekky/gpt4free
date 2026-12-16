@@ -601,7 +601,7 @@ class MCPServer:
             """Health check endpoint"""
             return web.json_response({"status": "ok", "server": self.server_info})
 
-        async def handle_media(request: web.Request) -> web.Response:
+        async def handle_media(request: web.Request) -> web.StreamResponse:
             """Serve media files from generated_media directory"""
             filename = request.match_info.get("filename", "")
             if not filename:
@@ -1030,11 +1030,8 @@ class MCPServer:
                 headers={"access-control-allow-origin": "*"},
             )
 
-        # Create aiohttp application
-        app = web.Application()
-        app.router.add_options(
-            "/mcp",
-            lambda request: web.Response(
+        async def handle_options(request: web.Request) -> web.Response:
+            return web.Response(
                 headers={
                     "access-control-allow-origin": "*",
                     "access-control-allow-methods": "POST, GET, OPTIONS",
@@ -1044,8 +1041,11 @@ class MCPServer:
                     ),
                     "access-control-expose-headers": "Mcp-Session-Id",
                 }
-            ),
-        )
+            )
+
+        # Create aiohttp application
+        app = web.Application()
+        app.router.add_options("/mcp", handle_options)
         app.router.add_post("/mcp", handle_mcp_request)
         app.router.add_get("/mcp", handle_mcp_websocket)
         app.router.add_get("/mcp/ws", handle_mcp_websocket)

@@ -1087,7 +1087,7 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
         conversation: Conversation,
         headers: Dict[str, str],
         auth_result: AuthResult,
-        timeout: Optional[int] = 20,
+        timeout: int = 20,
     ) -> AsyncIterator[Any]:
         seen_assets: Set[str] = set()
         async with AsyncSession(
