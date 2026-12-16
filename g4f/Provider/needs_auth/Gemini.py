@@ -180,14 +180,14 @@ def _account_prefix(auth_user: int | str | None) -> str:
 
 
 def _merge_response_cookies(
-    cookies: dict[str, Any], response: ClientResponse
-) -> dict[str, Any]:
+    cookies: Cookies, response: ClientResponse
+) -> dict[str, str]:
     """Copy Set-Cookie values of *response* into *cookies*.
 
     Returns the cookies that changed.
     """
-    updated: dict[str, Any] = {}
-    for name, morsel in response.cookies.items():
+    updated: dict[str, str] = {}
+    for name, morsel in getattr(response, "cookies", {}).items():
         if morsel.value and cookies.get(name) != morsel.value:
             updated[name] = morsel.value
     cookies.update(updated)
@@ -387,6 +387,49 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
     rotate_tasks: dict[str, asyncio.Task[None]] = {}
 
     @classmethod
+    def _remember_response_cookies(
+        cls, cookies: Cookies, response: ClientResponse
+    ) -> dict[str, str]:
+        """Keep Set-Cookie rotations from a Gemini response (#3623).
+
+        Google rotates session cookies (notably ``__Secure-1PSIDTS``) on
+        ordinary 200 responses, not only on redirects. Requests pass
+        explicit per-request cookies and use a fresh session each time, so
+        a rotation that is not merged here is lost: the next request
+        replays the superseded cookies and Gemini rejects it with
+        BardErrorInfo 1097, while the first request still succeeded.
+        Merge into the in-flight request cookies and, for the same
+        account, into the cached class cookies the next request reuses.
+        A rotated session cookie also expires the cached page metadata
+        and account models, which were fetched for the old session.
+        """
+        account = cookies.get(GOOGLE_SID_COOKIE)
+        updated = _merge_response_cookies(cookies, response)
+        if not updated:
+            return updated
+        current = cls._cookies
+        if current is not None and current is not cookies:
+            if current.get(GOOGLE_SID_COOKIE) in (None, account):
+                current.update(updated)
+        if GOOGLE_SID_COOKIE in updated or GOOGLE_SIDTS_COOKIE in updated:
+            cls._metadata_fetched_at = 0
+            cls._account_models_fetched_at = 0
+        return updated
+
+    @classmethod
+    def _raise_stream_error(cls, code: int, model: str) -> None:
+        # 1096/1097 mean the session state behind the cached page
+        # metadata (SNlM0e/f.sid) and account models no longer matches
+        # Google's side (#3623). Expire both caches so the next request
+        # refetches them instead of replaying the desynchronized state
+        # for up to METADATA_CACHE_SECONDS. The old values stay as a
+        # fallback if that refetch fails.
+        if code in (1096, 1097):
+            cls._metadata_fetched_at = 0
+            cls._account_models_fetched_at = 0
+        _raise_gemini_error(code, model)
+
+    @classmethod
     def _cdp_login_available(cls) -> bool:
         """Whether a user-visible CDP browser can be opened for login.
 
@@ -582,6 +625,7 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
         cls._account_status = status
         cls._account_models = registry
         cls._account_models_fetched_at = time.time()
+        cls._remember_response_cookies(cookies, response)
 
     @classmethod
     def get_model_mode(cls, model: str) -> int:
@@ -937,15 +981,17 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
                         cookies=request_cookies,
                         allow_redirects=False,
                     )
+                    # Remember rotations from every response, not only
+                    # redirects: a 200 that rotates __Secure-1PSIDTS would
+                    # otherwise leave the next request with superseded
+                    # cookies and BardErrorInfo 1097 (#3623).
+                    updated = cls._remember_response_cookies(
+                        request_cookies, response
+                    )
                     if 300 <= response.status < 400:
                         location = response.headers.get("Location", "")
-                        updated = _merge_response_cookies(
-                            request_cookies, response
-                        )
                         response.release()
                         response = None
-                        if updated:
-                            cls._cookies = {**(cls._cookies or {}), **updated}
                         redirect_error = MissingAuthError(
                             "Gemini redirected the request"
                             + (f" to {location.split('?', 1)[0]}" if location else "")
@@ -1031,7 +1077,9 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
                     error_buffer = (error_buffer + line_text)[-4096:]
                     error_match = BARD_ERROR_PATTERN.search(error_buffer)
                     if error_match:
-                        _raise_gemini_error(int(error_match.group(1)), model)
+                        cls._raise_stream_error(
+                            int(error_match.group(1)), model
+                        )
                     try:
                         try:
                             line = json.loads(line_text)
@@ -1041,7 +1089,7 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
                             continue
                         error_code = _extract_gemini_error_code(line)
                         if error_code is not None:
-                            _raise_gemini_error(error_code, model)
+                            cls._raise_stream_error(error_code, model)
                         yield JsonResponse(data=line, model=model)
                         response_part = _extract_response_part(line)
                         if response_part is None:
@@ -1502,6 +1550,7 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
         elif cookies:
             cls.active_by_default = False
         cls._metadata_fetched_at = time.time()
+        cls._remember_response_cookies(cookies, response)
 
     @classmethod
     async def _recover_late_answer(
@@ -1551,6 +1600,7 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
                     data=data,
                     cookies=cookies,
                 ) as response:
+                    cls._remember_response_cookies(cookies, response)
                     await raise_for_status(response)
                     body = await response.text()
             except Exception:
@@ -1638,6 +1688,7 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
             data=data,
             cookies=cookies,
         ) as response:
+            cls._remember_response_cookies(cookies, response)
             await raise_for_status(response)
             body = await response.text()
         for frame in _parse_google_frames(body)[0]:

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import importlib
 import json
+import time
 import unittest
 from unittest.mock import AsyncMock, patch
 
@@ -620,6 +621,181 @@ class GeminiStreamTest(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIsInstance(error, MissingAuthError)
         self.assertEqual(len(session.calls), 1)
+
+    async def test_second_use_sends_cookies_rotated_by_first_response(self):
+        # #3623: Google rotates __Secure-1PSIDTS on the first (200)
+        # StreamGenerate response. The rotation must be remembered, or
+        # the second request replays the superseded cookies and Gemini
+        # rejects it with BardErrorInfo 1097.
+        from http.cookies import SimpleCookie
+
+        class FakeResponse:
+            def __init__(self, cookie=None, body=b"[]\n"):
+                self.status = 200
+                self.headers = {}
+                self.cookies = SimpleCookie(cookie or "")
+                self.content = self
+                self._body = body
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, _exc_type, _exc, _traceback):
+                return False
+
+            async def iter_any(self):
+                yield self._body
+
+            def release(self):
+                pass
+
+        class FakeSession:
+            def __init__(self, responses):
+                self.responses = iter(responses)
+                self.calls = []
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, _exc_type, _exc, _traceback):
+                return False
+
+            async def post(self, _url, **kwargs):
+                self.calls.append(dict(kwargs["cookies"]))
+                return next(self.responses)
+
+        class ProbeGemini(Gemini):
+            auto_refresh = False
+            _cookies = None
+            _metadata_cookie_key = None
+            _metadata_auth_user = None
+            _metadata_fetched_at = 0
+            _account_status = None
+            _account_models = {}
+            _account_models_fetched_at = 0
+            _snlm0e = None
+            _sid = None
+
+        session = FakeSession(
+            [
+                FakeResponse("__Secure-1PSIDTS=rotated; Path=/"),
+                FakeResponse(),
+            ]
+        )
+        with patch.object(GEMINI_MODULE, "ClientSession", return_value=session), \
+                patch.object(ProbeGemini, "fetch_snlm0e", new_callable=AsyncMock), \
+                patch.object(ProbeGemini, "fetch_account_models", new_callable=AsyncMock), \
+                patch.object(
+                    ProbeGemini, "upload_images", new_callable=AsyncMock, return_value=[]
+                ), \
+                patch.object(GEMINI_MODULE, "raise_for_status", new_callable=AsyncMock):
+            for cookies in (
+                {"__Secure-1PSID": "session", "__Secure-1PSIDTS": "old"},
+                None,  # API flow: second use reuses the cached cookies
+            ):
+                generator = ProbeGemini.create_async_generator(
+                    model="gemini-3.8-flash",
+                    messages=None,
+                    prompt="test",
+                    cookies=cookies,
+                )
+                with self.assertRaises(ResponseError):
+                    async for _ in generator:
+                        pass
+                await generator.aclose()
+
+        self.assertEqual(session.calls[0]["__Secure-1PSIDTS"], "old")
+        self.assertEqual(session.calls[1]["__Secure-1PSIDTS"], "rotated")
+        self.assertEqual(ProbeGemini._cookies["__Secure-1PSIDTS"], "rotated")
+
+    async def test_error_1097_expires_cached_session_metadata(self):
+        # A desynchronized session must not keep replaying the cached
+        # SNlM0e/f.sid metadata: 1097 expires both caches so the next
+        # request refetches them (#3623).
+        from http.cookies import SimpleCookie
+
+        class FakeResponse:
+            status = 200
+            headers = {}
+            cookies = SimpleCookie("")
+
+            def __init__(self):
+                self.content = self
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, _exc_type, _exc, _traceback):
+                return False
+
+            async def iter_any(self):
+                yield b"BardErrorInfo [1097]\n"
+
+            def release(self):
+                pass
+
+        class FakeSession:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, _exc_type, _exc, _traceback):
+                return False
+
+            async def post(self, _url, **_kwargs):
+                return FakeResponse()
+
+        class ProbeGemini(Gemini):
+            auto_refresh = False
+            _cookies = None
+            _metadata_cookie_key = ("session", "old")
+            _metadata_auth_user = None
+            _metadata_fetched_at = time.time()
+            _account_status = None
+            _account_models = {}
+            _account_models_fetched_at = time.time()
+            _snlm0e = "token"
+            _sid = "sid"
+
+        with patch.object(GEMINI_MODULE, "ClientSession", return_value=FakeSession()), \
+                patch.object(ProbeGemini, "fetch_snlm0e", new_callable=AsyncMock), \
+                patch.object(ProbeGemini, "fetch_account_models", new_callable=AsyncMock), \
+                patch.object(
+                    ProbeGemini, "upload_images", new_callable=AsyncMock, return_value=[]
+                ), \
+                patch.object(GEMINI_MODULE, "raise_for_status", new_callable=AsyncMock):
+            generator = ProbeGemini.create_async_generator(
+                model="gemini-3.8-flash",
+                messages=None,
+                prompt="test",
+                cookies={"__Secure-1PSID": "session", "__Secure-1PSIDTS": "old"},
+            )
+            with self.assertRaises(ResponseError) as raised:
+                async for _ in generator:
+                    pass
+            await generator.aclose()
+
+        self.assertIn("1097", str(raised.exception))
+        self.assertEqual(ProbeGemini._metadata_fetched_at, 0)
+        self.assertEqual(ProbeGemini._account_models_fetched_at, 0)
+
+    def test_remembered_cookies_do_not_cross_accounts(self):
+        from http.cookies import SimpleCookie
+        from types import SimpleNamespace
+
+        class ProbeGemini(Gemini):
+            _cookies = {"__Secure-1PSID": "other", "__Secure-1PSIDTS": "keep"}
+            _metadata_fetched_at = 123.0
+            _account_models_fetched_at = 123.0
+
+        request_cookies = {"__Secure-1PSID": "session", "__Secure-1PSIDTS": "old"}
+        response = SimpleNamespace(
+            cookies=SimpleCookie("__Secure-1PSIDTS=rotated; Path=/")
+        )
+        updated = ProbeGemini._remember_response_cookies(request_cookies, response)
+
+        self.assertEqual(updated, {"__Secure-1PSIDTS": "rotated"})
+        self.assertEqual(request_cookies["__Secure-1PSIDTS"], "rotated")
+        self.assertEqual(ProbeGemini._cookies["__Secure-1PSIDTS"], "keep")
 
     async def test_auto_refresh_waits_before_rotating(self):
         with patch.object(

@@ -43,6 +43,12 @@ GEMINI_ERROR_MESSAGES = {
     1052: "The requested Gemini model header is invalid or unavailable",
     1060: "Gemini temporarily blocked this IP address",
     1095: "Gemini refused this request for now",
+    1096: "Gemini rejected the conversation for this session (error code 1096)",
+    1097: (
+        "Gemini rejected the request with error code 1097 "
+        "(session desynchronized; retry, or export fresh cookies "
+        "if it persists)"
+    ),
     1100: "Gemini could not read the attachment",
 }
 
