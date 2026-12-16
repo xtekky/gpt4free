@@ -191,7 +191,8 @@ class Grok(AsyncAuthedProvider, ProviderModelMixin):
                 except StopAsyncIteration:
                     break
         finally:
-            await response.aclose()
+            # create_authed is an async generator; AsyncIterator has no aclose().
+            await getattr(response, "aclose")()
 
     @classmethod
     async def on_auth_async(cls, proxy: Optional[str] = None, **kwargs: Any) -> AsyncIterator[Any]:
