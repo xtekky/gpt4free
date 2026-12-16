@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 import requests
@@ -15,7 +14,7 @@ try:
 except ImportError:
     has_curl_cffi = False
 
-from ...base_provider import ProviderModelMixin, AsyncAuthedProvider
+from ...base_provider import ProviderModelMixin, ExplicitAuthMixin
 from ....providers.response import AuthResult
 from ...helper import format_prompt, format_media_prompt, get_last_user_message
 from ....typing import AsyncResult, Messages, Cookies, MediaListType
@@ -42,7 +41,7 @@ class Conversation(JsonConversation):
         self.models: dict[str, Any] = models
 
 
-class HuggingChat(AsyncAuthedProvider, ProviderModelMixin):
+class HuggingChat(ExplicitAuthMixin, ProviderModelMixin):
     domain = "huggingface.co"
     text_models: list[str] = []
     origin = f"https://{domain}"
@@ -92,75 +91,17 @@ class HuggingChat(AsyncAuthedProvider, ProviderModelMixin):
         (with its local-profile cookie fallback) stays in charge.
         """
         cookies = dict(cookies or kwargs.get("cookies") or {})
-        token = kwargs.get("token") or kwargs.get("api_key")
-        authorization = None
-        if isinstance(token, str) and token.strip():
-            token = token.strip()
-            authorization = (
-                token if token.lower().startswith("bearer ") else f"Bearer {token}"
-            )
-        caller_headers = {
-            str(key).lower(): value
-            for key, value in (kwargs.get("headers") or {}).items()
-        }
-        if not authorization:
-            header_auth = caller_headers.get("authorization")
-            if isinstance(header_auth, str) and header_auth.strip():
-                authorization = header_auth.strip()
+        caller_headers = cls._caller_headers(kwargs)
+        authorization = cls._bearer_authorization(kwargs, caller_headers)
         if not cookies and not authorization:
             return None
-        headers = dict(DEFAULT_HEADERS)
-        headers["referer"] = f"{cls.url}/"
-        headers.update(caller_headers)
-        if authorization:
-            headers["authorization"] = authorization
-        auth_result = AuthResult(
-            cookies=cookies, headers=headers, impersonate="chrome"
+        return cls._explicit_auth_result(
+            kwargs,
+            cookies=cookies,
+            caller_headers=caller_headers,
+            referer=f"{cls.url}/",
+            authorization=authorization,
         )
-        if kwargs.get("proxy"):
-            auth_result.proxy = kwargs["proxy"]
-        return auth_result
-
-    @classmethod
-    async def create_async_generator(
-        cls, model: str, messages: Messages, **kwargs: Any
-    ) -> AsyncResult:
-        auth_result = cls._explicit_auth(kwargs)
-        if auth_result is None:
-            async for chunk in super().create_async_generator(
-                model, messages, **kwargs
-            ):
-                yield chunk
-            return
-        # Caller-supplied credentials are used only for this request: no
-        # browser launch, and the persisted auth cache is neither read
-        # (a stale cached login must not shadow them) nor written/reset
-        # (they must not leak into later requests, and a rejection
-        # propagates instead of silently falling back to the browser).
-        # Mirrors the DeepSeek explicit-auth pattern.
-        response = cls.create_authed(
-            model, messages, auth_result=auth_result, **kwargs
-        )
-        timeout = (
-            kwargs.get("stream_timeout")
-            if cls.use_stream_timeout
-            else kwargs.get("timeout")
-        )
-        try:
-            while True:
-                try:
-                    yield await asyncio.wait_for(response.__anext__(), timeout=timeout)
-                except TimeoutError as error:
-                    raise TimeoutError(
-                        "The operation timed out after {} seconds in {}".format(
-                            timeout, cls.__name__
-                        )
-                    ) from error
-                except StopAsyncIteration:
-                    break
-        finally:
-            # create_authed is an async generator; AsyncIterator has no aclose().
-            await getattr(response, "aclose")()
 
     @classmethod
     async def on_auth_async(

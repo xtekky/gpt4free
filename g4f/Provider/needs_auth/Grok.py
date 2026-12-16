@@ -19,7 +19,7 @@ from ...providers.response import (
 from ...requests import StreamSession, get_nodriver_session, DEFAULT_HEADERS
 from ...errors import MissingAuthError
 from ... import debug
-from ..base_provider import AsyncAuthedProvider, ProviderModelMixin
+from ..base_provider import ExplicitAuthMixin, ProviderModelMixin
 from ..helper import format_prompt, get_last_user_message
 
 class Conversation(JsonConversation):
@@ -36,7 +36,7 @@ class Conversation(JsonConversation):
         self.initial_leaf_id = initial_leaf_id
         self.active_response_id = active_response_id
 
-class Grok(AsyncAuthedProvider, ProviderModelMixin):
+class Grok(ExplicitAuthMixin, ProviderModelMixin):
     label = "Grok AI"
     url = "https://grok.com"
     cookie_domain = ".grok.com"
@@ -133,66 +133,14 @@ class Grok(AsyncAuthedProvider, ProviderModelMixin):
         ``sso`` cannot authenticate, so the browser login stays in charge.
         """
         cookies = dict(kwargs.get("cookies") or {})
-        token = kwargs.get("token") or kwargs.get("api_key")
-        if isinstance(token, str) and token.strip():
-            cookies.setdefault("sso", token.strip())
+        token = cls._explicit_token(kwargs)
+        if token is not None:
+            cookies.setdefault("sso", token)
         if not (cookies.get("sso") or cookies.get("sso_rw")):
             return None
-        headers = dict(DEFAULT_HEADERS)
-        headers["referer"] = cls.url + "/"
-        headers.update(
-            {
-                str(key).lower(): value
-                for key, value in (kwargs.get("headers") or {}).items()
-            }
+        return cls._explicit_auth_result(
+            kwargs, cookies=cookies, referer=cls.url + "/"
         )
-        auth_result = AuthResult(
-            headers=headers, cookies=cookies, impersonate="chrome"
-        )
-        if kwargs.get("proxy"):
-            auth_result.proxy = kwargs["proxy"]
-        return auth_result
-
-    @classmethod
-    async def create_async_generator(
-        cls, model: str, messages: Messages, **kwargs: Any
-    ) -> AsyncResult:
-        auth_result = cls._explicit_auth(kwargs)
-        if auth_result is None:
-            async for chunk in super().create_async_generator(
-                model, messages, **kwargs
-            ):
-                yield chunk
-            return
-        # Caller-supplied credentials are used only for this request: no
-        # browser launch, and the persisted auth cache is neither read
-        # (a stale cached login must not shadow them) nor written/reset
-        # (they must not leak into later requests, and a rejection
-        # propagates instead of silently falling back to the browser).
-        # Mirrors the DeepSeek explicit-auth pattern.
-        response = cls.create_authed(
-            model, messages, auth_result=auth_result, **kwargs
-        )
-        timeout = (
-            kwargs.get("stream_timeout")
-            if cls.use_stream_timeout
-            else kwargs.get("timeout")
-        )
-        try:
-            while True:
-                try:
-                    yield await asyncio.wait_for(response.__anext__(), timeout=timeout)
-                except TimeoutError as error:
-                    raise TimeoutError(
-                        "The operation timed out after {} seconds in {}".format(
-                            timeout, cls.__name__
-                        )
-                    ) from error
-                except StopAsyncIteration:
-                    break
-        finally:
-            # create_authed is an async generator; AsyncIterator has no aclose().
-            await getattr(response, "aclose")()
 
     @classmethod
     async def on_auth_async(cls, proxy: Optional[str] = None, **kwargs: Any) -> AsyncIterator[Any]:
