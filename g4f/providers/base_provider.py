@@ -11,7 +11,6 @@ import threading
 import typing
 from typing import Any, AsyncIterator, Callable, Iterator, Optional, Union, cast
 from pathlib import Path
-from aiohttp import ClientSession
 
 NoneType = type(None)
 
@@ -335,6 +334,8 @@ class AsyncGeneratorProvider(AbstractProvider):
             raise NotImplementedError(
                 f"{cls.__name__} does not implement get_quota method"
             )
+        from aiohttp import ClientSession
+
         async with ClientSession() as session:
             async with session.get(cls.quota_url, headers={"Authorization": f"Bearer {api_key}"} if api_key else None) as response:
                 await raise_for_status(response)
@@ -347,6 +348,8 @@ class AsyncGeneratorProvider(AbstractProvider):
         if cls.quota_url:
             return {"url": cls.quota_url, "status": 0, "ok": True, "quota": await cls.get_quota(api_key=api_key)}
         try:
+            from aiohttp import ClientSession
+
             async with ClientSession() as session:
                 async with session.get(url, headers={"Authorization": f"Bearer {api_key}"} if api_key else None) as response:
                     result = {"url": url, "status": response.status, "ok": response.ok}

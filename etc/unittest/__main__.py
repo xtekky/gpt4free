@@ -101,6 +101,7 @@ from .test_antigravity_tools import *
 from .test_cdp_parallel import *
 from .test_cdp_webview_container import *
 from .test_client_factory import *
+from .test_lazy_imports import *
 from .test_desktop_install import *
 from .test_discord_bot import *
 from .test_files import *

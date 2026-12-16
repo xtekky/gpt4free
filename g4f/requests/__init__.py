@@ -1,75 +1,229 @@
+"""HTTP/browser request helpers.
+
+The heavy backends (curl_cffi, the CDP browser stack and everything it
+pulls in, webview, platformdirs) are loaded lazily on first attribute
+access (PEP 562). Importing this package -- which every provider does
+transitively, e.g. via ``g4f.requests.raise_for_status`` -- must stay
+cheap: it used to drag in curl_cffi, the MCP server, pydantic and
+``requests`` before user code ran. Public names and the
+missing-dependency fallbacks are unchanged; they resolve on demand and
+are cached in the module namespace, so ``mock.patch`` on them behaves
+as before.
+"""
+
 from __future__ import annotations
 
 import asyncio
 import json
 from contextlib import asynccontextmanager
-from http.cookies import Morsel
-from typing import Any, AsyncIterator, Awaitable, Callable, Coroutine, Iterator, Optional
+from importlib import import_module
+from typing import TYPE_CHECKING, Any, AsyncIterator, Awaitable, Callable, Coroutine, Iterator, Optional
 from urllib.parse import urlparse
 
-try:
-    from curl_cffi.requests import Session, Response as Response
-    from .curl_cffi import StreamResponse as StreamResponse, StreamSession as StreamSession, FormData as FormData
+from .. import debug
+from ..errors import MissingRequirementsError
+# Eager, unlike the names below: this leaf module is cheap, and the
+# package attribute must be the function -- if it were lazy, importing
+# the ``raise_for_status`` submodule (which base_provider does) would
+# leave the module itself bound to this name and
+# ``from g4f.requests import raise_for_status`` would get the module.
+from .raise_for_status import raise_for_status as raise_for_status
+from ..typing import Cookies
 
-    has_curl_cffi = True
-except ImportError:
-    from .aiohttp import StreamResponse as StreamResponse, StreamSession as StreamSession, FormData as FormData  # type: ignore[assignment]  # backend fallback
+if TYPE_CHECKING:
+    import webview as webview
+    from curl_cffi.requests import Response as Response
+    from curl_cffi.requests import Session as Session
+    from platformdirs import user_config_dir as user_config_dir
 
-    class Response:  # type: ignore[no-redef]  # fallback when curl_cffi is missing
-        pass
+    from ..cookies import BrowserConfig as BrowserConfig
+    from ..cookies import get_cookies_dir as get_cookies_dir
+    from .aiohttp import close_shared_connectors as close_shared_connectors
+    from .aiohttp import get_shared_connector as get_shared_connector
+    from .cdp import CDPSession as CDPSession
+    from .cdp_browser import CDPBrowser as CDPBrowser
+    from .cdp_browser import CDPElement as CDPElement
+    from .cdp_browser import CDPTab as CDPTab
+    from .cdp_browser import CookieParam as CookieParam
+    from .cdp_browser import _CdpShim as _cdp
+    from .cdp_browser import get_cookie_params_from_dict as _get_cookie_params_from_dict_cdp
+    from .curl_cffi import FormData as FormData
+    from .curl_cffi import StreamResponse as StreamResponse
+    from .curl_cffi import StreamSession as StreamSession
+    from .defaults import DEFAULT_HEADERS as DEFAULT_HEADERS
+    from .defaults import WEBVIEW_HAEDERS as WEBVIEW_HAEDERS
 
-    has_curl_cffi = False
-try:
-    import webview
+    Browser = CDPBrowser
+    has_cdp: bool
+    has_curl_cffi: bool
+    has_platformdirs: bool
+    has_webview: bool
 
-    has_webview = True
-except ImportError:
-    has_webview = False
-try:
-    from platformdirs import user_config_dir
+__all__ = [
+    "Browser",
+    "BrowserConfig",
+    "CDPBrowser",
+    "CDPElement",
+    "CDPSession",
+    "CDPTab",
+    "CookieParam",
+    "DEFAULT_HEADERS",
+    "FormData",
+    "Response",
+    "Session",
+    "StreamResponse",
+    "StreamSession",
+    "WEBVIEW_HAEDERS",
+    "clear_cookies_for_url",
+    "close_shared_connectors",
+    "get_args_from_cdp",
+    "get_args_from_nodriver",
+    "get_args_from_webview",
+    "get_cookie_params_from_dict",
+    "get_cookies_dir",
+    "get_nodriver",
+    "get_nodriver_session",
+    "get_shared_connector",
+    "has_cdp",
+    "has_curl_cffi",
+    "has_platformdirs",
+    "has_webview",
+    "iter_lines",
+    "merge_cookies",
+    "raise_for_status",
+    "set_browser_executable_path",
+    "sse_stream",
+    "user_config_dir",
+    "webview",
+]
 
-    has_platformdirs = True
-except ImportError:
-    has_platformdirs = False
-try:
-    from .cdp import CDPSession
+# name -> (module, attribute) resolved with import_module on first access.
+_SIMPLE_LAZY: dict[str, tuple[str, str]] = {
+    "Browser": (".cdp_browser", "CDPBrowser"),
+    "BrowserConfig": ("..cookies", "BrowserConfig"),
+    "CDPBrowser": (".cdp_browser", "CDPBrowser"),
+    "CDPElement": (".cdp_browser", "CDPElement"),
+    "CDPTab": (".cdp_browser", "CDPTab"),
+    "CookieParam": (".cdp_browser", "CookieParam"),
+    "DEFAULT_HEADERS": (".defaults", "DEFAULT_HEADERS"),
+    "WEBVIEW_HAEDERS": (".defaults", "WEBVIEW_HAEDERS"),
+    "_cdp": (".cdp_browser", "_CdpShim"),
+    "_get_cookie_params_from_dict_cdp": (".cdp_browser", "get_cookie_params_from_dict"),
+    "close_shared_connectors": (".aiohttp", "close_shared_connectors"),
+    "get_cookies_dir": ("..cookies", "get_cookies_dir"),
+    "get_shared_connector": (".aiohttp", "get_shared_connector"),
+}
 
-    has_cdp = True
-except ImportError:
-    has_cdp = False
-
-from .cdp_browser import (
-    CDPBrowser,
-    CDPTab as CDPTab,
-    CDPElement,
-    CookieParam,
-    _CdpShim as _cdp,
-    get_cookie_params_from_dict as _get_cookie_params_from_dict_cdp,
+# Names provided by the curl_cffi backend, or by the aiohttp fallback
+# when curl_cffi is not installed.
+_BACKEND_LAZY = frozenset(
+    {"FormData", "Response", "Session", "StreamResponse", "StreamSession", "has_curl_cffi"}
 )
 
-Browser = CDPBrowser
+# name -> (module, attribute or None for the module itself, has_* flag).
+# A missing optional dependency makes the flag False and the value name
+# raise AttributeError, exactly as the old eager try/except imports did.
+_OPTIONAL_LAZY: dict[str, tuple[str, Optional[str], str]] = {
+    "CDPSession": (".cdp", "CDPSession", "has_cdp"),
+    "has_cdp": (".cdp", "CDPSession", "has_cdp"),
+    "has_platformdirs": ("platformdirs", "user_config_dir", "has_platformdirs"),
+    "has_webview": ("webview", None, "has_webview"),
+    "user_config_dir": ("platformdirs", "user_config_dir", "has_platformdirs"),
+    "webview": ("webview", None, "has_webview"),
+}
 
-from .. import debug
-from .raise_for_status import raise_for_status as raise_for_status
-from ..errors import MissingRequirementsError
-from ..typing import Cookies
-from ..cookies import BrowserConfig as BrowserConfig, get_cookies_dir
-from .defaults import DEFAULT_HEADERS as DEFAULT_HEADERS, WEBVIEW_HAEDERS
-from .aiohttp import get_shared_connector, close_shared_connectors
 
-if not has_curl_cffi:
+def _load_backend() -> dict[str, Any]:
+    try:
+        curl_requests = import_module("curl_cffi.requests")
+        curl_backend = import_module(".curl_cffi", __package__)
+    except ImportError:
+        aiohttp_backend = import_module(".aiohttp", __package__)
 
-    class Session:  # type: ignore[no-redef]  # fallback when curl_cffi is missing
-        def __init__(self, **kwargs: Any) -> None:
-            raise MissingRequirementsError(
-                'Install "curl_cffi" package | pip install -U curl_cffi'
-            )
+        class Response:  # fallback when curl_cffi is missing
+            pass
+
+        class Session:  # fallback when curl_cffi is missing
+            def __init__(self, **kwargs: Any) -> None:
+                raise MissingRequirementsError(
+                    'Install "curl_cffi" package | pip install -U curl_cffi'
+                )
+
+        return {
+            "FormData": aiohttp_backend.FormData,
+            "Response": Response,
+            "Session": Session,
+            "StreamResponse": aiohttp_backend.StreamResponse,
+            "StreamSession": aiohttp_backend.StreamSession,
+            "has_curl_cffi": False,
+        }
+    return {
+        "FormData": curl_backend.FormData,
+        "Response": curl_requests.Response,
+        "Session": curl_requests.Session,
+        "StreamResponse": curl_backend.StreamResponse,
+        "StreamSession": curl_backend.StreamSession,
+        "has_curl_cffi": True,
+    }
+
+
+def _load_optional(name: str) -> Any:
+    module_name, attribute, flag = _OPTIONAL_LAZY[name]
+    try:
+        module = import_module(module_name, __package__)
+        value = module if attribute is None else getattr(module, attribute)
+    except ImportError:
+        globals()[flag] = False
+        if name == flag:
+            return False
+        raise AttributeError(
+            f"module {__name__!r} has no attribute {name!r}"
+        ) from None
+    globals()[flag] = True
+    if attribute is not None:
+        globals()[attribute] = value
+    else:
+        globals()[name] = value
+    return True if name == flag else value
+
+
+def __getattr__(name: str) -> Any:
+    if name in _SIMPLE_LAZY:
+        module_name, attribute = _SIMPLE_LAZY[name]
+        value = getattr(import_module(module_name, __package__), attribute)
+    elif name in _BACKEND_LAZY:
+        loaded = _load_backend()
+        globals().update(loaded)
+        return loaded[name]
+    elif name in _OPTIONAL_LAZY:
+        return _load_optional(name)
+    else:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    return sorted(
+        set(globals()) | set(_SIMPLE_LAZY) | set(_BACKEND_LAZY) | set(_OPTIONAL_LAZY)
+    )
+
+
+def _resolve(name: str) -> Any:
+    """Resolve a lazy name from inside this module.
+
+    A value already in the module namespace wins, so a ``mock.patch``
+    replacement is honoured instead of triggering the real load.
+    """
+    if name in globals():
+        return globals()[name]
+    return __getattr__(name)
 
 
 async def get_args_from_webview(url: str) -> dict[str, Any]:
-    if not has_webview:
+    if not _resolve("has_webview"):
         raise MissingRequirementsError('Install "webview" package')
-    window = webview.create_window("", url, hidden=True)
+    window = _resolve("webview").create_window("", url, hidden=True)
     await asyncio.sleep(2)
     body = None
     while body is None:
@@ -79,7 +233,7 @@ async def get_args_from_webview(url: str) -> dict[str, Any]:
         except Exception:
             ...
     headers = {
-        **WEBVIEW_HAEDERS,
+        **_resolve("WEBVIEW_HAEDERS"),
         "User-Agent": window.evaluate_js("this.navigator.userAgent"),
         "Accept-Language": window.evaluate_js("this.navigator.language"),
         "Referer": window.real_url,
@@ -94,7 +248,7 @@ def get_cookie_params_from_dict(
     cookies: Cookies, url: Optional[str] = None, domain: Optional[str] = None
 ) -> list[CookieParam]:
     return [
-        CookieParam.from_json(
+        _resolve("CookieParam").from_json(
             {"name": key, "value": value, "url": url, "domain": domain}
         )
         for key, value in cookies.items()
@@ -120,7 +274,7 @@ async def clear_cookies_for_url(
             if c.get("name") in ignore_cookies:
                 continue
             await tab.send(
-                _cdp.network.delete_cookies(
+                _resolve("_cdp").network.delete_cookies(
                     name=c.get("name"),
                     domain=dom,
                     path=c.get("path"),
@@ -180,7 +334,7 @@ async def get_args_from_nodriver(
         if callback is not None:
             await callback(page)
         result = await asyncio.wait_for(
-            page.send(_cdp.network.get_cookies([url])), timeout=timeout
+            page.send(_resolve("_cdp").network.get_cookies([url])), timeout=timeout
         )
         for c in result.get("cookies", []):
             cookies[c["name"]] = c["value"]
@@ -188,7 +342,7 @@ async def get_args_from_nodriver(
             "impersonate": "chrome",
             "cookies": cookies,
             "headers": {
-                **DEFAULT_HEADERS,
+                **_resolve("DEFAULT_HEADERS"),
                 "user-agent": user_agent,
                 "referer": f"{url.rstrip('/')}/",
             },
@@ -206,11 +360,11 @@ async def get_args_from_cdp(
     headless: Optional[bool] = None,
 ) -> dict[str, Any]:
     """Use the lightweight CDP client to get auth cookies and user-agent."""
-    if not has_cdp:
+    if not _resolve("has_cdp"):
         raise MissingRequirementsError("Missing CDP requirements")
 
     debug.log(f"Open CDP session with url: {url}")
-    session = CDPSession(user_data_dir=user_data_dir, headless=headless)
+    session = _resolve("CDPSession")(user_data_dir=user_data_dir, headless=headless)
     await session.start()
 
     try:
@@ -236,7 +390,7 @@ async def get_args_from_cdp(
             "impersonate": "chrome",
             "cookies": cookies,
             "headers": {
-                **DEFAULT_HEADERS,
+                **_resolve("DEFAULT_HEADERS"),
                 "user-agent": user_agent,
                 "referer": f"{url.rstrip('/')}/",
             },
@@ -303,7 +457,7 @@ def _make_cdp_on_stop(
     return on_stop
 
 def set_browser_executable_path(browser_executable_path: str) -> None:
-    BrowserConfig.executable_path = browser_executable_path
+    _resolve("BrowserConfig").executable_path = browser_executable_path
 
 async def get_nodriver(
     proxy: Optional[str] = None,
@@ -318,7 +472,7 @@ async def get_nodriver(
     ``browser.get(url)`` call opens an independent tab — so tabs run in
     parallel without serialising on a lock.
     """
-    if not has_cdp:
+    if not _resolve("has_cdp"):
         raise MissingRequirementsError(
             'Chrome/Chromium/Edge executable not found. Install Google Chrome.'
         )
@@ -344,8 +498,9 @@ async def get_nodriver(
         # No shared browser yet — create one under the lock so concurrent
         # first callers share it instead of overwriting each other's
         # wrapper (and refcount). Creation is cheap; tabs open later.
-        headless = kwargs.get("headless", BrowserConfig.headless if BrowserConfig.headless is not None else True)
-        browser = CDPBrowser(
+        browser_config = _resolve("BrowserConfig")
+        headless = kwargs.get("headless", browser_config.headless if browser_config.headless is not None else True)
+        browser = _resolve("CDPBrowser")(
             headless=headless, proxy=proxy, user_data_dir=user_data_dir,
             browser_args=browser_args,
         )
@@ -353,7 +508,7 @@ async def get_nodriver(
     debug.log(f"CDP: Started shared browser for {ud_key} (#1 active)")
 
     on_stop = _make_cdp_on_stop(ud_key, browser)
-    BrowserConfig.stop_browser = on_stop  # type: ignore[method-assign]  # per-browser cleanup hook
+    browser_config.stop_browser = on_stop  # per-browser cleanup hook
     return browser, on_stop
 
 @asynccontextmanager

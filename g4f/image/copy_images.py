@@ -8,11 +8,9 @@ import base64
 from datetime import datetime
 from typing import Any, Optional, AsyncIterator
 from urllib.parse import quote
-from aiohttp import ClientSession, ClientError, ClientTimeout
 from urllib.parse import urlparse
 
 from ..typing import Optional, Cookies, Union
-from ..requests.aiohttp import get_connector
 from ..image import MEDIA_TYPE_MAP, EXTENSIONS_MAP, is_safe_url
 from ..files import secure_filename as secure_filename
 from ..providers.response import ImageResponse, AudioResponse, VideoResponse, quote_url
@@ -161,6 +159,10 @@ async def copy_media(
     Download and store images/videos locally with Unicode-safe filenames.
     Returns list of relative media URLs ((url, path) pairs with return_target).
     """
+    from aiohttp import ClientError, ClientSession, ClientTimeout
+
+    from ..requests.aiohttp import get_connector
+
     ensure_media_dir()
     dest_dir = get_media_dir()
     if thumbnail:
