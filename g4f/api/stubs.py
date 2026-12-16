@@ -187,6 +187,9 @@ class ErrorResponseModel(BaseModel):
 
 class ErrorResponseMessageModel(BaseModel):
     message: str
+    type: Optional[str] = None
+    param: Optional[str] = None
+    code: Optional[str] = None
 
 
 class FileResponseModel(BaseModel):
