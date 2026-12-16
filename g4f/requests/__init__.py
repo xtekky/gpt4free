@@ -264,19 +264,42 @@ def merge_cookies(cookies: Optional[Cookies], response: Any) -> Cookies:
 _shared_cdp_browsers: dict[str, tuple[Any, ...]] = {}  # user_data_dir -> (CDPBrowser, refcount)
 _shared_cdp_lock = asyncio.Lock()
 
-def _make_cdp_on_stop(user_data_dir: str) -> Callable[[], Coroutine[Any, Any, None]]:
-    """Create an on_stop callback that releases the shared CDP browser ref."""
+def _make_cdp_on_stop(
+    user_data_dir: str, browser: Any
+) -> Callable[[], Coroutine[Any, Any, None]]:
+    """Create an on_stop callback that releases one shared CDP browser ref.
+
+    Each callback releases exactly once — a double stop must not steal
+    another holder's reference. When the last holder stops, the wrapper's
+    tabs are closed: several providers only call stop_browser() and never
+    close their page, and an unclosed tab keeps the CDPSession refcount
+    above zero so the idle timer (G4F_BROWSER_IDLE_TIMEOUT) never starts
+    and the Chrome window stays open forever (#3604).
+    """
+    stopped = False
+
     async def on_stop() -> None:
+        nonlocal stopped
+        if stopped:
+            return
+        stopped = True
+        last_browser = None
         async with _shared_cdp_lock:
-            if user_data_dir in _shared_cdp_browsers:
-                browser, refcount = _shared_cdp_browsers[user_data_dir]
-                refcount -= 1
+            current = _shared_cdp_browsers.get(user_data_dir)
+            if current is not None and current[0] is browser:
+                refcount = current[1] - 1
                 if refcount <= 0:
                     del _shared_cdp_browsers[user_data_dir]
+                    last_browser = browser
                     debug.log(f"CDP: Released last browser ref for {user_data_dir}")
                 else:
                     _shared_cdp_browsers[user_data_dir] = (browser, refcount)
                     debug.log(f"CDP: Released browser ref (#{refcount} remaining for {user_data_dir})")
+        if last_browser is not None:
+            # Outside the lock: closing tabs releases their CDPSession
+            # references, which schedules the idle shutdown.
+            await last_browser.stop()
+
     return on_stop
 
 def set_browser_executable_path(browser_executable_path: str) -> None:
@@ -316,20 +339,20 @@ async def get_nodriver(
             refcount += 1
             _shared_cdp_browsers[ud_key] = (browser, refcount)
             debug.log(f"CDP: Acquired shared browser (#{refcount} active for {ud_key})")
-            return browser, _make_cdp_on_stop(ud_key)
+            return browser, _make_cdp_on_stop(ud_key, browser)
 
-    # No shared browser yet — create a new CDPBrowser
-    headless = kwargs.get("headless", BrowserConfig.headless if BrowserConfig.headless is not None else True)
-    browser = CDPBrowser(
-        headless=headless, proxy=proxy, user_data_dir=user_data_dir,
-        browser_args=browser_args,
-    )
-
-    async with _shared_cdp_lock:
+        # No shared browser yet — create one under the lock so concurrent
+        # first callers share it instead of overwriting each other's
+        # wrapper (and refcount). Creation is cheap; tabs open later.
+        headless = kwargs.get("headless", BrowserConfig.headless if BrowserConfig.headless is not None else True)
+        browser = CDPBrowser(
+            headless=headless, proxy=proxy, user_data_dir=user_data_dir,
+            browser_args=browser_args,
+        )
         _shared_cdp_browsers[ud_key] = (browser, 1)
     debug.log(f"CDP: Started shared browser for {ud_key} (#1 active)")
 
-    on_stop = _make_cdp_on_stop(ud_key)
+    on_stop = _make_cdp_on_stop(ud_key, browser)
     BrowserConfig.stop_browser = on_stop  # type: ignore[method-assign]  # per-browser cleanup hook
     return browser, on_stop
 

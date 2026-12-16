@@ -103,9 +103,16 @@ class BrowserConfig:
         cls.executable_path = os.environ.get(
             "G4F_BROWSER_EXECUTABLE_PATH", cls.executable_path
         )
-        cls.connection_timeout = float(
-            os.environ.get("G4F_BROWSER_CONNECTION_TIMEOUT", cls.connection_timeout)
-        )
+        # Empty (example.env) / invalid / non-positive values keep the
+        # default: 0 or nan would make every browser probe fail instantly.
+        raw_timeout = os.environ.get("G4F_BROWSER_CONNECTION_TIMEOUT")
+        if raw_timeout is not None and raw_timeout.strip():
+            try:
+                timeout = float(raw_timeout)
+            except ValueError:
+                timeout = cls.connection_timeout
+            if timeout > 0 and timeout != float("inf"):
+                cls.connection_timeout = timeout
         if cls.port:
             cls.port = int(cls.port)
             debug.log(f"Using browser: {cls.host}:{cls.port}")

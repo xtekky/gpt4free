@@ -85,10 +85,10 @@ default-on feature. The tables note which is which.
 | `G4F_BROWSER_CONNECTION_TIMEOUT` | Seconds to wait when probing the CDP endpoint | `0.25` | `g4f/cookies.py` |
 | `G4F_BROWSER_DISABLE_WEB_SECURITY` | `1`/`true`/`yes`: launch Chrome with web security disabled | `False` | `g4f/cookies.py` |
 | `G4F_BROWSER_IMPERSONATE` | Browser profile to impersonate | `chrome` | `g4f/cookies.py` |
-| `G4F_BROWSER_IDLE_TIMEOUT` | Seconds to keep the shared browser open with zero tabs (`0` closes immediately) | `60` | `g4f/requests/cdp.py` |
+| `G4F_BROWSER_IDLE_TIMEOUT` | Seconds to keep the shared browser open with zero tabs (`0` closes immediately; a configured `G4F_BROWSER_PORT` browser is external and never closed) | `60` | `g4f/requests/cdp.py` |
 | `G4F_BROWSER_LIGHTPANDA_PATH` | Path to a Lightpanda binary | `<config dir>/browser/lightpanda`, else `lightpanda` on `PATH` | `g4f/requests/cdp.py` |
 | `G4F_LOGIN_URL` | Login URL handed to the client in `RequestLogin` chunks instead of the provider's own | `""` (provider default) | several providers, e.g. `g4f/Provider/free/CopilotLeagcy.py`, `g4f/Provider/needs_auth/Gemini.py` |
-| `G4F_LOGIN_TIMEOUT` | Seconds to wait for a browser login (OpenAI account) | `300` | `g4f/Provider/needs_auth/OpenaiChat.py` |
+| `G4F_LOGIN_TIMEOUT` | Seconds to wait for a browser login (OpenAI account; `0` gives up immediately, invalid/negative/`nan`/`inf` fall back to the default) | `300` | `g4f/Provider/needs_auth/OpenaiChat.py` |
 | `G4F_GEMINI_LOGIN` | `1`/`true`/`yes`: ask for a Google login even on a first Gemini turn | off | `g4f/Provider/needs_auth/Gemini.py` |
 | `G4F_GEMINI_CDP_LOGIN` | `1`/`true`/`yes`: force "a visible CDP browser is available for Gemini login" | auto-detected | `g4f/Provider/needs_auth/Gemini.py` |
 | `G4F_CONTAINER` | `1`: running inside the Android app's container (set by the app) | — | `g4f/requests/cdp.py` |
@@ -104,7 +104,7 @@ default-on feature. The tables note which is which.
 | `G4F_SANDBOX` | `1`/`0` (also `true`/`yes`/`on`, `false`/`no`/`off`): force the sandbox/container detection result | auto-detected | `g4f/mcp/sandbox.py` |
 | `G4F_MCP_SAFE_MODE` | Force MCP safe mode on/off with the same boolean values | auto (off in a sandbox, on on a host) | `g4f/mcp/sandbox.py` |
 | `G4F_MCP_SHELL` | Force the MCP `shell_execute` tool on/off | auto (on in a sandbox) | `g4f/mcp/sandbox.py` |
-| `G4F_MCP_BROWSER_IDLE_TIMEOUT` | Seconds the MCP browser tools keep their shared CDP tab open (`0` disables auto-close) | `300` | `g4f/mcp/tools.py` |
+| `G4F_MCP_BROWSER_IDLE_TIMEOUT` | Seconds the MCP browser tools keep their shared CDP tab open (`0` disables auto-close; invalid/negative/`nan`/`inf` fall back to the default) | `300` | `g4f/mcp/tools.py` |
 | `G4F_MOBILE_MCP` | `1`/`true`/`yes`/`on`: bridge the Android app's native MobileActions MCP server (set by the app) | off | `g4f/mcp/mobile.py`, `g4f/gui/server/mobile_bootstrap.py` |
 | `G4F_MOBILE_MCP_URL` | Endpoint of that native MCP server | `http://127.0.0.1:1338/mcp` | `g4f/mcp/mobile.py`, `g4f/gui/server/mobile_bootstrap.py` |
 | `G4F_DISABLE_PA_AUTO_DOWNLOAD` | `1`/`true`/`yes`: don't auto-download PA providers at startup | download on | `g4f/mcp/pa_downloader.py` |
