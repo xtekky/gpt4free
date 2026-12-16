@@ -1,7 +1,7 @@
 """Providers added for issue #3547 ("New providers").
 
 AIHorde is anonymous (documented ``0000000000`` key); Requesty,
-BlazeAPI and AIHubMix are OpenAI-compatible gateways that need a
+BlazeAPI, AIHubMix, VoidAI and ZenMux are OpenAI-compatible gateways that need a
 user API key but publish their model catalogue without auth.
 All transport is faked; no network access.
 """
@@ -25,18 +25,22 @@ AIHorde = ProviderLoader.from_name("AIHorde")
 AIHubMix = ProviderLoader.from_name("AIHubMix")
 BlazeAPI = ProviderLoader.from_name("BlazeAPI")
 Requesty = ProviderLoader.from_name("Requesty")
+VoidAI = ProviderLoader.from_name("VoidAI")
+ZenMux = ProviderLoader.from_name("ZenMux")
 
 EXTRA_PROVIDERS = {
     "AIHubMix": (AIHubMix, "https://aihubmix.com/v1", "AIHUBMIX_API_KEY"),
     "BlazeAPI": (BlazeAPI, "https://api.blazeapi.org/free/v1", "BLAZEAPI_API_KEY"),
     "Requesty": (Requesty, "https://router.requesty.ai/v1", "REQUESTY_API_KEY"),
+    "VoidAI": (VoidAI, "https://api.voidai.app/v1", "VOIDAI_API_KEY"),
+    "ZenMux": (ZenMux, "https://zenmux.ai/api/v1", "ZENMUX_API_KEY"),
 }
 
 
 class TestIssue3547Providers(unittest.TestCase):
     def setUp(self):
         self._models_patches = []
-        for provider in (AIHorde, AIHubMix, BlazeAPI, Requesty):
+        for provider in (AIHorde, AIHubMix, BlazeAPI, Requesty, VoidAI, ZenMux):
             patcher = patch.object(provider, "models", {})
             patcher.start()
             self._models_patches.append(patcher)
