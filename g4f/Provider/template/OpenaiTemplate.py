@@ -8,6 +8,7 @@ from ..helper import filter_none, format_media_prompt
 from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
 from ...typing import Union, AsyncResult, Messages, MediaListType
 from ...requests import StreamSession, StreamResponse, raise_for_status, sse_stream
+from ...requests.pass_hop import add_pass_hop
 from ...tools.tool_support import normalize_stream_tool_calls
 from ...image import use_aspect_ratio
 from ...image.copy_images import save_response_media
@@ -179,9 +180,10 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
                 ):
                     raise ValueError("Invalid API key for the specified base_url.")
 
+                # Plain requests, not StreamSession: add the loop guard here.
                 response = requests.get(
                     f"{base_url}/models",
-                    headers=cls.get_headers(False, api_key),
+                    headers=add_pass_hop(base_url, cls.get_headers(False, api_key)),
                     verify=cls.ssl,
                     timeout=timeout,
                 )

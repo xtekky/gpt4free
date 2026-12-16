@@ -21,6 +21,7 @@ from typing import AsyncIterator, Any, Optional
 
 from .defaults import DEFAULT_HEADERS, has_brotli
 from .tracking import start_request
+from .pass_hop import add_pass_hop
 from ..errors import MissingRequirementsError
 
 _loop_connectors: weakref.WeakKeyDictionary[
@@ -69,6 +70,8 @@ def get_ssl_context(ca_bundle: Optional[str] = None) -> Optional[ssl.SSLContext]
 
 
 async def _on_request_start(session: ClientSession, trace_config_ctx: Any, params: Any) -> None:
+    # aiohttp builds the request from this same headers object afterwards.
+    add_pass_hop(params.url, params.headers)
     trace_config_ctx.tracker = start_request(
         params.method, params.url, params.headers
     )

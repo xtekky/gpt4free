@@ -86,6 +86,7 @@ else:
 
 from g4f.requests import has_cdp
 from g4f.requests.tracking import add_request_sink
+from g4f.requests.pass_hop import PASS_HOP_HEADER, reset_pass_hop, set_pass_hop
 
 import g4f
 import g4f.debug
@@ -210,6 +211,30 @@ _SENSITIVE_HEADERS = {
 
 _request_log: deque[dict[str, Any]] = deque(maxlen=_MAX_LOG_ENTRIES)
 _log_id_counter: int = 0
+
+
+def _request_credits(request: Request) -> Optional[dict[str, Any]]:
+    """Credits the API worker reported for the caller, for /logs.
+
+    ``current`` is the balance (cake cents) or the tokens left (signed-in
+    tier), ``used`` what this request is charged (cents) or what the tier
+    window has used (tokens). ``None`` when the worker sent nothing.
+    """
+    current = request.headers.get("x-credits")
+    if current is None:
+        return None
+
+    def number(value: Optional[str]) -> Optional[float]:
+        try:
+            return float(value) if value is not None else None
+        except ValueError:
+            return None
+
+    return {
+        "current": number(current),
+        "used": number(request.headers.get("x-credits-used")),
+        "unit": request.headers.get("x-credits-unit") or None,
+    }
 
 
 def _sanitize_headers(headers: dict[str, Any]) -> dict[str, Any]:
@@ -558,7 +583,7 @@ tbody tr:hover td{background:#161b22}
 <div class="table-wrap"><table>
   <thead><tr>
     <th>#</th><th>Time (UTC)</th><th>Dir</th><th>Method</th><th>Path / URL</th>
-    <th>Status</th><th>ms</th><th>User</th><th>Body</th>
+    <th>Status</th><th>ms</th><th>User</th><th>Credits</th><th>Body</th>
   </tr></thead>
   <tbody id="tb"></tbody>
 </table></div>
@@ -580,6 +605,9 @@ tbody tr:hover td{background:#161b22}
 var all=[], timer=null;
 function sc(s){return (s>=500||s===0)?'s5':s>=400?'s4':s>=300?'s3':'s2';}
 function btag(e){if(e.streaming&&e.response_body==null)return\'<span class="tag tag-sse">SSE&hellip;</span>\';if(e.response_body!=null)return\'<span class="tag tag-body">\'+(e.streaming?\'SSE\':\'body\')+\'</span>\';return\'<span class="tag tag-empty">&ndash;</span>\';}
+function num(v){if(v==null)return\'?\';return(Math.round(v*1e4)/1e4).toLocaleString();}
+function cred(c){if(!c)return\'\';var u=c.unit===\'cents\'?\'\u00a2\':c.unit===\'tokens\'?\' tok\':\'\';return num(c.current)+u+\' / \'+num(c.used)+u+\' used\';}
+function credTitle(c){if(!c)return\'\';return c.unit===\'tokens\'?\'Tokens left in the tier window / used in the window\':\'Cake credit before this request / charged for it\';}
 function esc(s){return String(s??\'\'). replace(/&/g,\'&amp;\').replace(/</g,\'&lt;\').replace(/>/g,\'&gt;\');}
 function fmt(v){if(v==null)return\'(empty)\';if(typeof v===\'object\')return JSON.stringify(v,null,2);return String(v);}
 async function load(){
@@ -588,7 +616,7 @@ async function load(){
 }
 function render(){
   var q=document.getElementById(\'q\').value.trim().toLowerCase();
-  var rows=q?all.filter(function(e){return(e.method+\' \'+e.path+\' \'+(e.url||\'\')+\' \'+(e.host||\'\')+\' \'+e.status+\' \'+(e.direction||\'\')+\' \'+(e.user||\'\')).toLowerCase().includes(q);}):all;
+  var rows=q?all.filter(function(e){return(e.method+\' \'+e.path+\' \'+(e.url||\'\')+\' \'+(e.host||\'\')+\' \'+e.status+\' \'+(e.direction||\'\')+\' \'+(e.user||\'\')+\' \'+cred(e.credits)).toLowerCase().includes(q);}):all;
   document.getElementById(\'meta\').textContent=rows.length+\' / \'+all.length+\' entries\';
   document.getElementById(\'tb\').innerHTML=rows.map(function(e){
     var t=(e.timestamp||\'\').replace(\'T\',\' \').replace(\'Z\',\'\');
@@ -604,6 +632,7 @@ function render(){
       \'<td class="\'+sc(e.status)+\'">\'+status+\'</td>\'+
       \'<td style="color:#8b949e">\'+e.duration_ms+\'</td>\'+
       \'<td style="color:#6e7681">\'+esc(e.user||\'\')+\'</td>\'+
+      \'<td style="color:#e3b341" title="\'+esc(credTitle(e.credits))+\'">\'+esc(cred(e.credits))+\'</td>\'+
       \'<td>\'+btag(e)+\'</td>\'+
       \'</tr>\';
   }).join(\'\');
@@ -621,7 +650,7 @@ function detail(id){
   if(!e)return;
   var target=e.url||(e.path+(e.query?\'?\'+e.query:\'\'));
   document.getElementById(\'mtitle\').textContent=\'#\'+e.id+\'  \'+e.method+\' \'+target+\' \u2192 \'+(e.status===0?\'ERR\':e.status)+\'  (\'+e.duration_ms+\'ms)\';
-  var req=\'\';
+  var req=e.credits?\'Credits: \'+cred(e.credits)+\' (\'+credTitle(e.credits)+\')\\n\\n\':\'\';
   if(e.request_headers){req+=\'Headers:\\n\';for(var k in e.request_headers)req+=\'  \'+k+\': \'+e.request_headers[k]+\'\\n\';}
   var reqBodyKnown=e.request_body!=null;
   if(reqBodyKnown)req+=\'\\nBody:\\n\'+fmt(e.request_body);
@@ -782,6 +811,19 @@ def create_app() -> FastAPI:
     async def log_requests(
         request: Request, call_next: Callable[[Request], Awaitable[Any]]
     ) -> Any:
+        # Copied onto this request's own calls to g4f.space, so the worker
+        # can refuse to proxy them back here (see g4f/requests/pass_hop.py).
+        # call_next runs the app in a task that copies this context, so the
+        # value also holds while a streaming body is produced.
+        hop_token = set_pass_hop(request.headers.get(PASS_HOP_HEADER))
+        try:
+            return await _log_request(request, call_next)
+        finally:
+            reset_pass_hop(hop_token)
+
+    async def _log_request(
+        request: Request, call_next: Callable[[Request], Awaitable[Any]]
+    ) -> Any:
         global _log_id_counter
         path = request.url.path
         if (
@@ -894,6 +936,7 @@ def create_app() -> FastAPI:
                 "status": response.status_code,
                 "duration_ms": duration_ms,
                 "user": user or None,
+                "credits": _request_credits(request),
                 "direction": "incoming",
                 "streaming": is_streaming,
                 "request_headers": _sanitize_headers(dict(request.headers)),

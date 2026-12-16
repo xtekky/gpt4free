@@ -37,6 +37,7 @@ import inspect
 import json
 from ..cookies import BrowserConfig
 from .tracking import start_request
+from .pass_hop import add_pass_hop
 
 
 def _request_body_text(value: Any) -> Optional[str]:
@@ -164,6 +165,10 @@ if has_curl_cffi:
             ):
                 kwargs["multipart"] = kwargs.pop("data")
             """Create and return a StreamResponse object for the given HTTP request."""
+            hop = add_pass_hop(url, {})
+            if hop:
+                # New dict: the caller's headers may be reused for other hosts.
+                kwargs["headers"] = {**(kwargs.get("headers") or {}), **hop}
             body = kwargs.get("json")
             if body is None:
                 body = kwargs.get("data")
