@@ -102,6 +102,8 @@ class ProviderLoader:
         "AIHubMix",
         "BlazeAPI",
         "Requesty",
+        "VoidAI",
+        "ZenMux",
         "LLM7",
         "OpenCode",
         "OpenaiTemplate",

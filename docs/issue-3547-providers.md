@@ -1,6 +1,6 @@
 # Providers from issue #3547
 
-Four of the services requested in
+Six of the services requested in
 [#3547](https://github.com/xtekky/gpt4free/issues/3547) have a public,
 documented API and are implemented as OpenAI-compatible providers.
 The rest are login-walled chat UIs, paid-only gateways without a free
@@ -30,15 +30,18 @@ response = client.chat.completions.create(
 print(response.choices[0].message.content)
 ```
 
-## Requesty, BlazeAPI, AIHubMix (API key, free tier)
+## Requesty, BlazeAPI, AIHubMix, ZenMux, VoidAI (API key, free tier)
 
 OpenAI-compatible gateways that need a user API key; each has a free
 tier at the time of writing (Requesty: zero-priced models, 200
 requests/day; BlazeAPI: daily credits on the free endpoint; AIHubMix:
-account credits). Their model catalogues are public, so
-`get_models()` works without a key; generation requires one, passed to
-the client or set as `REQUESTY_API_KEY`, `BLAZEAPI_API_KEY` or
-`AIHUBMIX_API_KEY`.
+account credits; ZenMux: zero-priced models in its public catalogue,
+the default is one of them; VoidAI: 125,000 free credits/day, and its
+public catalogue marks the models the free plan may use). Their model
+catalogues are public, so `get_models()` works without a key;
+generation requires one, passed to the client or set as
+`REQUESTY_API_KEY`, `BLAZEAPI_API_KEY`, `AIHUBMIX_API_KEY`,
+`ZENMUX_API_KEY` or `VOIDAI_API_KEY`.
 
 ```python
 import os
@@ -56,3 +59,7 @@ print(response.choices[0].message.content)
 `BlazeAPI` targets the free base URL `https://api.blazeapi.org/free/v1`
 (not the paid catalogue); `AIHubMix` uses `https://aihubmix.com/v1`
 with the provider's `auto` route as default model.
+
+`ZenMux` uses `https://zenmux.ai/api/v1`; `VoidAI` uses
+`https://api.voidai.app/v1` with `gpt-4o-mini` (a free-plan model) as
+default.

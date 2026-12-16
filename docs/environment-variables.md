@@ -142,6 +142,7 @@ has auth-gated models, or has a `login_url`. `<PARENT>` is the provider's
 `POLLINATIONS_API_KEY`, `DEEPINFRA_API_KEY`, `TOGETHER_API_KEY`,
 `CHEAPERINFERENCE_API_KEY`, `APIROUTE_API_KEY`, `ORCAROUTER_API_KEY`,
 `REQUESTY_API_KEY`, `BLAZEAPI_API_KEY`, `AIHUBMIX_API_KEY`,
+`ZENMUX_API_KEY`, `VOIDAI_API_KEY`,
 `OLLAMA_API_KEY` and `OPENROUTERFREE_API_KEY` all work without being named
 in code. Two aliases are special-cased: `GeminiPro` falls back to
 `GEMINI_API_KEY`, and `OpenaiAPI` falls back to `OPENAI_API_KEY`. A key
