@@ -417,6 +417,33 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
         return updated
 
     @classmethod
+    def _auth_redirect_error(
+        cls, response: ClientResponse
+    ) -> MissingAuthError | None:
+        """MissingAuthError if *response* is a redirect, else None.
+
+        Every Gemini request passes explicit per-request cookies, which
+        win over Set-Cookie updates on each hop, so following Google's
+        login redirect for stale or rotated cookies loops until aiohttp
+        raises TooManyRedirects (#3607). Callers therefore request with
+        ``allow_redirects=False``, remember any cookie rotation from the
+        response first (see _remember_response_cookies, #3623), and turn
+        a redirect into this clear auth error instead. The Location
+        query string is dropped: it carries continue/state parameters
+        that do not belong in logs or API error responses.
+        """
+        if not 300 <= response.status < 400:
+            return None
+        location = response.headers.get("Location", "")
+        return MissingAuthError(
+            "Gemini redirected the request"
+            + (f" to {location.split('?', 1)[0]}" if location else "")
+            + ": the Google cookies are expired or invalid."
+            " Log in to gemini.google.com again and export"
+            " fresh cookies or a new .har file."
+        )
+
+    @classmethod
     def _raise_stream_error(cls, code: int, model: str) -> None:
         # 1096/1097 mean the session state behind the cached page
         # metadata (SNlM0e/f.sid) and account models no longer matches
@@ -613,19 +640,33 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
         data = {"f.req": json.dumps([[["otAQ7b", "[]", None, "generic"]]])}
         if cls._snlm0e:
             data["at"] = cls._snlm0e
-        async with session.post(
-            f"{cls.url}{prefix}/_/BardChatUi/data/batchexecute",
-            params=params,
-            headers=headers,
-            data=data,
-            cookies=cookies,
-        ) as response:
-            await raise_for_status(response)
-            status, registry = _parse_account_models(await response.text())
+        # Stop at redirects (#3607): retry once if the redirect rotated
+        # the cookies, else surface a clear auth error. Callers log it
+        # and let StreamGenerate produce the final error.
+        for attempt in range(2):
+            async with session.post(
+                f"{cls.url}{prefix}/_/BardChatUi/data/batchexecute",
+                params=params,
+                headers=headers,
+                data=data,
+                cookies=cookies,
+                # Anonymous requests carry no stale session cookie that
+                # could loop, and may legitimately redirect; only stop
+                # at redirects for authenticated requests (#3607).
+                allow_redirects=GOOGLE_SID_COOKIE not in cookies,
+            ) as response:
+                updated = cls._remember_response_cookies(cookies, response)
+                redirect_error = cls._auth_redirect_error(response)
+                if redirect_error is not None:
+                    if updated and attempt == 0:
+                        continue
+                    raise redirect_error
+                await raise_for_status(response)
+                status, registry = _parse_account_models(await response.text())
+            break
         cls._account_status = status
         cls._account_models = registry
         cls._account_models_fetched_at = time.time()
-        cls._remember_response_cookies(cookies, response)
 
     @classmethod
     def get_model_mode(cls, model: str) -> int:
@@ -748,7 +789,7 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
             if not cls._account_models_fetched_at or models_expired:
                 try:
                     await cls.fetch_account_models(session, request_cookies, auth_user)
-                except (ClientError, ResponseError, ValueError) as error:
+                except (ClientError, MissingAuthError, ResponseError, ValueError) as error:
                     cls._account_models_fetched_at = time.time()
                     debug.log(f"Gemini model discovery failed: {error}")
         return {key: value for key, value in cls._account_models.items()}
@@ -878,7 +919,7 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
             if not cls._account_models_fetched_at or models_expired:
                 try:
                     await cls.fetch_account_models(session, request_cookies, auth_user)
-                except (ClientError, ResponseError, ValueError) as error:
+                except (ClientError, MissingAuthError, ResponseError, ValueError) as error:
                     cls._account_models_fetched_at = time.time()
                     debug.log(f"Gemini model discovery failed: {error}")
             if model not in cls._account_models:
@@ -988,17 +1029,10 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
                     updated = cls._remember_response_cookies(
                         request_cookies, response
                     )
-                    if 300 <= response.status < 400:
-                        location = response.headers.get("Location", "")
+                    redirect_error = cls._auth_redirect_error(response)
+                    if redirect_error is not None:
                         response.release()
                         response = None
-                        redirect_error = MissingAuthError(
-                            "Gemini redirected the request"
-                            + (f" to {location.split('?', 1)[0]}" if location else "")
-                            + ": the Google cookies are expired or invalid."
-                            " Log in to gemini.google.com again and export"
-                            " fresh cookies or a new .har file."
-                        )
                         if redirected or not updated or attempt >= max_retries:
                             raise redirect_error
                         redirected = True
@@ -1334,7 +1368,13 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
                     "_reqid": random.randint(1111, 9999),
                     "rt": "c",
                 },
+                allow_redirects=False,
             ) as response:
+                if cls._cookies:
+                    cls._remember_response_cookies(cls._cookies, response)
+                redirect_error = cls._auth_redirect_error(response)
+                if redirect_error is not None:
+                    raise redirect_error
                 await raise_for_status(response)
                 iter_base64_response = iter_filter_base64(
                     response.content.iter_chunked(1024)
@@ -1528,9 +1568,29 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
     ) -> None:
         response_text = ""
         prefix = _account_prefix(auth_user)
-        async with session.get(f"{cls.url}{prefix}/app", cookies=cookies) as response:
-            await raise_for_status(response)
-            response_text = await response.text()
+        # Stop at redirects (#3607): with stale cookies Google redirects
+        # /app to the login page and following it loops (TooManyRedirects)
+        # or lands on login HTML without any metadata. Retry once if the
+        # redirect rotated the cookies, else raise a clear auth error;
+        # discovery callers log it and StreamGenerate reports it finally.
+        for attempt in range(2):
+            async with session.get(
+                f"{cls.url}{prefix}/app",
+                cookies=cookies,
+                # Anonymous requests carry no stale session cookie that
+                # could loop, and may legitimately redirect; only stop
+                # at redirects for authenticated requests (#3607).
+                allow_redirects=GOOGLE_SID_COOKIE not in cookies,
+            ) as response:
+                updated = cls._remember_response_cookies(cookies, response)
+                redirect_error = cls._auth_redirect_error(response)
+                if redirect_error is not None:
+                    if updated and attempt == 0:
+                        continue
+                    raise redirect_error
+                await raise_for_status(response)
+                response_text = await response.text()
+            break
         match = XSRF_PATTERN.search(response_text)
         if match:
             cls._snlm0e = match.group(1)
@@ -1550,7 +1610,6 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
         elif cookies:
             cls.active_by_default = False
         cls._metadata_fetched_at = time.time()
-        cls._remember_response_cookies(cookies, response)
 
     @classmethod
     async def _recover_late_answer(
@@ -1599,10 +1658,18 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
                     headers=headers,
                     data=data,
                     cookies=cookies,
+                    allow_redirects=False,
                 ) as response:
                     cls._remember_response_cookies(cookies, response)
+                    redirect_error = cls._auth_redirect_error(response)
+                    if redirect_error is not None:
+                        raise redirect_error
                     await raise_for_status(response)
                     body = await response.text()
+            except MissingAuthError:
+                # Cookies expired mid-stream (#3607): history read-back
+                # cannot succeed, so do not burn the remaining attempts.
+                return None
             except Exception:
                 await asyncio.sleep(gap_seconds)
                 continue
@@ -1687,8 +1754,12 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
             headers=headers,
             data=data,
             cookies=cookies,
+            allow_redirects=False,
         ) as response:
             cls._remember_response_cookies(cookies, response)
+            redirect_error = cls._auth_redirect_error(response)
+            if redirect_error is not None:
+                raise redirect_error
             await raise_for_status(response)
             body = await response.text()
         for frame in _parse_google_frames(body)[0]:
@@ -1835,9 +1906,16 @@ async def rotate_1psidts(
                 },
                 cookies=cookies,
                 data='[000,"-0000000000000000000"]',
+                allow_redirects=False,
             ) as response:
-                if response.status == 401:
-                    raise MissingAuthError("Invalid cookies")
+                if response.status == 401 or 300 <= response.status < 400:
+                    # A redirect here is Google sending stale cookies to
+                    # the login page; following it loops (#3607).
+                    raise MissingAuthError(
+                        "Invalid cookies: the Google cookies are expired"
+                        " or invalid. Log in to gemini.google.com again"
+                        " and export fresh cookies or a new .har file."
+                    )
                 response.raise_for_status()
                 for key, cookie in response.cookies.items():
                     cookies[key] = cookie.value
