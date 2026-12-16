@@ -3,7 +3,7 @@
     "name": "AnyProvider",
     "label": "AnyProvider",
     "parent": null,
-    "image": 11,
+    "image": 9,
     "audio": 0,
     "video": 1,
     "vision": false,
@@ -560,8 +560,8 @@
     "login": true
   },
   {
-    "name": "LlamaCpp",
-    "label": "llama.cpp (local)",
+    "name": "Local",
+    "label": "GPT4All",
     "parent": null,
     "image": 0,
     "audio": 0,
@@ -576,8 +576,8 @@
     "login": false
   },
   {
-    "name": "MarkItDown",
-    "label": "MarkItDown",
+    "name": "LlamaCpp",
+    "label": "llama.cpp (local)",
     "parent": null,
     "image": 0,
     "audio": 0,
