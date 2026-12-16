@@ -50,7 +50,13 @@ from ...providers.response import (
 )
 from ...providers.response import TitleGeneration, RequestLogin, Reasoning
 from ...tools.media import merge_media
-from ..helper import format_cookies, format_media_prompt, to_string
+from ..helper import (
+    fold_system_messages,
+    format_cookies,
+    format_media_prompt,
+    to_string,
+    with_system_prompt,
+)
 from ..openai.models import (
     default_model,
     default_image_model,
@@ -85,6 +91,7 @@ _RE_PRODUCTS = re.compile(r"products\n(.*)")
 _RE_PRODUCT_ENTITY = re.compile(r'product_entity\n\[".*","(.*)"\]')
 _RE_SEQUENCE = re.compile(r"\ue200(.*?)\ue201", flags=re.DOTALL)
 
+_RE_CONTENT_PART = re.compile(r"^/message/content/parts/\d+$")
 _RE_CONTENT_REF = re.compile(r"^/message/metadata/content_references/(\d+)$")
 _RE_FALLBACK_ITEMS = re.compile(r"^/message/metadata/content_references/\d+/fallback_items$")
 _RE_ITEMS = re.compile(r"^/message/metadata/content_references/\d+/items$")
@@ -358,6 +365,9 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
         Returns:
             A list of messages with the user input and the image, if any
         """
+        # The web backend ignores client-sent system/developer messages
+        # (#3634); fold them into the following user message instead.
+        messages = fold_system_messages(messages)
         # merged_messages = []
         # last_message = None
         # for message in messages:
@@ -674,7 +684,9 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
             if api_key is None:
                 # Guest chat now goes through the "web-mobile" surface —
                 # the legacy backend-anon JSON API no longer accepts requests.
-                prompt = conversation.prompt = format_media_prompt(messages, prompt)
+                prompt = conversation.prompt = with_system_prompt(
+                    messages, format_media_prompt(messages, prompt)
+                )
                 print(f"OpenaiChat: Guest prompt: {prompt}")
                 reply = await cls.create_anonymous_mweb(session, auth_result, prompt, conversation)
                 print(f"OpenaiChat: Guest reply: {reply}")
@@ -696,6 +708,8 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
             if web_search:
                 system_hints.append("search")
             while conversation.finish_reason is None:
+                conversation.text_buffer = ""
+                conversation.text_message_id = None
                 proofofwork = None
                 conduit_token = None
                 data: dict[str, Any]
@@ -1078,8 +1092,18 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
             #     async for _m in cls.wait_media(session, conversation, headers, auth_result):
             #         yield _m
 
-            # None when the stream ended without reporting one.
-            yield FinishReason(conversation.finish_reason)  # type: ignore[arg-type]
+            # None when the stream ended without reporting one. The
+            # internal "max_tokens" (auto-continue check above) is the
+            # OpenAI-spec "length" for clients, so a truncated reply is
+            # not reported as a clean stop.
+            yield FinishReason(
+                cast(
+                    str,
+                    "length"
+                    if conversation.finish_reason == "max_tokens"
+                    else conversation.finish_reason,
+                )
+            )
 
     @classmethod
     async def wss_media(
@@ -1269,21 +1293,87 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
             elif fields.p.endswith("/summary"):
                 fields.thoughts_summary += line.get("v")
             return
+        # Single patches that carry finish state or the full text so far.
+        # These used to fall into the snapshot branch below and be dropped,
+        # losing the reply tail and/or the real finish reason (#3635).
+        path = line.get("p")
+        if path in ("/message/metadata", "/message/metadata/finish_details") and isinstance(
+            line.get("v"), dict
+        ):
+            finish = (
+                line["v"].get("type")
+                if path.endswith("finish_details")
+                else (line["v"].get("finish_details") or {}).get("type")
+            )
+            if finish:
+                fields.finish_reason = finish
+            return
+        if fields.recipient == "all" and not fields.is_thinking:
+            full_text = None
+            if path == "/message/content/parts" and isinstance(line.get("v"), list):
+                full_text = "".join(p for p in line["v"] if isinstance(p, str))
+            elif path == "/message/content" and isinstance(line.get("v"), dict):
+                full_text = "".join(
+                    p for p in line["v"].get("parts") or [] if isinstance(p, str)
+                )
+            if full_text is not None:
+                suffix = fields.reconcile_text(full_text)
+                if suffix:
+                    yield suffix
+                return
         if "v" in line:
             v = line.get("v")
             if isinstance(v, str) and fields.recipient == "all":
                 if fields.p == "/message/metadata/refresh_key_info":
                     yield ""
-                elif "p" not in line or line.get("p") == "/message/content/parts/0":
-                    yield Reasoning(token=v) if fields.is_thinking else v
+                elif "p" not in line or _RE_CONTENT_PART.match(line.get("p") or ""):
+                    if fields.is_thinking:
+                        yield Reasoning(token=v)
+                    elif line.get("o") == "replace":
+                        suffix = fields.reconcile_text(v)
+                        if suffix:
+                            yield suffix
+                    else:
+                        fields.text_buffer += v
+                        yield v
             elif isinstance(v, list):
                 buffer = ""
                 for m in v:
+                    if not isinstance(m, dict):
+                        continue
                     if (
-                        m.get("p") == "/message/content/parts/0"
+                        _RE_CONTENT_PART.match(m.get("p") or "")
                         and fields.recipient == "all"
+                        and isinstance(m.get("v"), str)
                     ):
-                        buffer += m.get("v")
+                        if m.get("o") == "replace" and not fields.is_thinking:
+                            buffer += fields.reconcile_text(m["v"])
+                        else:
+                            if not fields.is_thinking:
+                                fields.text_buffer += m["v"]
+                            buffer += m["v"]
+                    elif (
+                        m.get("p") == "/message/content/parts"
+                        and fields.recipient == "all"
+                        and not fields.is_thinking
+                        and isinstance(m.get("v"), list)
+                    ):
+                        buffer += fields.reconcile_text(
+                            "".join(p for p in m["v"] if isinstance(p, str))
+                        )
+                    elif (
+                        m.get("p") == "/message/content"
+                        and fields.recipient == "all"
+                        and not fields.is_thinking
+                        and isinstance(m.get("v"), dict)
+                    ):
+                        buffer += fields.reconcile_text(
+                            "".join(
+                                p
+                                for p in m["v"].get("parts") or []
+                                if isinstance(p, str)
+                            )
+                        )
                     elif m.get("p") == "/message/metadata/image_gen_title":
                         fields.prompt = m.get("v")
                     elif m.get("p") == "/message/content/parts/0/asset_pointer":
@@ -1323,15 +1413,15 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
                             if m.get("o", None) == "append":
                                 references.add_reference(entry)
                     elif (m_p := m.get("p")) and (ref_match := _RE_CONTENT_REF.match(m_p)):
-                        v = m.get("v")
-                        if isinstance(v, dict):
-                            if "url" in v or "link" in v:
-                                sources.add_source(v)
-                            for link in v.get("fallback_items", []) or []:
+                        ref_v = m.get("v")
+                        if isinstance(ref_v, dict):
+                            if "url" in ref_v or "link" in ref_v:
+                                sources.add_source(ref_v)
+                            for link in ref_v.get("fallback_items", []) or []:
                                 sources.add_source(link)
                             if m.get("o") == "append":
                                 idx = int(ref_match.group(1))
-                                references.merge_reference(idx, v)
+                                references.merge_reference(idx, ref_v)
                     elif (
                         (m_p := m.get("p"))
                         and _RE_FALLBACK_ITEMS.match(m_p)
@@ -1397,13 +1487,23 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
                         if buffer:
                             yield buffer
                         yield Reasoning(status=m.get("v"))
-                    elif (
-                        m.get("p") == "/message/metadata" and fields.recipient == "all"
-                    ):
-                        fields.finish_reason = (
-                            m.get("v", {}).get("finish_details", {}).get("type")
+                    elif m.get("p") in (
+                        "/message/metadata",
+                        "/message/metadata/finish_details",
+                    ) and isinstance(m.get("v"), dict):
+                        # Only a real finish type may set the reason: a
+                        # metadata patch without finish_details used to
+                        # overwrite e.g. "max_tokens" with None, which the
+                        # client then reported as a clean "stop". And do
+                        # not break: later patches in this batch can still
+                        # carry the reply tail (#3635).
+                        finish = (
+                            m["v"].get("type")
+                            if m["p"].endswith("finish_details")
+                            else (m["v"].get("finish_details") or {}).get("type")
                         )
-                        break
+                        if finish:
+                            fields.finish_reason = finish
 
                 yield buffer
             elif isinstance(v, dict):
@@ -1438,8 +1538,33 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
                         if fields.parent_message_id is None:
                             fields.parent_message_id = v.get("message", {}).get("id")
                         fields.message_id = v.get("message", {}).get("id")
-                    if m.get("status") == "finished_successfully" and m.get(
-                        "metadata", {}
+                        finish = (
+                            (m.get("metadata") or {}).get("finish_details") or {}
+                        ).get("type")
+                        if finish:
+                            fields.finish_reason = finish
+                        # The snapshot carries the full text so far (the
+                        # first chunk, and the complete reply when
+                        # finished). Yield only what append patches have
+                        # not delivered yet, so a tail lost to buffering
+                        # or recipient gating is recovered (#3635).
+                        if c.get("content_type") == "text" and m.get("channel") in (
+                            None,
+                            "final",
+                        ):
+                            suffix = fields.reconcile_text(
+                                "".join(
+                                    p
+                                    for p in c.get("parts") or []
+                                    if isinstance(p, str)
+                                ),
+                                m.get("id"),
+                            )
+                            if suffix:
+                                fields.is_thinking = False
+                                yield suffix
+                    if m.get("status") == "finished_successfully" and (
+                        m.get("metadata") or {}
                     ).get("image_gen_task_id"):
                         fields.task = v
             return
@@ -1779,9 +1904,41 @@ class Conversation(JsonConversation):
         self.is_thinking = is_thinking
         self.p: Any = None
         self.thoughts_summary = ""
+        # Raw assistant text already yielded for the current message, so a
+        # full-text carrier (finished snapshot, replace patch) can yield
+        # only the missing tail instead of being dropped or duplicated.
+        self.text_buffer = ""
+        self.text_message_id: Optional[str] = None
         self.prompt: Optional[str] = None
         self.generated_images: Optional[Union[ImagePreview, ImageResponse]] = None
         self.task: Optional[dict[str, Any]] = None
+
+    def reconcile_text(
+        self, full_text: str, message_id: Optional[str] = None
+    ) -> str:
+        """Return the not-yet-yielded suffix of a full-text carrier.
+
+        Append patches sometimes stop before the reply is complete
+        (#3635); the finished snapshot / replace patch then carries the
+        whole text. Yielding only the suffix past what appends already
+        delivered recovers the tail without duplicating the head. A
+        carrier that neither extends nor is contained in the yielded
+        text (edited/regenerated message) yields nothing.
+        """
+        if message_id is not None:
+            if self.text_message_id is not None and message_id != self.text_message_id:
+                self.text_buffer = ""
+            self.text_message_id = message_id
+        if full_text.startswith(self.text_buffer):
+            suffix = full_text[len(self.text_buffer):]
+            self.text_buffer = full_text
+            return suffix
+        if not self.text_buffer.startswith(full_text):
+            debug.log(
+                "OpenaiChat: full-text carrier diverged from streamed text; "
+                f"streamed {len(self.text_buffer)} chars, carrier {len(full_text)} chars"
+            )
+        return ""
 
 
 def get_cookies(
