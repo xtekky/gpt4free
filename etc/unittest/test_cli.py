@@ -48,7 +48,12 @@ class TestCLI(unittest.TestCase):
         # create a temporary directory to simulate user input
         tmpdir = tempfile.mkdtemp()
         parser = get_api_parser(exit_on_error=False)
-        args = parser.parse_args(["--cookies-dir", tmpdir])
+        # --disable-pa-auto-download: run_api_args would otherwise really
+        # download PA providers from GitHub into the workspace (network +
+        # filesystem side effect leaking out of this test).
+        args = parser.parse_args(
+            ["--cookies-dir", tmpdir, "--disable-pa-auto-download"]
+        )
 
         called = {}
 
