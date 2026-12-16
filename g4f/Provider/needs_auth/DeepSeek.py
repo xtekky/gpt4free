@@ -4,14 +4,13 @@ import asyncio
 import mimetypes
 import os
 import time
-from collections.abc import AsyncGenerator
 from datetime import datetime
-from typing import Any, Optional, Literal, cast
+from typing import Any, Optional, Literal
 
 from g4f import debug
 from g4f.errors import MissingAuthError, ResponseError
 from g4f.image import to_bytes, detect_file_type
-from g4f.providers.base_provider import AsyncAuthedProvider, ProviderModelMixin
+from g4f.providers.base_provider import ExplicitAuthMixin, ProviderModelMixin
 from g4f.providers.helper import get_last_user_message
 from g4f.providers.response import (
     AuthResult,
@@ -244,7 +243,7 @@ def _build_completion_payload(
     }
 
 
-class DeepSeek(AsyncAuthedProvider, ProviderModelMixin):
+class DeepSeek(ExplicitAuthMixin, ProviderModelMixin):
     """
     DeepSeek provider using browser emulation with CDP-based authentication.
 
@@ -284,69 +283,17 @@ class DeepSeek(AsyncAuthedProvider, ProviderModelMixin):
         plus optional ``cookies``. Returns None when no authorization
         source is present, so the browser login path stays in charge.
         """
-        token = kwargs.get("token") or kwargs.get("api_key")
-        authorization = None
-        if isinstance(token, str) and token.strip():
-            token = token.strip()
-            authorization = (
-                token if token.lower().startswith("bearer ") else f"Bearer {token}"
-            )
-        if not authorization:
-            header_auth = _normalized_headers(kwargs.get("headers")).get(
-                "authorization"
-            )
-            if isinstance(header_auth, str) and header_auth.strip():
-                authorization = header_auth.strip()
+        caller_headers = _normalized_headers(kwargs.get("headers"))
+        authorization = cls._bearer_authorization(kwargs, caller_headers)
         if not authorization:
             return None
-        headers = dict(DEFAULT_HEADERS)
-        headers["referer"] = f"{cls.url}/a/chat/"
-        headers.update(_normalized_headers(kwargs.get("headers")))
-        headers["authorization"] = authorization
-        return AuthResult(
-            headers=headers,
-            cookies=dict(kwargs.get("cookies") or {}),
-            impersonate="chrome",
+        return cls._explicit_auth_result(
+            kwargs,
+            caller_headers=caller_headers,
+            referer=f"{cls.url}/a/chat/",
+            authorization=authorization,
+            copy_proxy=False,
         )
-
-    @classmethod
-    async def create_async_generator(
-            cls, model: str, messages: Messages, **kwargs: Any
-    ) -> AsyncResult:
-        auth_result = cls._explicit_auth(kwargs)
-        if auth_result is None:
-            async for chunk in super().create_async_generator(
-                    model, messages, **kwargs
-            ):
-                yield chunk
-            return
-        # Caller-supplied credentials are used only for this request: no
-        # browser launch, and the persisted auth cache is neither read
-        # (a stale cached login must not shadow them) nor written (they
-        # must not leak into later requests). Mirrors AccessTokenAuthMixin.
-        response = cast(
-            "AsyncGenerator[Any, None]",
-            cls.create_authed(model, messages, auth_result=auth_result, **kwargs),
-        )
-        timeout = (
-            kwargs.get("stream_timeout")
-            if cls.use_stream_timeout
-            else kwargs.get("timeout")
-        )
-        try:
-            while True:
-                try:
-                    yield await asyncio.wait_for(response.__anext__(), timeout=timeout)
-                except TimeoutError as error:
-                    raise TimeoutError(
-                        "The operation timed out after {} seconds in {}".format(
-                            timeout, cls.__name__
-                        )
-                    ) from error
-                except StopAsyncIteration:
-                    break
-        finally:
-            await response.aclose()
 
     @classmethod
     async def on_auth_async(cls, proxy: Optional[str] = None, **kwargs: Any) -> AsyncResult:
