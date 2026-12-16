@@ -2098,7 +2098,7 @@ class Api:
                 # Storable (back/forward cache, offline reloads) but checked
                 # with the server before each use, so edited workspace files
                 # still show at once.
-                "Cache-Control": "no-cache",
+                "Cache-Control": "must-revalidate, max-age=60",
             }
 
             return FileResponse(
