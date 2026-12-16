@@ -750,60 +750,73 @@ jobs:
           cp -v ./release/extension/* ./release/flat/ 2>/dev/null || true
           echo "--- Final release assets ---"
           find ./release/flat -type f | sort
-      - name: Create Release with Assets
-        uses: softprops/action-gh-release@153bb8e04406b158c6c84fc1615b65b24149a1fe # v2
-        with:
-          tag_name: ${{ needs.prepare.outputs.version }}
-          name: Release ${{ needs.prepare.outputs.version }}
-          append_body: true
-          body: |
-            ### Download Options
+      # Notes written by hand (a release created or edited before or after
+      # this build) are kept: an existing release only gets its assets and,
+      # once, the download list appended. Title and notes are set only when
+      # this job creates the release.
+      - name: Create or update release with assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          # Quoted: the list has backticks and ${PWD}, which must stay as text.
+          cat > downloads.md <<'EOF'
+          ### Download Options
 
-            **Python Package:**
-            - PyPI: `pip install g4f==${{ needs.prepare.outputs.version }}`
+          **Python Package:**
+          - PyPI: `pip install g4f==@TAG@`
 
-            **Executables (g4f-go, self-contained with embedded Python):**
-            - Windows amd64: `g4f-go-${{ needs.prepare.outputs.version }}-windows-amd64.zip`
-            - Linux x64: `g4f-go-${{ needs.prepare.outputs.version }}-linux-amd64.zip`
-            - Linux ARM64: `g4f-go-${{ needs.prepare.outputs.version }}-linux-arm64.zip`
-            - Android/Termux arm64: `g4f-go-${{ needs.prepare.outputs.version }}-android-arm64.zip` (uses Termux's `python` package)
-            - macOS x64: `g4f-go-${{ needs.prepare.outputs.version }}-darwin-amd64.zip`
-            - macOS ARM64: `g4f-go-${{ needs.prepare.outputs.version }}-darwin-arm64.zip`
-            - FreeBSD amd64: `g4f-go-${{ needs.prepare.outputs.version }}-freebsd-amd64.zip`
-            - Sandbox: `g4f-go sandbox` starts the small API-only image (`latest-slim`); `g4f-go sandbox --desktop` pulls the full desktop image only when needed. Termux/Android uses udocker automatically.
+          **Executables (g4f-go, self-contained with embedded Python):**
+          - Windows amd64: `g4f-go-@TAG@-windows-amd64.zip`
+          - Linux x64: `g4f-go-@TAG@-linux-amd64.zip`
+          - Linux ARM64: `g4f-go-@TAG@-linux-arm64.zip`
+          - Android/Termux arm64: `g4f-go-@TAG@-android-arm64.zip` (uses Termux's `python` package)
+          - macOS x64: `g4f-go-@TAG@-darwin-amd64.zip`
+          - macOS ARM64: `g4f-go-@TAG@-darwin-arm64.zip`
+          - FreeBSD amd64: `g4f-go-@TAG@-freebsd-amd64.zip`
+          - Sandbox: `g4f-go sandbox` starts the small API-only image (`latest-slim`); `g4f-go sandbox --desktop` pulls the full desktop image only when needed. Termux/Android uses udocker automatically.
 
-            **Android App:**
-            - Android APK (with the Debian container): `g4f-${{ needs.prepare.outputs.version }}.apk`
-            - Android APK without the container (smaller; classic chat, also for 32-bit phones): `g4f-${{ needs.prepare.outputs.version }}-no-container.apk`
+          **Android App:**
+          - Android APK (with the Debian container): `g4f-@TAG@.apk`
+          - Android APK without the container (smaller; classic chat, also for 32-bit phones): `g4f-@TAG@-no-container.apk`
 
-            **Browser Extension (Chrome/Edge):**
-            - `g4f-browser-extension-${{ needs.prepare.outputs.version }}.zip` (unzip, then load unpacked via `chrome://extensions`)
+          **Browser Extension (Chrome/Edge):**
+          - `g4f-browser-extension-@TAG@.zip` (unzip, then load unpacked via `chrome://extensions`)
 
-            **System Packages:**
-            - WinGet: `winget install gpt4free`
+          **System Packages:**
+          - WinGet: `winget install gpt4free`
 
-            **Docker:**
-            - `docker pull hlohaus789/g4f:${{ needs.prepare.outputs.version }}`
-            - `docker pull hlohaus789/g4f:${{ needs.prepare.outputs.version }}-slim`
-            - `docker pull hlohaus789/g4f:${{ needs.prepare.outputs.version }}-sandbox-desktop`
+          **Docker:**
+          - `docker pull hlohaus789/g4f:@TAG@`
+          - `docker pull hlohaus789/g4f:@TAG@-slim`
+          - `docker pull hlohaus789/g4f:@TAG@-sandbox-desktop`
 
-            **Docker sandboxed AI tools sets (one-click install, 100+ different AI tools):**
-            - `docker pull hlohaus789/g4f:${{ needs.prepare.outputs.version }}-sandbox-desktop` — a full Xfce desktop (TigerVNC + noVNC) with the g4f API and a one-click menu for 100+ different AI tools: coding agents (OpenCode, Copilot CLI, Hermes, Aider, …), chat UIs, image/audio/video tools and gateways.
-            - Desktop + API: `http://localhost:8080/desktop/` — API: `http://localhost:8080`
-            - Mount your own app at `/app/gpt4free` and persist agent settings:
-              ```bash
-              docker run -d --name g4f-sandbox-desktop \
-                -p 8080:8080 -p 5900:5900 --shm-size="2gb" \
-                -v ${PWD}:/app/gpt4free \
-                -v ${PWD}/sandbox-home/.config:/home/pn/.config \
-                -v ${PWD}/sandbox-home/.local:/home/pn/.local \
-                hlohaus789/g4f:${{ needs.prepare.outputs.version }}-sandbox-desktop
-              ```
-            - Docs: [docker/sandbox-menu/README.md](https://github.com/xtekky/gpt4free/blob/main/docker/sandbox-menu/README.md)
-          draft: false
-          prerelease: false
-          files: ./release/flat/*
-          token: ${{ secrets.GITHUB_TOKEN }}
+          **Docker sandboxed AI tools sets (one-click install, 100+ different AI tools):**
+          - `docker pull hlohaus789/g4f:@TAG@-sandbox-desktop` — a full Xfce desktop (TigerVNC + noVNC) with the g4f API and a one-click menu for 100+ different AI tools: coding agents (OpenCode, Copilot CLI, Hermes, Aider, …), chat UIs, image/audio/video tools and gateways.
+          - Desktop + API: `http://localhost:8080/desktop/` — API: `http://localhost:8080`
+          - Mount your own app at `/app/gpt4free` and persist agent settings:
+            ```bash
+            docker run -d --name g4f-sandbox-desktop \
+              -p 8080:8080 -p 5900:5900 --shm-size="2gb" \
+              -v ${PWD}:/app/gpt4free \
+              -v ${PWD}/sandbox-home/.config:/home/pn/.config \
+              -v ${PWD}/sandbox-home/.local:/home/pn/.local \
+              hlohaus789/g4f:@TAG@-sandbox-desktop
+            ```
+          - Docs: [docker/sandbox-menu/README.md](https://github.com/xtekky/gpt4free/blob/main/docker/sandbox-menu/README.md)
+          EOF
+          sed -i "s/@TAG@/${TAG}/g" downloads.md
+          if gh release view "$TAG" --json body -q .body > notes.md 2>/dev/null; then
+            gh release upload "$TAG" ./release/flat/* --clobber
+            if ! grep -q '^### Download Options' notes.md; then
+              { cat notes.md; printf '\n\n'; cat downloads.md; } > merged.md
+              gh release edit "$TAG" --notes-file merged.md
+            fi
+          else
+            gh release create "$TAG" ./release/flat/* --verify-tag \
+              --title "Release $TAG" --notes-file downloads.md
+          fi
 
 
   # Publish to PyPI (only for releases)
