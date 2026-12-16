@@ -1096,10 +1096,13 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
             # internal "max_tokens" (auto-continue check above) is the
             # OpenAI-spec "length" for clients, so a truncated reply is
             # not reported as a clean stop.
-            yield FinishReason(  # type: ignore[arg-type]
-                "length"
-                if conversation.finish_reason == "max_tokens"
-                else conversation.finish_reason
+            yield FinishReason(
+                cast(
+                    str,
+                    "length"
+                    if conversation.finish_reason == "max_tokens"
+                    else conversation.finish_reason,
+                )
             )
 
     @classmethod

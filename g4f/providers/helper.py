@@ -4,9 +4,9 @@ import random
 import string
 from pathlib import Path
 
-from typing import Any, Iterable, Optional
+from typing import Any, Iterable, Optional, cast
 
-from ..typing import Messages, Cookies, AsyncIterator, Iterator
+from ..typing import Message, Messages, Cookies, AsyncIterator, Iterator
 from .response import JsonResponse, HiddenResponse
 from .. import debug
 
@@ -84,7 +84,7 @@ def get_system_prompt(messages: Messages) -> str:
     )
 
 
-def fold_system_messages(messages: Messages) -> list[dict[str, Any]]:
+def fold_system_messages(messages: Messages) -> Messages:
     """Fold system/developer messages into the following user message.
 
     ChatGPT's web backend only honours client-sent ``user`` messages; a
@@ -95,15 +95,15 @@ def fold_system_messages(messages: Messages) -> list[dict[str, Any]]:
     user message, and a system-only request becomes a user message.
     Input messages are not mutated.
     """
-    folded: list[dict[str, Any]] = []
+    folded: Messages = []
     pending: list[str] = []
-    for message in messages:
-        if message.get("role") in ("developer", "system"):
-            text = to_string(message.get("content")).strip()
+    for original in messages:
+        if original.get("role") in ("developer", "system"):
+            text = to_string(original.get("content")).strip()
             if text:
                 pending.append(text)
             continue
-        message = dict(message)
+        message = cast(Message, dict(original))
         if pending and message.get("role") == "user":
             prefix = "\n\n".join(pending)
             content = message.get("content")
