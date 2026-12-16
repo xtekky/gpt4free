@@ -107,7 +107,14 @@ from g4f.errors import (
     NoValidHarFileError,
     MissingRequirementsError,
     RateLimitError,
+    BadRequestError,
+    CloudflareError,
+    ModelNotAllowedError,
+    PaymentRequiredError,
+    ProviderNotWorkingError,
+    RetryNoProviderError,
 )
+from g4f.errors import TimeoutError as G4FTimeoutError
 from g4f.cookies import read_cookie_files, get_cookies_dir, get_cache_path
 from g4f.providers.types import ProviderType
 from g4f.providers.response import AudioResponse
@@ -164,6 +171,65 @@ def _log_exception(exception: Exception) -> None:
         debug.error(exception)
     else:
         logger.exception(exception)
+
+
+def exception_status_code(exception: BaseException) -> int:
+    """HTTP status for a provider/client exception on the OpenAI routes.
+
+    One mapping for every route (chat, images, transcriptions, speech):
+    previously only chat mapped RateLimitError to 429, so the same
+    upstream rate limit surfaced as a 500 from the other routes and
+    OpenAI clients raised InternalServerError instead of backing off.
+    """
+    if isinstance(exception, (ModelNotFoundError, ProviderNotFoundError)):
+        return HTTP_404_NOT_FOUND
+    if isinstance(exception, (MissingAuthError, NoValidHarFileError)):
+        return HTTP_401_UNAUTHORIZED
+    if isinstance(exception, RateLimitError):
+        return HTTP_429_TOO_MANY_REQUESTS
+    if isinstance(exception, PaymentRequiredError):
+        return 402
+    if isinstance(exception, BadRequestError):
+        return HTTP_400_BAD_REQUEST
+    if isinstance(exception, ModelNotAllowedError):
+        return HTTP_403_FORBIDDEN
+    if isinstance(exception, G4FTimeoutError):
+        return 504
+    if isinstance(
+        exception, (ProviderNotWorkingError, RetryNoProviderError, CloudflareError)
+    ):
+        return 503
+    return HTTP_500_INTERNAL_SERVER_ERROR
+
+
+def error_type_and_code(
+    exception: Union[BaseException, str, None], status_code: int
+) -> tuple[str, str]:
+    """OpenAI-style ``error.type``/``error.code`` for an error response.
+
+    Mirrors the harness routes (harness_routes._protocol_error), which
+    already emit type/code/param; the main /v1 routes only sent a
+    message, so SDKs could not distinguish e.g. a rate limit or a
+    missing model from a generic server error by body alone.
+    """
+    if isinstance(exception, ModelNotFoundError):
+        return "invalid_request_error", "model_not_found"
+    if isinstance(exception, ProviderNotFoundError):
+        return "invalid_request_error", "provider_not_found"
+    if isinstance(exception, RateLimitError):
+        return "rate_limit_error", "rate_limit_exceeded"
+    if isinstance(exception, (MissingAuthError, NoValidHarFileError)):
+        return "authentication_error", "authentication_error"
+    if status_code == 402:
+        return "payment_required", "payment_required"
+    if status_code == HTTP_429_TOO_MANY_REQUESTS:
+        return "rate_limit_error", "rate_limit_exceeded"
+    if status_code == HTTP_401_UNAUTHORIZED:
+        return "authentication_error", "authentication_error"
+    if status_code < 500:
+        return "invalid_request_error", "invalid_request_error"
+    return "server_error", "server_error"
+
 
 V1_LANDING_PAGE = """<!doctype html>
 <html lang="en">
@@ -1068,7 +1134,11 @@ class ErrorResponse(Response):
         # Pass the upstream's Retry-After on, so clients back off too.
         retry_after = retry_after_header(exception)
         headers = {"Retry-After": retry_after} if retry_after else None
-        return cls(format_exception(exception, config), status_code, headers=headers)
+        return cls(
+            format_exception(exception, config, status_code=status_code),
+            status_code,
+            headers=headers,
+        )
 
     @classmethod
     def from_message(
@@ -1079,7 +1149,11 @@ class ErrorResponse(Response):
     ) -> ErrorResponse:
         if not isinstance(message, str):
             message = "An error occurred"
-        return cls(format_exception(message), status_code, headers=headers)
+        return cls(
+            format_exception(message, status_code=status_code),
+            status_code,
+            headers=headers,
+        )
 
     def render(self, content: Any) -> bytes:
         return str(content).encode(errors="ignore")
@@ -1282,9 +1356,54 @@ class Api:
                         "type": error["type"],
                     }
                 )
+            # Keep the FastAPI-style "detail" list (existing clients and
+            # the GUI read it), and add the OpenAI-style "error" object
+            # so OpenAI SDKs surface a typed error instead of a bare 422.
+            first = modified_details[0] if modified_details else {}
+            loc = [part for part in first.get("loc", ()) if part != "body"]
+            param = ".".join(str(part) for part in loc) or None
+            message = first.get("message") or "Invalid request"
+            if param:
+                message = f"{param}: {message}"
             return JSONResponse(
                 status_code=HTTP_422_UNPROCESSABLE_CONTENT,
-                content=jsonable_encoder({"detail": modified_details}),
+                content=jsonable_encoder(
+                    {
+                        "error": {
+                            "message": message,
+                            "type": "invalid_request_error",
+                            "param": param,
+                            "code": first.get("type") or "invalid_request_error",
+                        },
+                        "detail": modified_details,
+                    }
+                ),
+            )
+
+        @self.app.exception_handler(HTTPException)
+        async def http_exception_handler(
+            request: Request, exc: HTTPException
+        ) -> JSONResponse:
+            # Starlette's default body is {"detail": ...} only, which
+            # OpenAI clients cannot parse as an error. Keep "detail"
+            # for existing callers, add the OpenAI-style "error".
+            # (GUI-mounted paths are unaffected: the mount answers its
+            # own 404s without raising here.)
+            detail = exc.detail
+            message = detail if isinstance(detail, str) else "Request failed"
+            error_type, error_code = error_type_and_code(None, exc.status_code)
+            return JSONResponse(
+                status_code=exc.status_code,
+                content={
+                    "error": {
+                        "message": message,
+                        "type": error_type,
+                        "param": None,
+                        "code": error_code,
+                    },
+                    "detail": detail,
+                },
+                headers=getattr(exc, "headers", None),
             )
 
     def register_routes(self) -> None:
@@ -1715,28 +1834,12 @@ class Api:
                 return StreamingResponse(
                     streaming(), media_type="text/event-stream", headers=headers
                 )
-            except (ModelNotFoundError, ProviderNotFoundError) as e:
-                _log_exception(e)
-                trace.record_error(e)
-                trace.finish()
-                return ErrorResponse.from_exception(e, config, HTTP_404_NOT_FOUND)
-            except (MissingAuthError, NoValidHarFileError) as e:
-                _log_exception(e)
-                trace.record_error(e)
-                trace.finish()
-                return ErrorResponse.from_exception(e, config, HTTP_401_UNAUTHORIZED)
-            except RateLimitError as e:
-                trace.record_error(e)
-                trace.finish()
-                return ErrorResponse.from_exception(
-                    e, config, HTTP_429_TOO_MANY_REQUESTS
-                )
             except Exception as e:
                 _log_exception(e)
                 trace.record_error(e)
                 trace.finish()
                 return ErrorResponse.from_exception(
-                    e, config, HTTP_500_INTERNAL_SERVER_ERROR
+                    e, config, exception_status_code(e)
                 )
 
         # ------------------------------------------------------------------ #
@@ -1796,16 +1899,10 @@ class Api:
                     if hasattr(image, "url") and image.url and image.url.startswith("/"):
                         image.url = f"{request.base_url}{image.url.lstrip('/')}"
                 return response
-            except (ModelNotFoundError, ProviderNotFoundError) as e:
-                _log_exception(e)
-                return ErrorResponse.from_exception(e, config, HTTP_404_NOT_FOUND)
-            except MissingAuthError as e:
-                _log_exception(e)
-                return ErrorResponse.from_exception(e, config, HTTP_401_UNAUTHORIZED)
             except Exception as e:
                 _log_exception(e)
                 return ErrorResponse.from_exception(
-                    e, config, HTTP_500_INTERNAL_SERVER_ERROR
+                    e, config, exception_status_code(e)
                 )
     
         @self.app.get("/screenshot", responses=responses)
@@ -2154,7 +2251,9 @@ class Api:
             try:
                 body = await request.json()
             except Exception:
-                return ErrorResponse.from_message("Invalid JSON body")
+                return ErrorResponse.from_message(
+                    "Invalid JSON body", HTTP_400_BAD_REQUEST
+                )
             result = save_secret_conversation(user_id, body, workspace_secret or None)
             return result
 
@@ -2179,7 +2278,9 @@ class Api:
             try:
                 body = await request.json()
             except Exception:
-                return ErrorResponse.from_message("Invalid JSON body")
+                return ErrorResponse.from_message(
+                    "Invalid JSON body", HTTP_400_BAD_REQUEST
+                )
             conversations = body.get("conversations", []) if isinstance(body, dict) else body
             saved = 0
             errors = []
@@ -2437,16 +2538,10 @@ class Api:
                     "model": response.model,
                     "provider": response.provider,
                 }
-            except (ModelNotFoundError, ProviderNotFoundError) as e:
-                _log_exception(e)
-                return ErrorResponse.from_exception(e, None, HTTP_404_NOT_FOUND)
-            except MissingAuthError as e:
-                _log_exception(e)
-                return ErrorResponse.from_exception(e, None, HTTP_401_UNAUTHORIZED)
             except Exception as e:
                 _log_exception(e)
                 return ErrorResponse.from_exception(
-                    e, None, HTTP_500_INTERNAL_SERVER_ERROR
+                    e, None, exception_status_code(e)
                 )
 
         responses = {
@@ -2640,16 +2735,10 @@ class Api:
                     return FileResponse(
                         audio_path, background=BackgroundTask(delete_file)
                     )
-            except (ModelNotFoundError, ProviderNotFoundError) as e:
-                _log_exception(e)
-                return ErrorResponse.from_exception(e, None, HTTP_404_NOT_FOUND)
-            except MissingAuthError as e:
-                _log_exception(e)
-                return ErrorResponse.from_exception(e, None, HTTP_401_UNAUTHORIZED)
             except Exception as e:
                 _log_exception(e)
                 return ErrorResponse.from_exception(
-                    e, None, HTTP_500_INTERNAL_SERVER_ERROR
+                    e, None, exception_status_code(e)
                 )
 
         @self.app.post(
@@ -3105,17 +3194,37 @@ class Api:
             )
 
 def get_exception_message(e: Union[BaseException, str]) -> str:
+    if isinstance(e, str):
+        # Explicit caller-crafted message (ErrorResponse.from_message):
+        # safe to show as-is. Previously these were swallowed into
+        # "Request execution failed" outside dev mode, so e.g. a 404
+        # "Provider not found: X" never reached the client.
+        return e
     if not AppConfig.dev:
+        # Exception text can carry upstream URLs/credentials: keep the
+        # generic per-class message outside dev mode.
         if isinstance(e, ModelNotFoundError):
             message = "ModelNotFoundError: Model not found"
         elif isinstance(e, ProviderNotFoundError):
             message = "ProviderNotFoundError: Provider not found"
         elif isinstance(e, MissingAuthError):
             message = "MissingAuthError: Authentication required"
+        elif isinstance(e, RateLimitError):
+            message = "RateLimitError: Rate limit exceeded"
+        elif isinstance(e, PaymentRequiredError):
+            message = "PaymentRequiredError: Payment required"
+        elif isinstance(e, BadRequestError):
+            message = "BadRequestError: Bad request"
+        elif isinstance(e, ModelNotAllowedError):
+            message = "ModelNotAllowedError: Model not allowed"
+        elif isinstance(e, G4FTimeoutError):
+            message = "TimeoutError: Request timed out"
+        elif isinstance(e, (ProviderNotWorkingError, RetryNoProviderError)):
+            message = f"{type(e).__name__}: Provider not available"
         else:
             message = "Request execution failed"
     else:
-        message = f"{type(e).__name__}: {str(e)}" if isinstance(e, Exception) else str(e)
+        message = f"{type(e).__name__}: {str(e)}"
     return message
 
 
@@ -3123,6 +3232,7 @@ def format_exception(
     e: Union[Exception, str],
     config: Optional[Union[ChatCompletionsConfig, ImageGenerationConfig]] = None,
     image: bool = False,
+    status_code: Optional[int] = None,
 ) -> str:
     provider = AppConfig.media_provider if image else AppConfig.provider
     model = AppConfig.model
@@ -3131,9 +3241,24 @@ def format_exception(
             provider = config.provider
         if config.model is not None:
             model = config.model
+    if status_code is None:
+        # Streaming error chunks have no HTTP status of their own (the
+        # response is already 200); derive it from the exception so
+        # type/code still match the non-streaming shape.
+        status_code = (
+            exception_status_code(e)
+            if isinstance(e, BaseException)
+            else HTTP_500_INTERNAL_SERVER_ERROR
+        )
+    error_type, error_code = error_type_and_code(e, status_code)
     return json.dumps(
         {
-            "error": {"message": get_exception_message(e)},
+            "error": {
+                "message": get_exception_message(e),
+                "type": error_type,
+                "param": None,
+                "code": error_code,
+            },
             **filter_none(
                 model=model, provider=getattr(provider, "__name__", provider)
             ),

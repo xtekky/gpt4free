@@ -32,7 +32,26 @@ from ..browsing import (
 
 
 def _error(message: str, status: int = HTTP_400_BAD_REQUEST) -> JSONResponse:
-    return JSONResponse(status_code=status, content={"error": {"message": message}})
+    # Same OpenAI-style shape as the main /v1 routes (type/code/param).
+    if status == 429:
+        error_type, error_code = "rate_limit_error", "rate_limit_exceeded"
+    elif status == 401:
+        error_type, error_code = "authentication_error", "authentication_error"
+    elif status < 500:
+        error_type, error_code = "invalid_request_error", "invalid_request_error"
+    else:
+        error_type, error_code = "server_error", "server_error"
+    return JSONResponse(
+        status_code=status,
+        content={
+            "error": {
+                "message": message,
+                "type": error_type,
+                "param": None,
+                "code": error_code,
+            }
+        },
+    )
 
 
 async def _json_body(request: Request) -> dict[str, Any]:

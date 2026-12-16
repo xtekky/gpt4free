@@ -48,6 +48,10 @@ try:
 except ImportError:
     pass
 try:
+    from .test_api_error_shape import *
+except ImportError:
+    pass
+try:
     from .test_api_cors import *
 except ImportError:
     pass
