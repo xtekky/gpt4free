@@ -41,5 +41,7 @@ git clone --depth 1 https://github.com/gpt4free/g4f.dev.git ../g4f.dev
 - [Reasoning standardization](reasoning-standardization.md)
 - [Android container app](android-container.md) — rootless Debian, optional desktop, in-app PTY terminal
 - [Build workflow](build-workflow.md)
+- [Environment variables](environment-variables.md) — every variable the
+  Python package, Rust launcher and shell scripts read, with defaults
 - [ARM64 build plan](arm64-build-plan.md)
 - [AArch64 compatibility](aarch64-compatibility.md)

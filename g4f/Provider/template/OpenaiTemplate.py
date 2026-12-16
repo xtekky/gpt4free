@@ -7,7 +7,7 @@ import requests
 from ..helper import filter_none, format_media_prompt
 from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
 from ...typing import Union, AsyncResult, Messages, MediaListType
-from ...requests import StreamSession, StreamResponse, raise_for_status, sse_stream
+from ...requests import StreamSession, raise_for_status, sse_stream
 from ...requests.pass_hop import add_pass_hop
 from ...tools.tool_support import normalize_stream_tool_calls
 from ...image import use_aspect_ratio
@@ -18,7 +18,7 @@ from ...config import SPACE_URL, AppConfig
 from ...version import get_user_agent
 from ...errors import MissingAuthError
 from ... import debug
-from typing import Any, Optional, cast
+from typing import Any, Optional, Protocol, cast
 
 
 class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin):
@@ -455,8 +455,22 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
         }
 
 
+class _ReadableResponse(Protocol):
+    """What read_response needs; satisfied by both the curl_cffi
+    StreamResponse and a plain aiohttp ClientResponse (Pollinations)."""
+
+    @property
+    def ok(self) -> bool: ...
+    @property
+    def status(self) -> int: ...
+    @property
+    def headers(self) -> Any: ...
+    async def json(self) -> Any: ...
+    async def text(self) -> str: ...
+
+
 async def read_response(
-    response: StreamResponse,
+    response: _ReadableResponse,
     stream: bool,
     prompt: str,
     provider_info: dict[str, Any],

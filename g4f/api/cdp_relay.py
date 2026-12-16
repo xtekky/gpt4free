@@ -33,11 +33,6 @@ from urllib.parse import quote, urlparse
 from fastapi import Body, Depends, Form, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-try:  # FastAPI / Starlette
-    from starlette.websockets import WebSocketState
-except ImportError:  # pragma: no cover
-    WebSocketState = None
-
 from ..config import AppConfig
 
 if TYPE_CHECKING:

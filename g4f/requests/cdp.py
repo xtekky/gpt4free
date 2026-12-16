@@ -417,7 +417,9 @@ def _close_browser_via_cdp(host: str, port: int, timeout: float = 5.0) -> bool:
         import aiohttp
 
         async with aiohttp.ClientSession() as session:
-            async with session.ws_connect(ws_url, timeout=timeout) as ws:
+            async with session.ws_connect(
+                ws_url, timeout=aiohttp.ClientWSTimeout(ws_close=timeout)
+            ) as ws:
                 await ws.send_str(json.dumps({"id": 1, "method": "Browser.close"}))
                 # Chrome replies and then closes the socket. Servers that do
                 # not implement Browser.close (Lightpanda: -32601) answer with
@@ -1354,7 +1356,7 @@ class CDPSession:
             user_data_dir  # Ignored if using shared pool, but kept for compatibility
         )
         self.process: Any = None
-        self.ws: Optional[aiohttp.ClientWebSocketResponse] = None
+        self.ws: Optional[aiohttp.ClientWebSocketResponse[bool]] = None
         self.session: Optional[aiohttp.ClientSession] = None
         self.target_id: Optional[str] = None
         self.id_counter = 0

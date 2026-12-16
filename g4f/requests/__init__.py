@@ -13,8 +13,10 @@ try:
 
     has_curl_cffi = True
 except ImportError:
-    from typing import Type as Response
     from .aiohttp import StreamResponse as StreamResponse, StreamSession as StreamSession, FormData as FormData  # type: ignore[assignment]  # backend fallback
+
+    class Response:  # type: ignore[no-redef]  # fallback when curl_cffi is missing
+        pass
 
     has_curl_cffi = False
 try:

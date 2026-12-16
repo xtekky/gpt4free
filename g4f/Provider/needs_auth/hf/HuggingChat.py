@@ -7,7 +7,7 @@ import base64
 from typing import Any, Optional, AsyncIterator
 
 try:
-    from curl_cffi.requests import Session
+    from curl_cffi.requests import Response, Session
     from curl_cffi import CurlMime
 
     has_curl_cffi = True
@@ -153,7 +153,7 @@ class HuggingChat(AsyncAuthedProvider, ProviderModelMixin):
             "referer": f"{cls.url}/conversation/{conversationId}",
         }
         data = CurlMime()
-        data.addpart("data", data=json.dumps(settings, separators=(",", ":")))
+        data.addpart("data", data=json.dumps(settings, separators=(",", ":")).encode())
         for image, filename in merge_media(media or [], messages):
             data.addpart(
                 "files",
@@ -202,7 +202,7 @@ class HuggingChat(AsyncAuthedProvider, ProviderModelMixin):
                 yield Reasoning(line.get("token"), status=line.get("status"))
 
     @classmethod
-    def create_conversation(cls, session: Session, model: str) -> Optional[str]:
+    def create_conversation(cls, session: Session[Response], model: str) -> Optional[str]:
         if model in cls.image_models:
             model = cls.default_model or model
         json_data = {
@@ -221,7 +221,7 @@ class HuggingChat(AsyncAuthedProvider, ProviderModelMixin):
             raise MissingAuthError(f"Failed to decode JSON: {e}") from e
 
     @classmethod
-    def fetch_message_id(cls, session: Session, conversation_id: str) -> Optional[str]:
+    def fetch_message_id(cls, session: Session[Response], conversation_id: str) -> Optional[str]:
         response = session.get(f"{cls.url}/api/v2/conversations/{conversation_id}")
         raise_for_status(response)
 

@@ -11,10 +11,13 @@ import traceback
 from pathlib import Path
 from typing import Any, TYPE_CHECKING, Optional, List, Dict, Union, cast
 
+aiohttp: Any = None
 try:
-    import aiohttp
+    import aiohttp as _aiohttp
+
+    aiohttp = _aiohttp
 except ImportError:
-    aiohttp = None
+    pass
 
 from g4f.config import CONFIG_DIR, COOKIES_DIR
 from g4f import debug

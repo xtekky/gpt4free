@@ -38,7 +38,7 @@ import base64
 import codecs
 import json
 import logging
-from typing import Any, Dict, Literal, Optional, overload
+from typing import Any, Awaitable, Callable, Dict, Literal, Optional, cast, overload
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
@@ -104,7 +104,12 @@ def _validate_hello_secret(headers: Dict[str, str]) -> bool:
 class _Connection:
     def __init__(self, websocket: WebSocket) -> None:
         self.websocket = websocket
-        self.app = websocket.scope.get("app")
+        # Starlette puts the ASGI app in the scope; its type is untyped there.
+        self.app = cast(
+            Callable[[Dict[str, Any], Callable[[], Awaitable[Dict[str, Any]]],
+                      Callable[[Dict[str, Any]], Awaitable[None]]], Awaitable[None]],
+            websocket.scope.get("app"),
+        )
         self.session_headers: Dict[str, str] = {}
         self.tasks: Dict[str, asyncio.Task[Any]] = {}
         self.send_lock = asyncio.Lock()

@@ -113,7 +113,7 @@ class HailuoAI(AsyncAuthedProvider, ProviderModelMixin):
                         try:
                             data = json.loads(line[5:])
                         except json.JSONDecodeError as e:
-                            debug.log(f"Failed to decode JSON: {line}, error: {e}")
+                            debug.log(f"Failed to decode JSON: {line.decode(errors='replace')}, error: {e}")
                             continue
                         if event == "send_result":
                             send_result = data["data"]["sendResult"]

@@ -143,7 +143,7 @@ def iter_response(
     finish_reason = None
     tool_calls = None
     streamed_tools = False
-    usage = None
+    usage: Optional[Usage] = None
     conversation: Optional[JsonConversation] = None
     completion_id = "".join(random.choices(string.ascii_letters + string.digits, k=28))
     idx = 0
@@ -198,10 +198,11 @@ def iter_response(
         if finish_reason is not None:
             break
 
-    if usage is None:
-        usage = UsageModel.model_construct(completion_tokens=idx, total_tokens=idx)
-    else:
-        usage = UsageModel.model_construct(**usage.get_dict())
+    usage_model = (
+        UsageModel.model_construct(completion_tokens=idx, total_tokens=idx)
+        if usage is None
+        else UsageModel.model_construct(**usage.get_dict())
+    )
 
     finish_reason = (
         "tool_calls"
@@ -209,11 +210,12 @@ def iter_response(
         else ("stop" if finish_reason is None else finish_reason)
     )
 
+    chat_completion: Union[ChatCompletion, ChatCompletionChunk]
     if stream:
         if content:
             yield _stream_chunk(content, completion_id, provider_info, headers)
         chat_completion = ChatCompletionChunk.model_construct(
-            None, finish_reason, completion_id, int(time.time()), usage=usage,
+            None, finish_reason, completion_id, int(time.time()), usage=usage_model,
             conversation=conversation,
         )
     else:
@@ -225,7 +227,7 @@ def iter_response(
             finish_reason,
             completion_id,
             int(time.time()),
-            usage=usage,
+            usage=usage_model,
             **(
                 filter_none(
                     tool_calls=[
@@ -262,7 +264,7 @@ async def async_iter_response(
     idx = 0
     tool_calls = None
     streamed_tools = False
-    usage = None
+    usage: Optional[Usage] = None
     conversation: Optional[JsonConversation] = None
     headers: Optional[HeadersResponse] = None
 
@@ -321,11 +323,13 @@ async def async_iter_response(
             else ("stop" if finish_reason is None else finish_reason)
         )
 
-        if usage is None:
-            usage = UsageModel.model_construct(completion_tokens=idx, total_tokens=idx)
-        else:
-            usage = UsageModel.model_construct(**usage.get_dict())
+        usage_model = (
+            UsageModel.model_construct(completion_tokens=idx, total_tokens=idx)
+            if usage is None
+            else UsageModel.model_construct(**usage.get_dict())
+        )
 
+        chat_completion: Union[ChatCompletion, ChatCompletionChunk]
         if stream:
             if content:
                 yield _stream_chunk(content, completion_id, provider_info, headers)
@@ -334,7 +338,7 @@ async def async_iter_response(
                 finish_reason,
                 completion_id,
                 int(time.time()),
-                usage=usage,
+                usage=usage_model,
                 conversation=conversation,
             )
         else:
@@ -346,7 +350,7 @@ async def async_iter_response(
                 finish_reason,
                 completion_id,
                 int(time.time()),
-                usage=usage,
+                usage=usage_model,
                 **(
                     filter_none(
                         tool_calls=[

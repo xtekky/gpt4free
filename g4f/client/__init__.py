@@ -192,7 +192,11 @@ class Completions:
     def stream(
         self, messages: _Messages, model: str = "", **kwargs: Any
     ) -> _types.IterResponse:
-        return self.create(messages, model, stream=True, **kwargs)
+        # create() is declared to return ChatCompletion, but with
+        # stream=True it returns the chunk iterator (see create()).
+        return cast(
+            _types.IterResponse, self.create(messages, model, stream=True, **kwargs)
+        )
 
 
 class Chat:

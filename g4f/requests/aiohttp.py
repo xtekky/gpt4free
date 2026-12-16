@@ -17,7 +17,7 @@ from aiohttp import (
     FormData as FormData,
     TraceConfig,
 )
-from typing import AsyncIterator, Any, Optional
+from typing import AsyncIterator, Any, Callable, Optional, Union
 
 from .defaults import DEFAULT_HEADERS, has_brotli
 from .tracking import start_request
@@ -172,8 +172,16 @@ class StreamResponse(ClientResponse):
         async for chunk in self.content.iter_any():
             yield chunk
 
-    async def json(self, content_type: Optional[str] = None) -> Any:
-        return await super().json(content_type=content_type)
+    async def json(
+        self,
+        *,
+        encoding: Optional[str] = None,
+        loads: Callable[[str], Any] = json.loads,
+        content_type: Optional[str] = None,
+    ) -> Any:
+        return await super().json(
+            encoding=encoding, loads=loads, content_type=content_type
+        )
 
     async def sse(self) -> AsyncIterator[dict[str, Any]]:
         """Asynchronously iterate over the Server-Sent Events of the response."""
@@ -192,7 +200,7 @@ class StreamSession:
     def __init__(
         self,
         headers: Any = None,
-        timeout: int = 0,
+        timeout: Union[float, tuple[float, float], None] = 0,
         connector: Optional[BaseConnector] = None,
         proxy: Optional[str] = None,
         proxies: Any = None,
@@ -209,11 +217,13 @@ class StreamSession:
             headers = {**DEFAULT_HEADERS, **headers}
         if not has_brotli and "br" in headers.get("accept-encoding", ""):
             headers["accept-encoding"] = "gzip, deflate"
+        client_timeout: Optional[ClientTimeout]
         if isinstance(timeout, tuple):
-            timeout, connect = timeout
-            timeout = ClientTimeout(timeout, connect)
+            client_timeout = ClientTimeout(timeout[0], timeout[1])
         elif timeout is not None:
-            timeout = ClientTimeout(timeout)
+            client_timeout = ClientTimeout(timeout)
+        else:
+            client_timeout = None
         if proxy is None:
             proxy = proxies.get("all", proxies.get("https"))
 
@@ -230,7 +240,7 @@ class StreamSession:
 
         self.inner = ClientSession(
             **kwargs,
-            timeout=timeout,
+            timeout=client_timeout,
             response_class=StreamResponse,
             connector=actual_connector,
             connector_owner=connector_owner,

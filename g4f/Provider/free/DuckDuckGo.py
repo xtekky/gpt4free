@@ -13,14 +13,18 @@ import time
 import uuid
 from typing import Any, Optional, AsyncIterator
 
+# Optional dependency: Any so the None fallback type-checks; _Client
+# refuses to run without curl_cffi.
+sync_requests: Any = None
+AsyncSession: Any = None
 try:
-    from curl_cffi import requests as sync_requests
-    from curl_cffi.requests import AsyncSession
+    from curl_cffi import requests as _sync_requests
+    from curl_cffi.requests import AsyncSession as _AsyncSession
 
+    sync_requests = _sync_requests
+    AsyncSession = _AsyncSession
     has_curl_cffi = True
 except ImportError:
-    sync_requests = None
-    AsyncSession = None
     has_curl_cffi = False
 
 from ...providers.retry_after import parse_retry_after
@@ -371,7 +375,7 @@ class _Client:
                 "DuckDuckGo provider requires 'curl_cffi' — install it with: pip install curl_cffi"
             )
         self.proxy = proxy
-        self.session = AsyncSession(impersonate=_IMPERSONATE)
+        self.session: Any = AsyncSession(impersonate=_IMPERSONATE)
         self.public_key = _fresh_public_key()
         self.hash1: Optional[str] = None
         self.vqd4 = None

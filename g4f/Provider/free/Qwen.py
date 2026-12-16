@@ -788,7 +788,12 @@ class Qwen(AsyncGeneratorProvider, ProviderModelMixin):
     ) -> Dict[str, Any]:
         """Read JSON, refreshing rejected credentials at most once."""
         kwargs.setdefault("allow_redirects", False)
-        headers = dict(session.headers if headers is None else headers)
+        # curl_cffi Headers is not a Mapping; both sides have .items().
+        headers = {
+            key: value
+            for key, value in (session.headers if headers is None else headers).items()
+            if value is not None
+        }
         for attempt in range(2):
             if auth:
                 await auth.ensure_valid(session, proxy)

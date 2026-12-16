@@ -8,11 +8,11 @@ from time import time
 
 from ..image.copy_images import get_media_dir
 from ..client.helper import filter_markdown
-from ..providers.response import BaseConversation, Reasoning, ToolCalls, AudioResponse
+from ..providers.response import BaseConversation, HeadersResponse, Reasoning, ToolCalls, AudioResponse
 from .helper import filter_none
 
 try:
-    from pydantic import BaseModel as _PydanticBaseModel, field_serializer
+    from pydantic import BaseModel as _PydanticBaseModel, PrivateAttr, field_serializer
 except ImportError:
 
     class _PydanticBaseModel:  # type: ignore[no-redef]  # fallback when pydantic is missing
@@ -29,6 +29,9 @@ except ImportError:
 
         def __call__(self, *args: Any, **kwargs: Any) -> Any:
             return args[0]
+
+    def PrivateAttr(default: Any = None) -> Any:  # type: ignore[no-redef, unused-ignore]  # fallback when pydantic is missing
+        return default
 
 
 class BaseModel(_PydanticBaseModel):
@@ -137,6 +140,9 @@ class ToolCallModel(BaseModel):
 
 
 class ChatCompletionChunk(BaseModel):
+    # Upstream response headers, attached by client.response; not a field,
+    # so they stay out of model_dump()/serialization.
+    _headers: Optional[HeadersResponse] = PrivateAttr(default=None)
     id: str
     object: str
     created: int
@@ -282,6 +288,9 @@ class ChatCompletionChoice(BaseModel):
 
 
 class ChatCompletion(BaseModel):
+    # Upstream response headers, attached by client.response; not a field,
+    # so they stay out of model_dump()/serialization.
+    _headers: Optional[HeadersResponse] = PrivateAttr(default=None)
     id: str
     object: str
     created: int

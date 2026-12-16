@@ -75,12 +75,12 @@ class Quillbot(AsyncGeneratorProvider, ProviderModelMixin):
                 response.raise_for_status()
 
                 async for line in response.content:
-                    line = line.decode("utf-8").strip()
-                    if not line:
+                    text = line.decode("utf-8").strip()
+                    if not text:
                         continue
 
                     try:
-                        data = json.loads(line)
+                        data = json.loads(text)
                         if data.get("type") == "content" and "content" in data:
                             yield data["content"]
                     except json.JSONDecodeError:

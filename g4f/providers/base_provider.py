@@ -19,7 +19,9 @@ from .types import BaseProvider
 from .asyncio import run_async, to_sync_generator, to_async_iterator
 from .response import BaseConversation, AuthResult
 from ..cookies import get_cookies_dir
-from ..requests import raise_for_status
+# Direct submodule import: the package attribute of the same name is
+# shadowed by the submodule in this import cycle (mypy: module not callable).
+from ..requests.raise_for_status import raise_for_status
 from ..errors import (
     ResponseError,
     MissingAuthError,
