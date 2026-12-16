@@ -19,7 +19,7 @@ from ...errors import MissingAuthError, NoValidHarFileError
 from ...cookies import get_cookies_dir
 from ...har import load_har
 from ..base_provider import AsyncAuthedProvider, ProviderModelMixin
-from ..helper import to_string
+from ..helper import fold_system_messages, to_string
 from ..openai.har_file import get_har_files
 from ..openai.new import get_config, get_requirements_token
 from ..openai.proofofwork import generate_proof_token
@@ -469,6 +469,9 @@ class OpenaiAccount(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixi
                 else:
                     pending.append(message)
             messages = pending
+        # The web backend ignores client-sent system/developer messages
+        # (#3634); fold them into the following user message instead.
+        messages = fold_system_messages(messages)
         return [
             {
                 "id": str(uuid.uuid4()),

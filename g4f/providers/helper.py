@@ -84,6 +84,64 @@ def get_system_prompt(messages: Messages) -> str:
     )
 
 
+def fold_system_messages(messages: Messages) -> list[dict[str, Any]]:
+    """Fold system/developer messages into the following user message.
+
+    ChatGPT's web backend only honours client-sent ``user`` messages; a
+    message with author role ``system`` is accepted but ignored, so the
+    instruction never reaches the model (#3634). Prepending it to the
+    next user message (the shape that demonstrably works) keeps it in
+    the conversation. A trailing system message is appended to the last
+    user message, and a system-only request becomes a user message.
+    Input messages are not mutated.
+    """
+    folded: list[dict[str, Any]] = []
+    pending: list[str] = []
+    for message in messages:
+        if message.get("role") in ("developer", "system"):
+            text = to_string(message.get("content")).strip()
+            if text:
+                pending.append(text)
+            continue
+        message = dict(message)
+        if pending and message.get("role") == "user":
+            prefix = "\n\n".join(pending)
+            content = message.get("content")
+            if isinstance(content, list):
+                message["content"] = [
+                    {"type": "text", "text": f"{prefix}\n\n"},
+                    *content,
+                ]
+            else:
+                message["content"] = f"{prefix}\n\n{to_string(content)}"
+            pending = []
+        folded.append(message)
+    if pending:
+        text = "\n\n".join(pending)
+        for message in reversed(folded):
+            if message.get("role") == "user":
+                content = message.get("content")
+                if isinstance(content, list):
+                    message["content"] = [
+                        *content,
+                        {"type": "text", "text": f"\n\n{text}"},
+                    ]
+                else:
+                    message["content"] = f"{to_string(content)}\n\n{text}"
+                break
+        else:
+            folded.append({"role": "user", "content": text})
+    return folded
+
+
+def with_system_prompt(messages: Messages, prompt: str) -> str:
+    """Prepend any system/developer instructions to a plain-text prompt."""
+    system = get_system_prompt(messages).strip()
+    if not system or prompt.startswith(system):
+        return prompt
+    return f"{system}\n\n{prompt}" if prompt else system
+
+
 def get_last_user_message(messages: Messages, include_buckets: bool = True) -> str:
     user_messages: list[str] = []
     for message in messages[::-1]:

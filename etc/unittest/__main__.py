@@ -23,6 +23,7 @@ from .test_registry import *
 from .test_duckduckgo_solver import *
 from .test_chatgpt import *
 from .test_openai_token_images import *
+from .test_openaichat_system_truncation import *
 # from .test_qwen_stream import *
 from .test_qwen_auth import *
 from .test_qwen_guest import *
