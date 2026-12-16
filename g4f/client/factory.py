@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import re
-import requests
 from pathlib import Path
 from datetime import datetime
 from typing import Any, Union, List, Dict, Type, Optional, TYPE_CHECKING, overload, cast
@@ -10,13 +9,33 @@ from typing import Any, Union, List, Dict, Type, Optional, TYPE_CHECKING, overlo
 from ..providers.types import ProviderType, BaseProvider
 from ..errors import ProviderNotFoundError
 from ..Provider import ProviderUtils
-from ..Provider.template.OpenaiTemplate import OpenaiTemplate
 from ..config import get_cache_dir
 from ..config import AppConfig
 from .. import debug
 
 if TYPE_CHECKING:
+    import requests as requests
+
+    from ..Provider.template.OpenaiTemplate import OpenaiTemplate
     from . import Client, AsyncClient
+
+
+def __getattr__(name: str) -> Any:
+    # ``requests`` and ``OpenaiTemplate`` are only needed inside the two
+    # methods below; importing them eagerly made ``import g4f`` load
+    # requests, curl_cffi and the provider template stack. They stay
+    # available as module attributes (and patchable) on first access.
+    if name == "requests":
+        import requests
+
+        globals()["requests"] = requests
+        return requests
+    if name == "OpenaiTemplate":
+        from ..Provider.template.OpenaiTemplate import OpenaiTemplate
+
+        globals()["OpenaiTemplate"] = OpenaiTemplate
+        return OpenaiTemplate
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def create_custom_provider(
@@ -54,6 +73,8 @@ def create_custom_provider(
         if not name:
             name = "CustomProvider"
 
+    openai_template = globals().get("OpenaiTemplate") or __getattr__("OpenaiTemplate")
+
     # Create a new class that extends OpenaiTemplate
     class_attrs = {
         "url": base_url,
@@ -65,7 +86,7 @@ def create_custom_provider(
         **kwargs,
     }
 
-    CustomProvider: Type[OpenaiTemplate] = cast(Type[OpenaiTemplate], type(name, (OpenaiTemplate,), class_attrs))
+    CustomProvider: Type[OpenaiTemplate] = cast(Type[OpenaiTemplate], type(name, (openai_template,), class_attrs))
     return CustomProvider
 
 
@@ -106,11 +127,17 @@ class AbstractClientFactory:
                     return data
         except (OSError, ValueError):
             pass
+        requests_module = globals().get("requests")
+        if requests_module is None:
+            try:
+                requests_module = __getattr__("requests")
+            except ImportError:
+                return cls._fallback_registry()
         try:
-            response = requests.get(cls._live_providers_url, timeout=10)
+            response = requests_module.get(cls._live_providers_url, timeout=10)
             response.raise_for_status()
             data = response.json()
-        except (requests.RequestException, ValueError):
+        except (requests_module.RequestException, ValueError):
             debug.log(f"Failed to load live providers from {cls._live_providers_url}")
             return cls._fallback_registry()
         if not isinstance(data, dict) or not data.get("providers"):

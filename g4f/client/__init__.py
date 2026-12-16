@@ -24,8 +24,6 @@ from typing import (
     cast,
 )
 
-import aiohttp
-
 from .. import debug as _debug
 from ..errors import NoMediaResponseError as _NoMediaResponseError
 from ..image import copy_images as _copy_images
@@ -509,6 +507,8 @@ class Images:
                         return _stubs.Image.model_construct(
                             b64_json=b64_data, revised_prompt=response.alt
                         )
+                import aiohttp
+
                 async with aiohttp.ClientSession(
                     cookies=response.get("cookies")
                 ) as session:
