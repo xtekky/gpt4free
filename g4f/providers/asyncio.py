@@ -93,7 +93,7 @@ async def await_callback(callback: Callable[[], Awaitable[T]], timeout: Optional
             if timeout is not None
             else await callback()
         )
-    except TimeoutError as e:
+    except (TimeoutError, asyncio.TimeoutError) as e:
         raise TimeoutError(
             "The operation timed out after {} seconds".format(timeout)
         ) from e

@@ -12,6 +12,14 @@ from g4f.requests.tracking import (
     remove_request_sink,
 )
 
+try:
+    import fastapi  # noqa: F401
+    import uvicorn  # noqa: F401
+
+    has_api_deps = True
+except ImportError:
+    has_api_deps = False
+
 
 class RequestTrackerTest(unittest.TestCase):
     def setUp(self):
@@ -63,6 +71,7 @@ class RequestTrackerTest(unittest.TestCase):
         self.assertIsNone(self.entries[0]["status"])
 
 
+@unittest.skipUnless(has_api_deps, "uvicorn/fastapi not installed")
 class ApiOutgoingEntryTest(unittest.TestCase):
     def test_outgoing_entry_matches_api_log_shape(self):
         from g4f.api import _record_outgoing_request, _request_log

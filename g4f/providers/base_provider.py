@@ -111,10 +111,10 @@ async def wait_for(response: AsyncIterator[Any], timeout: Optional[int] = None) 
                     async def wait_for_next() -> Any:
                         try:
                             return await response.__anext__()
-                        except TimeoutError as e:
+                        except (TimeoutError, asyncio.TimeoutError) as e:
                             raise TimeoutError(str(e) or "The operation timed out") from e
                     yield await asyncio.wait_for(wait_for_next(), timeout=timeout)
-                except TimeoutError as e:
+                except (TimeoutError, asyncio.TimeoutError) as e:
                     if str(e):
                         raise TimeoutError(str(e)) from e
                     raise TimeoutError(
@@ -657,7 +657,7 @@ class AsyncAuthedProvider(AsyncGeneratorProvider, AuthFileMixin):
                         yield await asyncio.wait_for(
                             response.__anext__(), timeout=timeout
                         )
-                    except TimeoutError as e:
+                    except (TimeoutError, asyncio.TimeoutError) as e:
                         raise TimeoutError(
                             "The operation timed out after {} seconds in {}".format(
                                 timeout, cls.__name__
