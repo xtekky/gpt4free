@@ -8,8 +8,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CLI = ROOT / "bin" / "sandbox-cli"
-COPIES = (
-    CLI,
+# bin/sandbox-cli is the only tracked copy. The Android container bin/ and
+# the g4f-go polli embed are generated from bin/ at build time (Gradle's
+# copyContainerBinAssets / g4f-go/sync-assets.sh) and gitignored, so they
+# only exist on disk after a build has run.
+GENERATED_COPIES = (
     ROOT / "projects" / "android" / "app" / "src" / "main" / "assets"
     / "container" / "bin" / "sandbox-cli",
     ROOT / "g4f-go" / "polli" / "assets" / "sandbox-cli",
@@ -125,9 +128,38 @@ class TestSandboxCliNodejs(unittest.TestCase):
         self.assertIn("apt-get install -y -qq nodejs npm", block)
 
     def test_every_cli_copy_has_the_nodejs_tool(self):
-        contents = [path.read_bytes() for path in COPIES]
-        self.assertEqual(len(set(contents)), 1, "sandbox-cli copies are out of sync")
-        self.assertIn(b"install_nodejs_latest()", contents[0])
+        source = CLI.read_bytes()
+        self.assertIn(b"install_nodejs_latest()", source)
+
+        # Android: copyContainerBinAssets copies all of bin/ (sandbox-cli
+        # included) into the container assets before every build.
+        gradle = (ROOT / "projects" / "android" / "app"
+                  / "build.gradle").read_text(encoding="utf-8")
+        copy_task = gradle[gradle.index("task copyContainerBinAssets"):]
+        copy_task = copy_task[:copy_task.index("\n}\n")]
+        self.assertIn('from("${rootDir}/../../bin")', copy_task)
+        self.assertIn('include "*"', copy_task)
+        self.assertIn('into("src/main/assets/container/bin")', copy_task)
+        self.assertIn("preBuild.dependsOn copyG4fAssets, copyContainerBinAssets",
+                      gradle)
+
+        # g4f-go: sync-assets.sh regenerates the polli embed from bin/, and
+        # assets.go embeds exactly that generated file.
+        sync = (ROOT / "g4f-go" / "sync-assets.sh").read_text(encoding="utf-8")
+        self.assertIn("    sandbox-cli\n", sync)
+        self.assertIn('cp "$REPO/bin/$name" "$DEST/$name"', sync)
+        self.assertIn('DEST="$HERE/polli/assets"', sync)
+        assets_go = (ROOT / "g4f-go" / "polli" / "assets.go").read_text(
+            encoding="utf-8")
+        self.assertIn("//go:embed assets/sandbox-cli", assets_go)
+
+        # A generated copy left on disk by a previous build must not be a
+        # stale, pre-nodejs version of the script.
+        for path in GENERATED_COPIES:
+            if path.exists():
+                with self.subTest(copy=str(path.relative_to(ROOT))):
+                    self.assertEqual(path.read_bytes(), source,
+                                     "generated sandbox-cli copy is out of sync")
 
     def test_desktop_menu_entry_opens_the_installer(self):
         content = MENU_ENTRY.read_text(encoding="utf-8")

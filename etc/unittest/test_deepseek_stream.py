@@ -17,6 +17,7 @@ from g4f.Provider.needs_auth.DeepSeek import (
 )
 from g4f.errors import MissingAuthError, ResponseError
 from g4f.providers.response import (
+    AuthResult,
     FinishReason,
     JsonConversation,
     JsonRequest,
@@ -79,29 +80,71 @@ class FakeStreamSession:
 
 
 class DeepSeekSSETest(unittest.IsolatedAsyncioTestCase):
+    # NOTE (triage): these tests exercise create_authed / get_quota directly
+    # with a fake AuthResult. On current main, create_async_generator with
+    # only an explicit Authorization header falls through to the CDP browser
+    # login (Chrome launch) when no auth cache exists, and the module has no
+    # get_cookies/get_headers helpers to patch (stale cookie-provider API).
+    # Routing explicit credentials through create_async_generator without a
+    # browser is fixed separately on overnight/deepseek-explicit-auth
+    # (050c4dc6, test_deepseek_explicit_auth.py); do not duplicate it here.
     async def test_explicit_authorization_survives_cookie_lookup(self):
-        with patch.object(
-            DEEPSEEK_MODULE, "get_cookies", return_value={}
-        ), patch.object(
-            DEEPSEEK_MODULE, "get_headers", return_value={}
-        ):
-            generator = DeepSeek.create_async_generator(
-                "deepseek-v3",
-                [{"role": "user", "content": "hello"}],
-                cookies=None,
-                headers={"Authorization": "Bearer supplied"},
-            )
-            request = await generator.__anext__()
-            await generator.aclose()
+        session = FakeStreamSession(
+            [
+                FakeStreamResponse(
+                    payload={
+                        "data": {
+                            "biz_code": 50301,
+                            "biz_msg": "session unavailable",
+                            "biz_data": None,
+                        }
+                    },
+                    content_type="application/json",
+                )
+            ]
+        )
+        captured = {}
 
+        def fake_stream_session(**kwargs):
+            captured.update(kwargs)
+            return session
+
+        generator = DeepSeek.create_authed(
+            "deepseek-v3",
+            [{"role": "user", "content": "hello"}],
+            auth_result=AuthResult(
+                headers={"authorization": "Bearer cached"},
+                cookies={"sid": "cached"},
+                impersonate="chrome",
+            ),
+            cookies=None,
+            headers={"Authorization": "Bearer supplied"},
+        )
+        request = await generator.__anext__()
         self.assertIsInstance(request, JsonRequest)
 
+        with patch.object(
+            DEEPSEEK_MODULE, "StreamSession", side_effect=fake_stream_session
+        ), patch.object(
+            DEEPSEEK_MODULE, "raise_for_status", new_callable=AsyncMock
+        ):
+            with self.assertRaisesRegex(RuntimeError, "session unavailable"):
+                await generator.__anext__()
+
+        # The explicit header wins over the cached one, and cookies=None
+        # does not clobber the captured cookies.
+        self.assertEqual(captured["headers"]["authorization"], "Bearer supplied")
+        self.assertEqual(captured["cookies"], {"sid": "cached"})
+
     async def test_reasoning_effort_none_disables_r1_thinking(self):
-        generator = DeepSeek.create_async_generator(
+        generator = DeepSeek.create_authed(
             "deepseek-r1",
             [{"role": "user", "content": "hello"}],
-            cookies={},
-            headers={"Authorization": "Bearer supplied"},
+            auth_result=AuthResult(
+                headers={"authorization": "Bearer supplied"},
+                cookies={},
+                impersonate="chrome",
+            ),
             reasoning_effort="none",
         )
         request = await generator.__anext__()
@@ -110,10 +153,14 @@ class DeepSeekSSETest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(request.get_dict()["thinking_enabled"])
 
     async def test_get_quota_reports_missing_auth_when_headers_are_unavailable(self):
+        # get_quota reads the persisted AuthResult via get_auth_result();
+        # there are no get_cookies/get_headers helpers on this module.
         with patch.object(
-            DEEPSEEK_MODULE, "get_cookies", return_value={"sid": "x"}
-        ), patch.object(
-            DEEPSEEK_MODULE, "get_headers", return_value=None
+            DeepSeek,
+            "get_auth_result",
+            return_value=AuthResult(
+                headers=None, cookies={"sid": "x"}, impersonate="chrome"
+            ),
         ):
             with self.assertRaises(MissingAuthError):
                 await DeepSeek.get_quota()
@@ -577,11 +624,17 @@ class DeepSeekSSETest(unittest.IsolatedAsyncioTestCase):
                 )
             ]
         )
-        generator = DeepSeek.create_async_generator(
+        # Via create_authed with a fake AuthResult: via
+        # create_async_generator this explicit header would launch the CDP
+        # browser on current main (fixed on overnight/deepseek-explicit-auth).
+        generator = DeepSeek.create_authed(
             "deepseek-v3",
             [{"role": "user", "content": "hello"}],
-            cookies={},
-            headers={"Authorization": "Bearer supplied"},
+            auth_result=AuthResult(
+                headers={"authorization": "Bearer supplied"},
+                cookies={},
+                impersonate="chrome",
+            ),
         )
 
         await generator.__anext__()

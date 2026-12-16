@@ -9,6 +9,14 @@ from g4f.cli import get_api_parser, run_api_args
 from g4f.config import AppConfig
 import g4f.cookies as cookies_mod
 
+try:
+    import fastapi  # noqa: F401
+    import uvicorn  # noqa: F401
+
+    has_api_deps = True
+except ImportError:
+    has_api_deps = False
+
 
 class TestCLI(unittest.TestCase):
     def test_api_parser_includes_cookies_dir(self):
@@ -16,6 +24,7 @@ class TestCLI(unittest.TestCase):
         args = parser.parse_args(["--cookies-dir", "/tmp/foo"])
         self.assertEqual(args.cookies_dir, "/tmp/foo")
 
+    @unittest.skipUnless(has_api_deps, "uvicorn/fastapi not installed")
     def test_run_api_args_sets_cookies_dir(self):
         # create a temporary directory to simulate user input
         tmpdir = tempfile.mkdtemp()
@@ -42,6 +51,7 @@ class TestCLI(unittest.TestCase):
             "cookies directory should be passed to set_cookies_dir",
         )
 
+    @unittest.skipUnless(has_api_deps, "uvicorn/fastapi not installed")
     def test_run_api_args_exports_api_key_for_reload_and_workers(self):
         parser = get_api_parser(exit_on_error=False)
         args = parser.parse_args(
@@ -60,6 +70,7 @@ class TestCLI(unittest.TestCase):
             run_api_args(args)
             self.assertEqual(os.environ.get("G4F_API_KEY"), "reload-key")
 
+    @unittest.skipUnless(has_api_deps, "uvicorn/fastapi not installed")
     def test_run_api_args_mcp_safe_mode(self):
         parser = get_api_parser(exit_on_error=False)
         self.assertIsNone(parser.parse_args([]).mcp_safe_mode)
@@ -72,6 +83,7 @@ class TestCLI(unittest.TestCase):
                 self.assertIs(AppConfig.mcp_safe_mode, expected)
                 self.assertEqual(os.environ.get("G4F_MCP_SAFE_MODE"), env)
 
+    @unittest.skipUnless(has_api_deps, "uvicorn/fastapi not installed")
     def test_api_mcp_server_respects_safe_mode(self):
         from g4f.api import Api
         from fastapi import FastAPI

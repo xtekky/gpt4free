@@ -6,6 +6,18 @@ from g4f.gui import get_gui_app
 
 from g4f.gui.server import versioned
 
+# The helper tests below need no GUI dependencies, but the route tests build
+# the real Flask app. This module imports fine without Flask (g4f.gui loads
+# lazily), so an ImportError guard around the import in etc.unittest.__main__
+# would not skip it on the minimal-requirements leg; gate the route tests
+# explicitly instead.
+try:
+    import flask  # noqa: F401
+
+    has_flask = True
+except ImportError:
+    has_flask = False
+
 
 HTML = """<!DOCTYPE html><html><head></head><body>
 <script src="/dist/js/framework.js?v={{ v }}"></script>
@@ -135,6 +147,7 @@ class TestVersionUtils(unittest.TestCase):
             )
 
 
+@unittest.skipUnless(has_flask, "flask is not installed")
 class TestVersionedRoutes(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

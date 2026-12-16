@@ -417,16 +417,30 @@ class AndroidContainerCatalogTests(unittest.TestCase):
         self.assertNotIn('button("API"', activity)
         self.assertNotIn('button("VNC"', activity)
         self.assertNotIn('button("Chat"', activity)
+        # Home/Chat/Desktop all go through openLocal(), which serves them
+        # from the shared https://g4f.local origin (LocalOrigin tunnels to
+        # the container API) and falls back to http://127.0.0.1:1337 on
+        # WebViews without the proxy override. The paths are what differ.
         home_start = activity.index("private void openHome()")
         home_end = activity.index("private void openChat()", home_start)
         home_body = activity[home_start:home_end]
         self.assertIn('service.ensureSession("api")', home_body)
-        self.assertIn('http://127.0.0.1:1337/', home_body)
+        self.assertIn('openLocal("/");', home_body)
         chat_start = activity.index("private void openChat()")
         chat_end = activity.index("private void openDesktop()", chat_start)
         chat_body = activity[chat_start:chat_end]
         self.assertIn('service.ensureSession("api")', chat_body)
-        self.assertIn('http://127.0.0.1:1337/chat/', chat_body)
+        self.assertIn('openLocal("/chat/");', chat_body)
+        open_local = activity[activity.index("private void openLocal(String path)"):]
+        open_local = open_local[:open_local.index("\n    }\n")]
+        self.assertIn('"https://" + dev.g4f.android.LocalOrigin.HOST', open_local)
+        self.assertIn('"http://127.0.0.1:" + dev.g4f.android.LocalOrigin.CONTAINER_PORT',
+                      open_local)
+        self.assertIn("+ path", open_local)
+        local_origin = (JAVA.parent / "LocalOrigin.java").read_text(
+            encoding="utf-8")
+        self.assertIn('public static final String HOST = "g4f.local";', local_origin)
+        self.assertIn("public static final int CONTAINER_PORT = 1337;", local_origin)
 
         # Extra input buttons sit below the terminal stage, not in the tab bar.
         stage_add = activity.index("root.addView(stage, new LinearLayout.LayoutParams(")
@@ -442,7 +456,13 @@ class AndroidContainerCatalogTests(unittest.TestCase):
 
         # Closing an overlay hides its Close button as well as the WebView.
         self.assertIn("closeButton.setVisibility(View.GONE)", activity)
-        self.assertIn('http://127.0.0.1:1337/desktop/', activity)
+        # Desktop is the API-served /desktop/ page via openLocal(), never the
+        # raw noVNC port.
+        desktop_start = activity.index("private void openDesktop()")
+        desktop_body = activity[desktop_start:
+                                activity.index("private void openStore()", desktop_start)]
+        self.assertIn('openLocal("/desktop/");', desktop_body)
+        self.assertIn('service.ensureSession("desktop")', desktop_body)
         self.assertNotIn('http://127.0.0.1:6080/', activity)
         # Xvnc/startxfce4 runs as a background session; its PTY must never be
         # rendered as a terminal tab that hides the VNC page.
@@ -609,10 +629,18 @@ class AndroidContainerCatalogTests(unittest.TestCase):
         view = (JAVA / "TerminalView.java").read_text(encoding="utf-8")
 
         # A selection shows two pips that can be grabbed and moved independently.
+        # The pips are the platform's own text-selection drawables (the same
+        # handles EditText shows), not hand-painted circles.
         for needle in ("draggingHandle", "handleDragsAnchor", "endpointIsAnchor",
                        "handleAt(float x, float y)", "nearHandle(", "moveHandle(",
                        "drawSelectionHandles(Canvas canvas)", "drawHandle(",
-                       "handlePaint", "handleTouchRadius", "selectionBounds()",
+                       "android.R.attr.textSelectHandleLeft",
+                       "android.R.attr.textSelectHandleRight",
+                       "startHandle = handles.getDrawable(0)",
+                       "endHandle = handles.getDrawable(1)",
+                       "handle.setBounds(left, top, left + width, top + height)",
+                       "handle.draw(canvas)",
+                       "handleTouchRadius", "selectionBounds()",
                        "autoScrollSelection(float y)"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, view)
@@ -630,15 +658,30 @@ class AndroidContainerCatalogTests(unittest.TestCase):
     def test_android_terminal_selection_opens_context_menu(self):
         view = (JAVA / "TerminalView.java").read_text(encoding="utf-8")
 
-        for needle in ("import android.widget.PopupWindow;",
-                       "private PopupWindow selectionMenu;",
+        # The menu is the platform floating ActionMode (like text selection
+        # in other apps), anchored to the selection via onGetContentRect,
+        # offering Copy/Paste/Select all with the system labels and ids.
+        for needle in ("import android.view.ActionMode;",
+                       "private ActionMode selectionMenu;",
                        "private void showSelectionMenu()",
                        "private void dismissSelectionMenu()",
-                       "new PopupWindow(content,",
-                       'menuButton("Copy", () ->',
-                       'menuButton("Select all", () ->',
-                       "menu.setOutsideTouchable(true)",
-                       "menu.showAtLocation(this, Gravity.TOP | Gravity.START",
+                       "selectionMenu = startActionMode(new ActionMode.Callback2()",
+                       "}, ActionMode.TYPE_FLOATING);",
+                       "menu.add(0, android.R.id.copy, 0, android.R.string.copy)",
+                       "menu.add(0, android.R.id.paste, 1, android.R.string.paste)",
+                       "menu.add(0, android.R.id.selectAll, 2, android.R.string.selectAll)",
+                       "if (id == android.R.id.copy) {",
+                       "copySelection();",
+                       "} else if (id == android.R.id.paste) {",
+                       "listener.onPaste(TerminalView.this);",
+                       "} else if (id == android.R.id.selectAll) {",
+                       "selectAll();",
+                       "public void onGetContentRect(ActionMode mode, View view, Rect outRect)",
+                       "int[] bounds = selectionBounds();",
+                       "outRect.set(left, (int) lineTop(first)",
+                       "selectionMenu.invalidateContentRect()",
+                       "selectionMenu.finish();",
+                       "if (selectionMenu == mode) selectionMenu = null;",
                        "if (up && getSelectedText() != null) showSelectionMenu();"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, view)
@@ -828,23 +871,62 @@ class AndroidContainerCatalogTests(unittest.TestCase):
         self.assertIn("uses: android-actions/setup-android@v4.0.4", setup)
         self.assertIn("packages: 'platform-tools'", setup)
         self.assertNotIn("tools platform-tools", setup)
-        self.assertIn('sdkmanager "ndk;26.3.11579264" "cmake;3.22.1"', setup)
+        # CMake is always installed; the ~1 GB NDK is restored from the
+        # release cache and only downloaded when the cache missed. Either
+        # way both pinned versions must end up installed and exported.
+        self.assertIn("uses: actions/cache/restore@v4", setup)
+        self.assertIn("path: ${{ env.ANDROID_HOME }}/ndk/26.3.11579264", setup)
+        self.assertIn("key: android-ndk-26.3.11579264", setup)
+        self.assertIn('packages=("cmake;3.22.1")', setup)
+        self.assertIn('[ -d "${ANDROID_HOME}/ndk/26.3.11579264" ] '
+                      '|| packages+=("ndk;26.3.11579264")', setup)
+        self.assertIn('sdkmanager "${packages[@]}"', setup)
+        self.assertIn('echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/26.3.11579264"',
+                      setup)
 
     def test_android_build_receives_g4f_go_and_qemu(self):
-        # preparePrebuiltOverlay and the container bin/ assets need the Linux
-        # launchers from the Go job, plus QEMU to cross-build the arm64 overlay.
+        # The arm64 container overlay is built by its own job on a native
+        # arm64 runner (no QEMU emulation), with Buildx and the Linux g4f-go
+        # launcher; the APK job then bundles that overlay plus the g4f-go
+        # executables for the container bin/ assets.
         workflow = WORKFLOW.read_text(encoding="utf-8")
+        prebundle = workflow[workflow.index("  build-android-prebundle:"):
+                             workflow.index("  build-android:")]
+        for needle in ('runs-on: ubuntu-24.04-arm',
+                       'needs: build-g4f-go',
+                       'uses: docker/setup-buildx-action@',
+                       'name: Download g4f-go executables',
+                       'name: g4f-go',
+                       'path: g4f-go/dist',
+                       'test -f ../../g4f-go/dist/linux-arm64/g4f-go',
+                       'python3 prepare_prebuilt.py --abi arm64-v8a',
+                       'test -s app/src/main/assets/container/prebuilt-tgz/'
+                       'g4f-bookworm-overlay-v3.tgz',
+                       'name: Upload container prebundle',
+                       'name: android-container-prebundle',
+                       'if-no-files-found: error'):
+            with self.subTest(prebundle=needle):
+                self.assertIn(needle, prebundle)
+        # Native arm64 runner: QEMU cross-build emulation must not creep back.
+        self.assertNotIn('uses: docker/setup-qemu-action@', prebundle)
+
         android = workflow[workflow.index("  build-android:"):
                            workflow.index("  # Browser Extension")]
-        for needle in ('needs: [prepare, build-g4f-go]',
-                       'uses: docker/setup-qemu-action@',
-                       'uses: docker/setup-buildx-action@',
+        for needle in ('needs: [prepare, build-g4f-go, build-android-prebundle]',
                        'name: Download g4f-go executables',
                        'path: g4f-go/dist',
                        'test -f g4f-go/dist/linux-arm64/g4f-go',
-                       'test -f g4f-go/dist/linux-amd64/g4f-go'):
-            with self.subTest(needle=needle):
+                       'test -f g4f-go/dist/linux-amd64/g4f-go',
+                       'name: Download container prebundle for the APK',
+                       'name: android-container-prebundle',
+                       'path: projects/android/app/src/main/assets/container',
+                       'name: Check container prebundle',
+                       'test -s app/src/main/assets/container/prebuilt-tgz/'
+                       'g4f-bookworm-overlay-v3.tgz',
+                       'name: Verify the APK ships the container prebundle'):
+            with self.subTest(android=needle):
                 self.assertIn(needle, android)
+        self.assertNotIn('uses: docker/setup-qemu-action@', android)
 
     def test_failed_provisioning_is_visible(self):
         service = (JAVA / "ContainerService.java").read_text(encoding="utf-8")
@@ -926,26 +1008,54 @@ class AndroidContainerCatalogTests(unittest.TestCase):
         self.assertIn('from("${rootDir}/../../g4f")', gradle)
 
         # Chat auto-registers the detected server instead of requiring manual
-        # entry in the MCP panel. The CDN-hosted UI is bootstrapped from Python.
-        chat = (REPO / "g4f.dev" / "dist" / "js" / "addons"
-                / "addon-init.js").read_text(encoding="utf-8")
-        client = (REPO / "g4f.dev" / "dist" / "js" / "mcp-client.js").read_text(
-            encoding="utf-8")
+        # entry in the MCP panel. The chat UI itself is CDN-hosted (g4f.dev/
+        # is not in this repo), so the bootstrap is injected from Python:
+        # website.py decorates chat HTML with mobile_bootstrap.py's script,
+        # which probes the native server and registers it with the loaded
+        # MCPClient.
         website = (REPO / "g4f" / "gui" / "server" / "website.py").read_text(
             encoding="utf-8")
         bootstrap = (REPO / "g4f" / "gui" / "server" / "mobile_bootstrap.py").read_text(
             encoding="utf-8")
-        for needle in ("MOBILE_MCP_ORIGIN", "ensureMobileMCPServer",
-                       "mobileMcpServerIsRunning", "name: 'Mobile Actions'",
-                       "tool.serverUrl === endpoint"):
+        self.assertIn("from .mobile_bootstrap import (", website)
+        self.assertIn("with_mobile_mcp_bootstrap,", website)
+        self.assertIn(
+            "return with_mobile_mcp_bootstrap(render(filename, STATIC_URL), filename)",
+            website)
+        for needle in ("_MOBILE_MCP_BOOTSTRAP", "def mobile_mcp_origin()",
+                       "def mobile_mcp_enabled()",
+                       "def inject_mobile_mcp_bootstrap(html: str)",
+                       "def with_mobile_mcp_bootstrap(result: Any, filename: str)",
+                       # Only when the host app enabled the bridge, only chat
+                       # HTML, and only once per document.
+                       'os.environ.get("G4F_MOBILE_MCP", "")',
+                       'if filename != "chat/index" and not filename.endswith(".html"):',
+                       'if "g4f-mobile-mcp-auto" in html:',
+                       "_MOBILE_MCP_BOOTSTRAP.replace("
+                       '"__MOBILE_MCP_ORIGIN__", mobile_mcp_origin())',
+                       'os.environ.get("G4F_MOBILE_MCP_URL", '
+                       '"http://127.0.0.1:1338/mcp")'):
+            with self.subTest(bootstrap=needle):
+                self.assertIn(needle, bootstrap)
+        # The injected script: loopback-only health probe, verifies all
+        # seven actions, dedupes by endpoint, registers "Mobile Actions"
+        # as a mobile server and selects its tools.
+        for needle in ('<script id="g4f-mobile-mcp-auto">',
+                       "var origin = '__MOBILE_MCP_ORIGIN__';",
+                       "var endpoint = origin + '/mcp';",
+                       "'turnOnFlashlight'", "'createCalendarEvent'",
+                       "host === '127.0.0.1'",
+                       "fetch(origin + '/health'",
+                       "expected.every(function (name)",
+                       "client.servers.some(function (server) "
+                       "{ return server.url === endpoint; })",
+                       "client.addServer({",
+                       "name: 'Mobile Actions'",
+                       "mobile: true",
+                       "tool.serverUrl === endpoint",
+                       "client.selectedTools.push(tool.toolId)"):
             with self.subTest(chat=needle):
-                self.assertIn(needle, chat)
-        self.assertIn("if (server.mobile) {", client)
-        for needle in ("_MOBILE_MCP_BOOTSTRAP", "with_mobile_mcp_bootstrap",
-                       "mobile_mcp_origin"):
-            with self.subTest(website=needle):
-                self.assertIn(needle, website)
-        self.assertIn("g4f-mobile-mcp-auto", bootstrap)
+                self.assertIn(needle, bootstrap)
 
     def test_classic_bootstrap_downloads_pa_providers_in_background(self):
         # Classic mode calls g4f.gui directly, so it does not pass through the

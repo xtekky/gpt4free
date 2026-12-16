@@ -25,9 +25,9 @@ from .test_chatgpt import *
 from .test_openai_token_images import *
 # from .test_qwen_stream import *
 # from .test_qwen_auth import *
-# from .test_qwen_guest import *
+from .test_qwen_guest import *
 from .test_deepseek_chunk_log import *
-# from .test_deepseek_stream import *
+from .test_deepseek_stream import *
 from .test_deepseek_upload import *
 from .test_auth_retry import *
 from .test_api_route import *
@@ -81,6 +81,74 @@ from .test_strict_browsing import *
 from .test_strict_core import *
 from .test_strict_gemini import *
 from .test_strict_misc_providers import *
-# from .test_cdp_parallel import *
+
+# Registered by the excluded-test triage (2026-12-16): these files passed
+# locally but were never collected by CI.
+from .test_anondrop import *
+from .test_antigravity_accounts import *
+from .test_antigravity_tools import *
+from .test_cdp_parallel import *
+from .test_cdp_webview_container import *
+from .test_client_factory import *
+from .test_desktop_install import *
+from .test_discord_bot import *
+from .test_files import *
+from .test_install_sh import *
+from .test_minimax import *
+from .test_optimize_request import *
+from .test_pi_freeflow import *
+from .test_pollinations_credentials import *
+from .test_provider_asyncio import *
+from .test_qwen_stream import *
+from .test_reasoning_standardization import *
+from .test_request_tracking import *
+from .test_run_tools_names import *
+from .test_sandbox_cli_bin_catalog import *
+from .test_sandbox_cli_commands import *
+from .test_sandbox_cli_management import *
+from .test_sandbox_cli_opencode_tools import *
+from .test_sandbox_cli_path import *
+from .test_sandbox_cli_urls import *
+from .test_sandbox_desktop_controls import *
+from .test_sandbox_images import *
+from .test_sandbox_menu import *
+from .test_sandbox_settings import *
+from .test_tool_loop_detection import *
+from .test_tool_support_enhanced import *
+try:
+    from .test_api_quota import *
+except ImportError:
+    pass
+try:
+    from .test_cli import *
+except ImportError:
+    pass
+try:
+    from .test_log_fixes import *
+except ImportError:
+    pass
+try:
+    from .test_pass_hop import *
+except ImportError:
+    pass
+
+from .test_android_container_catalog import *
+from .test_sandbox_cli_nodejs import *
+try:
+    from .test_gui_performance import *
+except ImportError:
+    pass
+try:
+    from .test_gui_version import *
+except ImportError:
+    pass
+try:
+    from .test_model_tags import *
+except ImportError:
+    pass
+# Still excluded after triage: test_qwen_auth and test_models_cache are
+# fixed on the overnight/fixes-2026-12-15 and
+# overnight/openai-template-models-cache branches; register them when
+# those land.
 
 unittest.main()
