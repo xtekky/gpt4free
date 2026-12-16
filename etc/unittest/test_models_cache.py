@@ -137,3 +137,136 @@ class TestModelsCache(unittest.TestCase):
         OPENAI_TEMPLATE_MODULE.clear_models_cache()
 
         self.assertFalse(os.path.exists(cache_file))
+
+    def test_cache_is_keyed_by_base_url(self):
+        response = _response({"data": [{"id": "model"}]})
+        with patch.object(
+            OPENAI_TEMPLATE_MODULE.requests, "get", return_value=response
+        ) as get:
+            ModelsProvider.get_models(
+                api_key="sk-test", base_url="https://one.example/v1"
+            )
+            ModelsProvider.get_models(
+                api_key="sk-test", base_url="https://two.example/v1"
+            )
+            ModelsProvider.get_models(
+                api_key="sk-test", base_url="https://one.example/v1"
+            )
+
+        self.assertEqual(get.call_count, 2)
+
+    def test_cache_is_not_shared_between_providers(self):
+        class OtherProvider(ModelsProvider):
+            pass
+
+        OtherProvider.models = {}
+        response = _response({"data": [{"id": "model"}]})
+        with patch.object(
+            OPENAI_TEMPLATE_MODULE.requests, "get", return_value=response
+        ) as get:
+            ModelsProvider.get_models(api_key="sk-test")
+            OtherProvider.get_models(api_key="sk-test")
+
+        self.assertEqual(get.call_count, 2)
+
+    def test_api_key_and_base_url_are_not_stored_on_disk(self):
+        response = _response({"data": [{"id": "model"}]})
+        with patch.object(
+            OPENAI_TEMPLATE_MODULE.requests, "get", return_value=response
+        ):
+            ModelsProvider.get_models(api_key="sk-secret-value")
+
+        with open(OPENAI_TEMPLATE_MODULE._models_cache_file()) as file:
+            contents = file.read()
+        self.assertNotIn("sk-secret-value", contents)
+        self.assertNotIn("models-cache.example", contents)
+
+    def test_corrupt_cache_file_is_ignored(self):
+        cache_file = OPENAI_TEMPLATE_MODULE._models_cache_file()
+        with open(cache_file, "w") as file:
+            file.write("not json {")
+        response = _response({"data": [{"id": "model"}]})
+        with patch.object(
+            OPENAI_TEMPLATE_MODULE.requests, "get", return_value=response
+        ) as get:
+            models = ModelsProvider.get_models(api_key="sk-test")
+
+        self.assertEqual(models, {"model": {"id": "model"}})
+        self.assertEqual(get.call_count, 1)
+
+    def test_disk_cache_can_be_disabled(self):
+        response = _response({"data": [{"id": "model"}]})
+        with patch.dict(
+            os.environ, {"G4F_MODELS_CACHE_FILE": ""}
+        ), patch.object(
+            OPENAI_TEMPLATE_MODULE.requests, "get", return_value=response
+        ) as get:
+            self.assertIsNone(OPENAI_TEMPLATE_MODULE._models_cache_file())
+            ModelsProvider.get_models(api_key="sk-test")
+            ModelsProvider.get_models(api_key="sk-test")
+
+        # In-memory caching still applies, nothing was written.
+        self.assertEqual(get.call_count, 1)
+        self.assertFalse(
+            os.path.exists(os.path.join(self._cache_dir.name, "models_cache.json"))
+        )
+
+    def test_failed_fetch_is_not_cached(self):
+        response = _response({"data": [{"id": "model"}]})
+        with patch.object(
+            OPENAI_TEMPLATE_MODULE.requests,
+            "get",
+            side_effect=[OSError("connection refused"), response],
+        ) as get:
+            with self.assertRaises(OSError):
+                ModelsProvider.get_models(api_key="sk-test")
+            models = ModelsProvider.get_models(api_key="sk-test")
+
+        self.assertEqual(models, {"model": {"id": "model"}})
+        self.assertEqual(get.call_count, 2)
+
+    def test_returned_models_can_be_pruned_without_corrupting_cache(self):
+        response = _response({"data": [{"id": "keep"}, {"id": "drop"}]})
+        with patch.object(
+            OPENAI_TEMPLATE_MODULE.requests, "get", return_value=response
+        ) as get:
+            models = ModelsProvider.get_models(api_key="sk-test")
+            del models["drop"]
+            again = ModelsProvider.get_models(api_key="sk-test")
+
+        self.assertEqual(get.call_count, 1)
+        self.assertEqual(sorted(again), ["drop", "keep"])
+        self.assertEqual(sorted(ModelsProvider.models), ["drop", "keep"])
+
+    def test_image_and_vision_models_are_not_duplicated(self):
+        ModelsProvider.vision_models = ["static-vision"]
+        response = _response(
+            {
+                "data": [
+                    {"id": "chat", "vision": True},
+                    {"id": "pic", "image": True, "vision": True},
+                ]
+            }
+        )
+        with patch.object(
+            OPENAI_TEMPLATE_MODULE.requests, "get", return_value=response
+        ):
+            ModelsProvider.get_models(api_key="sk-test")
+            OPENAI_TEMPLATE_MODULE.clear_models_cache()
+            ModelsProvider.get_models(api_key="sk-test")
+
+        self.assertEqual(ModelsProvider.image_models, ["pic"])
+        self.assertEqual(
+            ModelsProvider.vision_models, ["static-vision", "chat", "pic"]
+        )
+
+    def test_static_models_never_fetch(self):
+        class StaticProvider(OpenaiTemplate):
+            base_url = ""
+            backup_url = None
+            models = ["static-model"]
+
+        with patch.object(OPENAI_TEMPLATE_MODULE.requests, "get") as get:
+            self.assertEqual(StaticProvider.get_models(), ["static-model"])
+
+        get.assert_not_called()

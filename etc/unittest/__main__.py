@@ -32,6 +32,7 @@ from .test_deepseek_upload import *
 from .test_deepseek_explicit_auth import *
 from .test_auth_retry import *
 from .test_api_route import *
+from .test_models_cache import *
 from .test_find_stop import *
 from .test_retry_after import *
 from .test_cache_tools_opencode import *

@@ -1,6 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
+import os
+import threading
+import time
 
 import requests
 
@@ -14,11 +19,212 @@ from ...image import use_aspect_ratio
 from ...image.copy_images import save_response_media
 from ...providers.response import *
 from ...tools.media import render_messages
-from ...config import SPACE_URL, AppConfig
+from ...config import SPACE_URL, AppConfig, get_cache_dir
 from ...version import get_user_agent
 from ...errors import MissingAuthError
 from ... import debug
 from typing import Any, Optional, Protocol, cast
+
+
+# Model catalogues fetched by ``OpenaiTemplate.get_models`` are cached per
+# provider class, effective base URL and API key.  The previous cache was
+# ``cls.models`` itself, which was wrong three ways: an empty catalogue is
+# falsy and was refetched on every call, the first key/URL to populate it
+# won for every later key/URL, and a non-empty catalogue never expired.
+#
+# Entries live in memory and, unless disabled, in a JSON file so a restart
+# does not refetch every catalogue.  Only a SHA-256 of
+# ``[provider, base_url, api_key]`` is stored, never the raw key or URL, and
+# the file is written atomically with owner-only permissions.  Set
+# ``G4F_MODELS_CACHE_FILE`` to a path to move it, or to an empty string to
+# keep the cache in memory only.  ``G4F_MODELS_CACHE_TTL`` (seconds, read at
+# import) overrides the lifetime; empty catalogues expire sooner so a
+# provider that comes back is picked up quickly.  Failed fetches are not
+# cached at all.
+try:
+    _MODELS_CACHE_TTL = float(os.environ.get("G4F_MODELS_CACHE_TTL", "3600"))
+except ValueError:
+    _MODELS_CACHE_TTL = 3600.0
+_MODELS_CACHE_EMPTY_TTL = 300.0
+_MODELS_CACHE_MAX_ENTRIES = 256
+_models_cache: dict[str, dict[str, Any]] = {}
+_models_cache_lock = threading.RLock()
+_models_cache_loaded = False
+
+
+def _models_cache_file() -> Optional[str]:
+    path = os.environ.get("G4F_MODELS_CACHE_FILE")
+    if path is not None:
+        return path or None
+    try:
+        return os.path.join(get_cache_dir(), "models_cache.json")
+    except Exception:
+        # No writable cache dir (read-only home, Android): memory only.
+        return None
+
+
+def _models_cache_key(cls: type, base_url: str, api_key: Optional[str]) -> str:
+    material = json.dumps(
+        [cls.__module__, cls.__qualname__, base_url, api_key or ""],
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+
+def _models_cache_entry_fresh(entry: dict[str, Any], now: float) -> bool:
+    ttl = _MODELS_CACHE_TTL
+    if not entry.get("models"):
+        ttl = min(ttl, _MODELS_CACHE_EMPTY_TTL)
+    age = now - float(entry.get("ts", 0))
+    # A timestamp far in the future (clock skew, hand-edited file) must not
+    # pin an entry forever.
+    return -300 < age < ttl
+
+
+def _load_models_cache_locked() -> None:
+    """Load the disk cache once.  Caller must hold ``_models_cache_lock``."""
+    global _models_cache_loaded
+    if _models_cache_loaded:
+        return
+    _models_cache_loaded = True
+    path = _models_cache_file()
+    if path is None:
+        return
+    try:
+        with open(path, "r", encoding="utf-8") as file:
+            data = json.load(file)
+    except FileNotFoundError:
+        return
+    except Exception as e:
+        debug.log(f"OpenaiTemplate: models cache load failed {path}: {e}")
+        return
+    entries = data.get("entries") if isinstance(data, dict) else None
+    if not isinstance(entries, dict):
+        return
+    now = time.time()
+    for key, entry in entries.items():
+        if (
+            isinstance(key, str)
+            and isinstance(entry, dict)
+            and isinstance(entry.get("models"), dict)
+            and isinstance(entry.get("ts"), (int, float))
+            and _models_cache_entry_fresh(entry, now)
+        ):
+            _models_cache[key] = {
+                "ts": entry["ts"],
+                "models": entry["models"],
+                "image_models": entry.get("image_models")
+                if isinstance(entry.get("image_models"), list)
+                else [],
+                "vision_models": entry.get("vision_models")
+                if isinstance(entry.get("vision_models"), list)
+                else [],
+                "models_count": entry.get("models_count")
+                if isinstance(entry.get("models_count"), dict)
+                else {},
+            }
+
+
+def _save_models_cache_locked() -> None:
+    """Persist the cache atomically.  Caller must hold the lock."""
+    path = _models_cache_file()
+    if path is None:
+        return
+    now = time.time()
+    for key in [
+        key
+        for key, entry in _models_cache.items()
+        if not _models_cache_entry_fresh(entry, now)
+    ]:
+        del _models_cache[key]
+    if len(_models_cache) > _MODELS_CACHE_MAX_ENTRIES:
+        newest = sorted(
+            _models_cache.items(), key=lambda item: item[1].get("ts", 0), reverse=True
+        )[:_MODELS_CACHE_MAX_ENTRIES]
+        _models_cache.clear()
+        _models_cache.update(newest)
+    entries: dict[str, Any] = {}
+    for key, entry in _models_cache.items():
+        # A model without a string id cannot round-trip through JSON object
+        # keys; keep such an entry in memory only.
+        if not all(isinstance(model_id, str) for model_id in entry["models"]):
+            continue
+        try:
+            json.dumps(entry)
+        except (TypeError, ValueError):
+            continue
+        entries[key] = entry
+    tmp_path = f"{path}.tmp.{os.getpid()}"
+    try:
+        parent = os.path.dirname(path)
+        if parent:
+            os.makedirs(parent, mode=0o700, exist_ok=True)
+        with open(tmp_path, "w", encoding="utf-8") as file:
+            json.dump({"version": 1, "entries": entries}, file)
+        try:
+            os.chmod(tmp_path, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp_path, path)
+    except Exception as e:
+        debug.log(f"OpenaiTemplate: models cache save failed {path}: {e}")
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+
+
+def clear_models_cache() -> None:
+    """Drop every cached model catalogue, in memory and on disk."""
+    global _models_cache_loaded
+    with _models_cache_lock:
+        _models_cache.clear()
+        _models_cache_loaded = False
+        path = _models_cache_file()
+        if path is not None:
+            try:
+                os.unlink(path)
+            except FileNotFoundError:
+                pass
+            except OSError as e:
+                debug.log(f"OpenaiTemplate: models cache clear failed {path}: {e}")
+
+
+def _copy_models(models: dict[str, Any]) -> dict[str, Any]:
+    return {
+        model_id: dict(info) if isinstance(info, dict) else info
+        for model_id, info in models.items()
+    }
+
+
+def _apply_models_cache_entry(
+    cls: type, key: str, entry: dict[str, Any]
+) -> dict[str, Any]:
+    """Publish a cache entry as the provider's model lists; return a copy.
+
+    The copy keeps callers that prune the result (GithubCopilot, OpenCode)
+    from corrupting the cached entry or ``cls.models``.
+    """
+    models = _copy_models(entry["models"])
+    cls.models = cast(Any, models)  # type: ignore[attr-defined]
+    cls.image_models = list(entry.get("image_models") or [])  # type: ignore[attr-defined]
+    # Keep statically declared vision models, replace the fetched ones.
+    fetched_vision = list(entry.get("vision_models") or [])
+    previous_fetched = cls.__dict__.get("_fetched_vision_models") or []
+    vision_models = [
+        model_id
+        for model_id in (getattr(cls, "vision_models", None) or [])
+        if model_id not in previous_fetched
+    ]
+    vision_models.extend(
+        model_id for model_id in fetched_vision if model_id not in vision_models
+    )
+    cls.vision_models = vision_models  # type: ignore[attr-defined]
+    cls._fetched_vision_models = fetched_vision  # type: ignore[attr-defined]
+    cls.models_count = dict(entry.get("models_count") or {})  # type: ignore[attr-defined]
+    cls._models_cache_key = key  # type: ignore[attr-defined]
+    cls._models_fetched = True  # type: ignore[attr-defined]
+    return _copy_models(models)
 
 
 class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin):
@@ -153,110 +359,121 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
         timeout: Optional[int] = None,
         **kwargs: Any,
     ) -> list[str]:
-        if not cls.models:
-            try:
-                if api_key is None and cls.api_key is not None:
-                    api_key = cls.api_key
+        # Providers with a statically declared catalogue never fetch, even
+        # without a base URL (QwenCode, PerplexityApi, ...).  Once a
+        # catalogue has been fetched, ``cls.models`` is that fetch's result
+        # and the cache below decides whether it may be reused.
+        if cls.models and not cls.__dict__.get("_models_fetched"):
+            if isinstance(cls.models, dict):
+                return cast("list[str]", _copy_models(cls.models))
+            return list(cls.models)
+        try:
+            if api_key is None and cls.api_key is not None:
+                api_key = cls.api_key
+            if (
+                cls.models_needs_auth
+                and (not api_key
+                or AppConfig.disable_custom_api_key
+                or not cls.is_provider_api_key(api_key))
+            ):
+                from ...tools.run_tools import AuthManager
+
+                api_key = AuthManager.load_api_key(cls)
+            explicit_base_url = bool(
+                isinstance(base_url, str) and base_url.strip()
+            )
+            base_url, api_key = cls._resolve_base_url(api_key, base_url)
+            if not explicit_base_url:
+                if cls.needs_auth and cls.models_needs_auth and not api_key:
+                    raise MissingAuthError("API key is required.")
+            elif (
+                not base_url.startswith(SPACE_URL)
+                and api_key
+                and (api_key.startswith("g4f_") or api_key.startswith("gfs_"))
+            ):
+                raise ValueError("Invalid API key for the specified base_url.")
+
+            cache_key = _models_cache_key(cls, base_url, api_key)
+            with _models_cache_lock:
+                _load_models_cache_locked()
+                entry = _models_cache.get(cache_key)
+                if entry is not None and _models_cache_entry_fresh(
+                    entry, time.time()
+                ):
+                    # ``cls.models`` already holds this entry (possibly
+                    # pruned by a subclass); only republish when the key
+                    # changed or the lists were reset behind our back.
+                    if cls.__dict__.get("_models_cache_key") != cache_key or bool(
+                        cls.models
+                    ) != bool(entry["models"]):
+                        return cast(
+                            "list[str]",
+                            _apply_models_cache_entry(cls, cache_key, entry),
+                        )
+                    if isinstance(cls.models, dict):
+                        return cast("list[str]", _copy_models(cls.models))
+                    return list(cls.models)
+
+            # Plain requests, not StreamSession: add the loop guard here.
+            response = requests.get(
+                f"{base_url}/models",
+                headers=add_pass_hop(base_url, cls.get_headers(False, api_key)),
+                verify=cls.ssl,
+                timeout=timeout,
+            )
+            response.raise_for_status()
+            data = response.json()
+            data = (
+                data.get("data", data.get("models"))
+                if isinstance(data, dict)
+                else data
+            )
+            if not isinstance(data, list):
+                raise ValueError(
+                    f"{cls.__name__} returned an invalid model catalogue"
+                )
+            if (not cls.needs_auth or cls.models_needs_auth or api_key) and data:
+                cls.live += 1
+            new_models: dict[str, Any] = {}
+            image_models: list[Any] = []
+            vision_models: list[Any] = []
+            models_count: dict[str, Any] = {}
+            for model in data:
+                if cls.use_model_names:
+                    model_id = model.get("name")
+                else:
+                    model_id = model.get("model") if model.get("model") else model.get("id", model.get("name"))
+                new_models[model_id] = {"id": model_id, **model}
                 if (
-                    cls.models_needs_auth
-                    and (not api_key
-                    or AppConfig.disable_custom_api_key
-                    or not cls.is_provider_api_key(api_key))
-                ):
-                    from ...tools.run_tools import AuthManager
-
-                    api_key = AuthManager.load_api_key(cls)
-                explicit_base_url = bool(
-                    isinstance(base_url, str) and base_url.strip()
-                )
-                base_url, api_key = cls._resolve_base_url(api_key, base_url)
-                if not explicit_base_url:
-                    if cls.needs_auth and cls.models_needs_auth and not api_key:
-                        raise MissingAuthError("API key is required.")
-                elif (
-                    not base_url.startswith(SPACE_URL)
-                    and api_key
-                    and (api_key.startswith("g4f_") or api_key.startswith("gfs_"))
-                ):
-                    raise ValueError("Invalid API key for the specified base_url.")
-
-                # Plain requests, not StreamSession: add the loop guard here.
-                response = requests.get(
-                    f"{base_url}/models",
-                    headers=add_pass_hop(base_url, cls.get_headers(False, api_key)),
-                    verify=cls.ssl,
-                    timeout=timeout,
-                )
-                response.raise_for_status()
-                data = response.json()
-                data = (
-                    data.get("data", data.get("models"))
-                    if isinstance(data, dict)
-                    else data
-                )
-                if (not cls.needs_auth or cls.models_needs_auth or api_key) and data:
-                    cls.live += 1
-                cls.image_models = [
-                    model.get("model")
-                    if model.get("model")
-                    else model.get("name")
-                    if cls.use_model_names
-                    else model.get("id", model.get("name"))
-                    for model in data
-                    if model.get("image")
+                    model.get("image")
                     or model.get("type") == "image"
                     or model.get("supports_images")
-                ]
-                for model in data:
-                    if not model.get("image") and model.get("type") != "image" and not model.get("supports_images"):
-                        continue
-                    if cls.use_model_names:
-                        cls.image_models.append(model.get("name"))
-                        continue
-                    cls.image_models.append(
-                        model.get("model") if model.get("model")
-                        else model.get("id", model.get("name"))
-                    )
-                cls.vision_models = cls.vision_models.copy()
-                for model in data:
-                    if not model.get("vision"):
-                        continue
-                    if cls.use_model_names:
-                        cls.vision_models.append(model.get("name"))
-                        continue
-                    cls.vision_models.append(
-                        model.get("model") if model.get("model")
-                        else model.get("id", model.get("name"))
-                    )
-                new_models: dict[str, Any] = {}
-                for model in data:
-                    if cls.use_model_names:
-                        model_id = model.get("name")
-                    else:
-                        model_id = model.get("model") if model.get("model") else model.get("id", model.get("name"))
-                    new_models[model_id] = {"id": model_id, **model}
-                cls.models = cast(Any, new_models)
-                cls.models_count = {}
-                for model in data:
-                    if not len(model.get("providers", [])):
-                        continue
-                    if cls.use_model_names:
-                        model_id = model.get("name")
-                    else:
-                        model_id = model.get("model") if model.get("model") else model.get("id", model.get("name"))
-                    cls.models_count[model_id] = len(
-                        model.get("providers", [])
-                    )
-                if cls.sort_models and isinstance(cls.models, list):
-                    cls.models.sort()
-            except MissingAuthError:
-                raise
-            except Exception as e:
-                if cls.fallback_models:
-                    debug.error(e)
-                    return cls.fallback_models
-                raise
-        return cls.models
+                ) and model_id not in image_models:
+                    image_models.append(model_id)
+                if model.get("vision") and model_id not in vision_models:
+                    vision_models.append(model_id)
+                providers = model.get("providers") or []
+                if len(providers):
+                    models_count[model_id] = len(providers)
+            entry = {
+                "ts": time.time(),
+                "models": _copy_models(new_models),
+                "image_models": image_models,
+                "vision_models": vision_models,
+                "models_count": models_count,
+            }
+            with _models_cache_lock:
+                _load_models_cache_locked()
+                _models_cache[cache_key] = entry
+                _save_models_cache_locked()
+            return cast("list[str]", _apply_models_cache_entry(cls, cache_key, entry))
+        except MissingAuthError:
+            raise
+        except Exception as e:
+            if cls.fallback_models:
+                debug.error(e)
+                return cls.fallback_models
+            raise
 
     @classmethod
     async def create_async_generator(

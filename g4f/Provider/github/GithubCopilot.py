@@ -271,6 +271,9 @@ class GithubCopilot(OpenaiTemplate):
                 elif kind == "image" or "/v1/images/generations" in endpoints:
                     image_models.append(key)
             cls.image_models = image_models
+            # The template returns a copy so pruning cannot corrupt its
+            # cache; publish the pruned catalogue as cls.models as well.
+            cls.models = dict(response)
         return response
 
     @classmethod
