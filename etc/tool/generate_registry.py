@@ -25,7 +25,9 @@ drift from everything that generation can prove:
 
 * every statically derived model key and provider claim is present in
   the committed map (live catalogs may add more, and may overwrite a
-  claim's catalog id, so presence -- not the id -- is checked);
+  claim's catalog id, so presence -- not the id -- is checked;
+  auth-gated and optional-dependency providers are exempt, see
+  ``STATIC_CLAIM_EXCLUSIONS`` / ``ENV_DEPENDENT_PROVIDERS``);
 * ``parents`` and the audio/image/vision/video lists cover the
   statically derived entries;
 * ``providers.json`` matches the static provider metadata exactly
@@ -260,7 +262,14 @@ def check_drift(committed: dict, committed_providers: list, state: dict, *,
             )
             continue
         for provider in claims:
-            if provider in STATIC_CLAIM_EXCLUSIONS:
+            # Auth-gated static lists over-claim (see
+            # STATIC_CLAIM_EXCLUSIONS), and env-dependent providers
+            # only claim in environments with their optional
+            # dependencies installed (e.g. DeepSeek needs
+            # wasmtime+numpy), while the committed files were
+            # generated without them.
+            if (provider in STATIC_CLAIM_EXCLUSIONS
+                    or provider in ENV_DEPENDENT_PROVIDERS):
                 continue
             if provider not in model_map[name]:
                 problems.append(
@@ -272,8 +281,11 @@ def check_drift(committed: dict, committed_providers: list, state: dict, *,
     # resolvability-checked below (a removed provider must not linger).
     committed_parents = committed.get("parents") or {}
     for parent, children in (state.get("parents") or {}).items():
+        if parent in ENV_DEPENDENT_PROVIDERS:
+            continue
         missing = [c for c in children
-                   if c not in (committed_parents.get(parent) or [])]
+                   if c not in ENV_DEPENDENT_PROVIDERS
+                   and c not in (committed_parents.get(parent) or [])]
         if missing:
             problems.append(
                 f"parents[{parent!r}] is missing static children {missing}"

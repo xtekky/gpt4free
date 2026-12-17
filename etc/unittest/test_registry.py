@@ -430,6 +430,11 @@ class TestRegistryDriftCheck(unittest.TestCase):
         committed, providers, state = self._fixture()
         providers.append(dict(providers[1], name="Local"))
         providers[1]["nodriver"] = True
+        # An env-dependent provider (DeepSeek without wasmtime+numpy
+        # in the generating environment) claims statically only
+        # where its optional dependencies are installed.
+        state["model_map"]["model-1"]["DeepSeek"] = "model-1"
+        state["parents"]["ProvA"] = ["ProvAChild", "Local"]
         self.assertEqual(self._check(committed, providers, state), [])
 
     def test_mutations_are_detected(self):
