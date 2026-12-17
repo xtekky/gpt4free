@@ -86,6 +86,7 @@ from .test_locals_provider import *
 from .test_authed_provider import *
 from .test_provider_fixes import *
 from .test_provider_models_refresh import *
+from .test_dead_model_aliases import *
 from .test_strict_api import *
 from .test_strict_browsing import *
 from .test_strict_core import *

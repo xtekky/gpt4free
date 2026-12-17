@@ -51,10 +51,6 @@ class Perplexity(AsyncGeneratorProvider, ProviderModelMixin):
         default_model,
         "turbo",
         "gpt41",
-        "gpt5",
-        "gpt5_thinking",
-        "o3",
-        "o3pro",
         "claude2",
         "claude37sonnetthinking",
         "claude40opus",
@@ -71,22 +67,15 @@ class Perplexity(AsyncGeneratorProvider, ProviderModelMixin):
         "pplx_alpha",
         "pplx_beta",
         "comet_max_assistant",
-        "o3_research",
-        "o3pro_research",
         "claude40sonnet_research",
         "claude40sonnetthinking_research",
         "claude40opus_research",
         "claude40opusthinking_research",
-        "o3_labs",
-        "o3pro_labs",
         "claude40sonnetthinking_labs",
         "claude40opusthinking_labs",
-        "o4mini",
-        "o1",
         "gpt4o",
         "gpt45",
         "gpt4",
-        "o3mini",
         "claude35haiku",
         "llama_x_large",
         "mistral",
@@ -96,9 +85,30 @@ class Perplexity(AsyncGeneratorProvider, ProviderModelMixin):
         "r1",
     ]
     fallback_models = ["perplexity", "pplx_pro"]
+    # Perplexity's selector listed GPT-6.2 Sol (2026-12-13) and no
+    # GPT-5/o3 model, and OpenAI shut gpt-5/o3 down on 2026-12-11
+    # (o1/o3-mini/o4-mini on 2026-10-23).  The internal
+    # model_preference id for the GPT-6 replacement is unverified,
+    # so dead names -- and the replacement name -- resolve to
+    # "auto" (Perplexity's own routing) instead of sending a dead
+    # internal id.  Legacy internal ids are aliased the same way.
     model_aliases = {
-        "gpt-5": "gpt5",
-        "gpt-5-thinking": "gpt5_thinking",
+        "gpt-5": "auto",
+        "gpt-5-thinking": "auto",
+        "gpt-6.2-sol": "auto",
+        "o3": "auto",
+        "o3-pro": "auto",
+        "o3-mini": "auto",
+        "gpt5": "auto",
+        "gpt5_thinking": "auto",
+        "o3pro": "auto",
+        "o3_research": "auto",
+        "o3pro_research": "auto",
+        "o3_labs": "auto",
+        "o3pro_labs": "auto",
+        "o3mini": "auto",
+        "o1": "auto",
+        "o4mini": "auto",
         "r1-1776": "r1",
     }
 
@@ -188,14 +198,14 @@ class Perplexity(AsyncGeneratorProvider, ProviderModelMixin):
 
             yield conversation
 
-            # Determine model
+            # Determine model: resolve aliases first so an alias to
+            # "auto" gets the same routing as an explicit "auto".
+            if model in cls.model_aliases:
+                model = cls.get_model(model)
             if model == "auto" or model == "perplexity":
                 model = "pplx_pro" if conversation.user_id else "turbo"
 
             yield ProviderInfo(**cls.get_dict(), model=model)
-
-            if model in cls.model_aliases:
-                model = cls.get_model(model)
 
             # Build request data (same as original Perplexity)
             # Check if this is a followup request (has session tokens)

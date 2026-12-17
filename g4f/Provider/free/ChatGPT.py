@@ -54,10 +54,22 @@ class ChatGPT(AsyncGeneratorProvider, ProviderModelMixin):
     # The guest surface routes to ChatGPT's default model; it is advertised
     # for the models it can serve so model/provider validation passes.
     models = [default_model]
+    # Legacy and current names alike resolve to the guest default:
+    # GPT-5/o3 shut down in the API on 2026-12-11 and left ChatGPT
+    # earlier, and the guest surface has no model picker to select
+    # their GPT-6 replacements on.
     model_aliases = {
+        "gpt-6.2-sol": "",
+        "gpt-6.1-terra": "",
+        "gpt-6-luna": "",
         "gpt-5-2": "",
         "gpt-5-1": "",
         "gpt-5": "",
+        "gpt-5-mini": "",
+        "gpt-5-nano": "",
+        "gpt-5-pro": "",
+        "o3": "",
+        "o3-pro": "",
         "gpt-4": "",
         "gpt-4.1": "",
         "gpt-4.1-mini": "",

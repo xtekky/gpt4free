@@ -26,7 +26,11 @@ class CopilotApp(AsyncGeneratorProvider, ProviderModelMixin):
         "o1": "reasoning",
         "o1-preview": "reasoning",
         "o3-mini": "reasoning",
+        "o3": "reasoning",
+        # gpt-5 shut down 2026-12-11; Smart is the consumer mode it
+        # named, and its GPT-6 replacement resolves to the same mode.
         "gpt-5": "smart",
+        "gpt-6.2-sol": "smart",
         "gpt-4o-mini": "chat",
     }
 
@@ -90,7 +94,11 @@ class CopilotApp(AsyncGeneratorProvider, ProviderModelMixin):
                         or "o3" in model_lower
                     ):
                         mode = "reasoning"
-                    elif "smart" in model_lower or "gpt-5" in model_lower:
+                    elif (
+                        "smart" in model_lower
+                        or "gpt-5" in model_lower
+                        or "gpt-6" in model_lower
+                    ):
                         mode = "smart"
                     elif "study" in model_lower:
                         mode = "study"
