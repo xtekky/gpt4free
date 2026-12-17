@@ -13,8 +13,12 @@ and must not be aliased.
 from __future__ import annotations
 
 import asyncio
+import copy
+import importlib.util
 import json
 import os
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -27,17 +31,26 @@ from g4f.providers.any_provider import PROVIDERS_LIST_3, AnyProvider, clean_name
 from g4f.providers.provider_info import build_providers_list
 from g4f.providers.provider_router import ProviderRouter, _static_models
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _load_generator():
+    """Load etc/tool/generate_registry.py as a module (stdlib only)."""
+    spec = importlib.util.spec_from_file_location(
+        "generate_registry", REPO_ROOT / "etc" / "tool" / "generate_registry.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+generator = _load_generator()
+
 # Providers whose `working` flag depends on optional dependencies
 # being installed in the generating environment (working = has_*).
-ENV_DEPENDENT_PROVIDERS = {
-    "Local",
-    "MarkItDown",
-    "EdgeTTS",
-    "gTTS",
-    "DeepSeek",
-    "DDGS",
-    "YouTube",
-}
+# Single-sourced from the generator so the drift check and these
+# tests cannot disagree about the exemption list.
+ENV_DEPENDENT_PROVIDERS = generator.ENV_DEPENDENT_PROVIDERS
 
 
 class TestGeminiRelabel(unittest.TestCase):
@@ -327,6 +340,193 @@ class TestCreateModelMapReset(unittest.TestCase):
             list(regenerated["gemini-3-pro-preview"]), ["GeminiCLI"]
         )
         self.assertNotIn("GeminiPro", regenerated["gemini-auto"])
+
+
+class TestRegistryDriftCheck(unittest.TestCase):
+    """generate_registry.py --check: deterministic, offline, CI-wired.
+
+    The synthetic fixture passes; each mutation is a negative test
+    proving the check actually fails on that kind of drift.  The
+    subprocess test runs the real check against the committed files
+    (same command as the Validate workflow's registry job).
+    """
+
+    def _fixture(self):
+        any_entry = {
+            "name": "AnyProvider", "label": "AnyProvider", "parent": None,
+            "image": 1, "audio": 0, "video": 1, "vision": False,
+            "nodriver": False, "hf_space": False,
+            "active_by_default": True, "auth": False, "login_url": None,
+            "live": 0, "login": False,
+        }
+        prova_entry = {
+            "name": "ProvA", "label": "Prov A", "parent": None,
+            "image": 0, "audio": 0, "video": 0, "vision": False,
+            "nodriver": False, "hf_space": False,
+            "active_by_default": True, "auth": False, "login_url": None,
+            "live": 0, "login": False,
+        }
+        committed = {
+            "audio_models": [],
+            "image_models": ["img-1"],
+            "vision_models": [],
+            "video_models": ["video"],
+            "model_map": {
+                "auto": {"ProvA": "", "ProvB": "auto"},
+                "model-1": {"ProvA": "vendor/model-1"},
+                "img-1": {"ProvB": "img-1"},
+                "video": {"Video": "video"},
+            },
+            "models_count": {"auto": 2},
+            "model_aliases": {
+                "vendor/model-1": "model-1",
+                "legacy-1": "model-1",
+            },
+            "parents": {"ProvA": ["ProvAChild"]},
+        }
+        # Static generation: a subset of the committed map.  The
+        # AnyProvider image count differs (live catalogs add image
+        # models); the committed count must match the committed
+        # image_models list instead.
+        state = {
+            "model_map": {
+                "auto": {"ProvA": ""},
+                "model-1": {"ProvA": "model-1"},
+            },
+            "parents": {"ProvA": ["ProvAChild"]},
+            "audio_models": [],
+            "image_models": ["img-1"],
+            "vision_models": [],
+            "video_models": ["video"],
+            "providers": [dict(any_entry, image=5), dict(prova_entry)],
+            "registry_aliases": {"legacy-1": "model-1"},
+        }
+        committed_providers = [any_entry, prova_entry]
+        return committed, committed_providers, state
+
+    def _check(self, committed, committed_providers, state, **overrides):
+        kwargs = {
+            "model_map_text": "canonical",
+            "rendered_committed_text": "canonical",
+            "providers_text": json.dumps(committed_providers, indent=2),
+            "known_providers": {"ProvA", "ProvB", "Video", "ProvAChild"},
+        }
+        kwargs.update(overrides)
+        return generator.check_drift(
+            committed, committed_providers, state, **kwargs
+        )
+
+    def test_fixture_has_no_drift(self):
+        self.assertEqual(self._check(*self._fixture()), [])
+
+    def test_auth_gated_static_claims_are_exempt(self):
+        committed, providers, state = self._fixture()
+        # BlackboxPro's static premium list never reaches the
+        # live-generated map (see STATIC_CLAIM_EXCLUSIONS).
+        state["model_map"]["model-1"]["BlackboxPro"] = "vendor/model-1"
+        self.assertEqual(self._check(committed, providers, state), [])
+
+    def test_env_dependent_provider_and_nodriver_are_exempt(self):
+        committed, providers, state = self._fixture()
+        providers.append(dict(providers[1], name="Local"))
+        providers[1]["nodriver"] = True
+        # An env-dependent provider (DeepSeek without wasmtime+numpy
+        # in the generating environment) claims statically only
+        # where its optional dependencies are installed.
+        state["model_map"]["model-1"]["DeepSeek"] = "model-1"
+        state["parents"]["ProvA"] = ["ProvAChild", "Local"]
+        self.assertEqual(self._check(committed, providers, state), [])
+
+    def test_mutations_are_detected(self):
+        def drop_static_claim(c, p, s):
+            c["model_map"]["model-1"] = {"ProvB": "vendor/model-1"}
+
+        def add_static_model(c, p, s):
+            s["model_map"]["model-2"] = {"ProvA": "model-2"}
+
+        def stale_count(c, p, s):
+            c["models_count"]["auto"] = 3
+
+        def alias_target_missing(c, p, s):
+            c["model_aliases"]["vendor/model-1"] = "gone"
+
+        def claim_alias_missing(c, p, s):
+            del c["model_aliases"]["vendor/model-1"]
+
+        def registry_alias_missing(c, p, s):
+            del c["model_aliases"]["legacy-1"]
+
+        def unknown_provider(c, p, s):
+            c["model_map"]["model-1"]["GoneProvider"] = "model-1"
+            c["models_count"]["model-1"] = 2
+
+        def provider_label_drift(c, p, s):
+            p[1]["label"] = "Renamed"
+
+        def any_provider_count_drift(c, p, s):
+            p[0]["image"] = 7
+
+        def parent_child_missing(c, p, s):
+            c["parents"] = {}
+
+        def capability_missing(c, p, s):
+            s["image_models"] = ["img-1", "img-2"]
+
+        mutations = [
+            (drop_static_claim, "static claim"),
+            (add_static_model, "static model"),
+            (stale_count, "models_count"),
+            (alias_target_missing, "model_aliases"),
+            (claim_alias_missing, "claim alias"),
+            (registry_alias_missing, "registry alias"),
+            (unknown_provider, "no longer resolves"),
+            (provider_label_drift, "providers.json"),
+            (any_provider_count_drift, "providers.json"),
+            (parent_child_missing, "parents"),
+            (capability_missing, "image_models"),
+        ]
+        for mutate, marker in mutations:
+            with self.subTest(mutation=mutate.__name__):
+                committed, providers, state = self._fixture()
+                committed, providers, state = (
+                    copy.deepcopy(committed),
+                    copy.deepcopy(providers),
+                    copy.deepcopy(state),
+                )
+                mutate(committed, providers, state)
+                problems = self._check(committed, providers, state)
+                self.assertTrue(
+                    any(marker in problem for problem in problems),
+                    f"{mutate.__name__}: {problems}",
+                )
+
+    def test_non_canonical_files_are_detected(self):
+        committed, providers, state = self._fixture()
+        problems = self._check(
+            committed, providers, state, model_map_text="hand-edited"
+        )
+        self.assertTrue(any("canonical" in p for p in problems), problems)
+        problems = self._check(
+            committed, providers, state,
+            providers_text=json.dumps(providers, indent=2) + "\n",
+        )
+        self.assertTrue(any("canonical" in p for p in problems), problems)
+
+    def test_committed_registry_passes_check(self):
+        # The real CI gate, offline and credential-free: the
+        # generator scrubs credential env vars and isolates its
+        # cache, and --check implies --offline (no catalog requests).
+        result = subprocess.run(
+            [sys.executable, "etc/tool/generate_registry.py", "--check"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
+        self.assertEqual(
+            result.returncode, 0, result.stdout + result.stderr
+        )
+        self.assertIn("drift check passed", result.stdout)
 
 
 if __name__ == "__main__":

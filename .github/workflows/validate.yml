@@ -13,6 +13,7 @@ on:
       - '**/pyproject.toml'
       - '.github/workflows/validate.yml'
       - '.github/scripts/validate_sources.py'
+      - 'requirements-min.txt'
   pull_request:
     paths:
       - '**/*.py'
@@ -21,6 +22,7 @@ on:
       - '**/pyproject.toml'
       - '.github/workflows/validate.yml'
       - '.github/scripts/validate_sources.py'
+      - 'requirements-min.txt'
   workflow_dispatch:
 
 permissions:
@@ -107,3 +109,23 @@ jobs:
         run: python -m pip install "mypy==2.4.1"
       - name: Type-check g4f (config in pyproject.toml)
         run: mypy
+
+  registry:
+    name: Registry drift check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: 'pip'
+          cache-dependency-path: requirements-min.txt
+      # Minimum requirements only: importing g4f needs them, and the
+      # check itself is offline (static lists, no catalog requests,
+      # no secrets). See etc/tool/generate_registry.py --check.
+      - name: Install minimum requirements
+        run: pip install -r requirements-min.txt
+      - name: Check registry drift
+        run: python etc/tool/generate_registry.py --check
