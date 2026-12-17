@@ -97,8 +97,11 @@ class TestGuiQuotaHealthCacheControl(unittest.TestCase):
 
 class TestApiQuotaHealthCacheControl(unittest.TestCase):
     def test_quota_and_health_are_private_no_store(self):
-        import g4f.api
-        from fastapi.testclient import TestClient
+        try:
+            import g4f.api
+            from fastapi.testclient import TestClient
+        except ImportError:
+            self.skipTest("api extras (fastapi/uvicorn) not installed")
 
         client = TestClient(g4f.api.create_app())
         with patch(
@@ -180,8 +183,11 @@ class TestProviderModelsCache(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(FakeCountingModelsProvider.fetch_count, 2)
 
     def test_api_endpoint_uses_cache_unless_refresh_param(self):
-        import g4f.api
-        from fastapi.testclient import TestClient
+        try:
+            import g4f.api
+            from fastapi.testclient import TestClient
+        except ImportError:
+            self.skipTest("api extras (fastapi/uvicorn) not installed")
 
         client = TestClient(g4f.api.create_app())
         with patch.object(
