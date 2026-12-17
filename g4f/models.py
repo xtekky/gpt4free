@@ -204,20 +204,23 @@ gpt_4o_mini_tts = AudioModel(
 # resolving (the Gemini 2.5 relabel pattern below).  Web providers
 # whose replacement slug/mode is unverified alias the dead names to
 # their own default routing instead; see their model_aliases.
+# Sol/Terra are Plus/Pro-only on Duck.ai and paid on Pollinations,
+# so their best provider is the auth-gated GitHub Copilot catalog
+# that lists them; Luna is Duck.ai's anonymous default.
 gpt_6_2_sol = VisionModel(
     name="gpt-6.2-sol",
     base_provider="OpenAI",
-    best_provider=IterListProvider(["DuckDuckGo", "Pollinations"]),
+    best_provider=IterListProvider(["GithubCopilot"]),
 )
 gpt_6_1_terra = VisionModel(
     name="gpt-6.1-terra",
     base_provider="OpenAI",
-    best_provider=IterListProvider(["DuckDuckGo", "Pollinations"]),
+    best_provider=IterListProvider(["GithubCopilot"]),
 )
 gpt_6_luna = VisionModel(
     name="gpt-6-luna",
     base_provider="OpenAI",
-    best_provider=IterListProvider(["DuckDuckGo", "Pollinations"]),
+    best_provider=IterListProvider(["DuckDuckGo"]),
 )
 ModelRegistry.register(
     gpt_6_2_sol,
