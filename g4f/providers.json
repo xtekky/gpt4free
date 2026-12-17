@@ -640,6 +640,22 @@
     "login": false
   },
   {
+    "name": "Muse",
+    "label": "Meta Muse (Model API)",
+    "parent": null,
+    "image": 0,
+    "audio": 0,
+    "video": 0,
+    "vision": false,
+    "nodriver": false,
+    "hf_space": false,
+    "active_by_default": false,
+    "auth": true,
+    "login_url": "https://dev.meta.ai",
+    "live": 0,
+    "login": false
+  },
+  {
     "name": "Nvidia",
     "label": "Nvidia",
     "parent": null,
