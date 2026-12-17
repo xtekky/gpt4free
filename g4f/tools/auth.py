@@ -34,6 +34,8 @@ class AuthManager:
     aliases = {
         "GeminiPro": "Gemini",
         "OpenaiAPI": "Openai",
+        # Meta documents MODEL_API_KEY for the Model API (Muse provider).
+        "Muse": "MODEL",
     }
 
     @classmethod
