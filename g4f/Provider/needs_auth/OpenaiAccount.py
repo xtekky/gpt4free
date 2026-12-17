@@ -91,12 +91,23 @@ class OpenaiAccount(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixi
     # names are advertised so model/provider validation passes (see the
     # ChatGPT provider). Unknown slugs are passed through untouched.
     models = [default_model, *image_models]
+    # Names with a past API shutdown (gpt-5/o3 family 2026-12-11,
+    # o1/o3-mini/o4-mini/gpt-4 2026-10-23) resolve to "auto" instead
+    # of sending a dead slug; live names keep their identity alias.
     model_aliases = {
-        alias: alias for alias in (
-            "gpt-5-2", "gpt-5-1", "gpt-5", "gpt-4.5", "gpt-4.1", "gpt-4.1-mini",
-            "gpt-4o", "gpt-4o-mini", "gpt-4", "o1", "o1-mini", "o3-mini",
-            "o3-mini-high", "o4-mini", "o4-mini-high",
-        )
+        **{
+            alias: alias for alias in (
+                "gpt-5-2", "gpt-5-1", "gpt-4.5", "gpt-4.1", "gpt-4.1-mini",
+                "gpt-4o", "gpt-4o-mini",
+            )
+        },
+        **{
+            alias: "auto" for alias in (
+                "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-5-pro", "gpt-4",
+                "o1", "o1-mini", "o3", "o3-pro", "o3-mini", "o3-mini-high",
+                "o4-mini", "o4-mini-high",
+            )
+        },
     }
 
     requirements_prepare_url = "https://chatgpt.com/backend-api/sentinel/chat-requirements/prepare"

@@ -56,21 +56,23 @@ class GithubCopilot(OpenaiTemplate):
     needs_auth = True
     active_by_default = True
 
-    default_model = "gpt-4.1"
+    default_model = "gpt-6-luna"
     base_url = "https://api.githubcopilot.com"
 
     fallback_models = [
-        # GPT-5 Series
-        "gpt-5",
-        "gpt-5-mini",
-        "gpt-5.1",
-        "gpt-5.2",
-        # GPT-5 Codex (optimized for code)
-        "gpt-5-codex",
-        "gpt-5.1-codex",
-        "gpt-5.1-codex-mini",
-        "gpt-5.1-codex-max",
-        "gpt-5.2-codex",
+        # GPT-6 Series (verified in the Copilot catalog, Dec 2026;
+        # gpt-5/gpt-5-mini retired from Copilot 2026-10-19 and shut
+        # down in the OpenAI API 2026-12-11, and no other GPT-5.x
+        # chat model remains in the catalog)
+        "gpt-6.3-astra",
+        "gpt-6.2-sol",
+        "gpt-6.2-astra",
+        "gpt-6.1-sol",
+        "gpt-6.1-terra",
+        "gpt-6-luna",
+        "gpt-5.6-sol",
+        "gpt-5.6-luna",
+        "gpt-5.4-nano",
         "gpt-5.3-codex",
         # GPT-4 Series
         "gpt-4.1",
@@ -105,6 +107,21 @@ class GithubCopilot(OpenaiTemplate):
         "text-embedding-3-small",
         "text-embedding-ada-002",
     ]
+
+    # Dead Copilot names resolve to their verified replacements
+    # instead of being sent upstream.
+    model_aliases = {
+        "gpt-5": "gpt-6.2-sol",
+        "gpt-5-mini": "gpt-6-luna",
+        "gpt-5.1": "gpt-6.2-sol",
+        "gpt-5.2": "gpt-6.2-sol",
+        "gpt-5-codex": "gpt-5.3-codex",
+        "gpt-5.1-codex": "gpt-5.3-codex",
+        "gpt-5.1-codex-mini": "gpt-5.3-codex",
+        "gpt-5.1-codex-max": "gpt-5.3-codex",
+        "gpt-5.2-codex": "gpt-5.3-codex",
+        "o3": "gpt-6.2-sol",
+    }
 
     _token_provider: Optional[CopilotTokenProvider] = None
 

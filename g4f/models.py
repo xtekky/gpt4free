@@ -195,30 +195,46 @@ gpt_4o_mini_tts = AudioModel(
     name="gpt-4o-mini-tts", base_provider="OpenAI", best_provider="OpenAIFM"
 )
 
-# o1
-o1 = Model(
-    name="o1", base_provider="OpenAI", best_provider=IterListProvider(["OpenaiAccount"])
-)
-
-o1_mini = Model(name="o1-mini", base_provider="OpenAI", best_provider="OpenaiAccount")
-
-# o3
-o3_mini = Model(name="o3-mini", base_provider="OpenAI", best_provider="OpenaiChat")
-
-o3_mini_high = Model(
-    name="o3-mini-high", base_provider="OpenAI", best_provider="OpenaiAccount"
-)
-
-# o4
-o4_mini = Model(
-    name="o4-mini",
+# GPT-6 (verified live in the DuckDuckGo and Pollinations catalogs,
+# 2026-12-16/17).  OpenAI shut gpt-5/o3 (and mini/nano/pro) down on
+# 2026-12-11 with gpt-6.2-sol / gpt-6.1-terra / gpt-6-luna as the
+# named replacements, and o1/o1-mini/o3-mini/o4-mini on 2026-10-23.
+# The registry entries therefore carry the replacement names and the
+# dead names stay registered as aliases so legacy configs keep
+# resolving (the Gemini 2.5 relabel pattern below).  Web providers
+# whose replacement slug/mode is unverified alias the dead names to
+# their own default routing instead; see their model_aliases.
+gpt_6_2_sol = VisionModel(
+    name="gpt-6.2-sol",
     base_provider="OpenAI",
-    best_provider=IterListProvider(["OpenaiChat", "Surfsense"]),
+    best_provider=IterListProvider(["DuckDuckGo", "Pollinations"]),
+)
+gpt_6_1_terra = VisionModel(
+    name="gpt-6.1-terra",
+    base_provider="OpenAI",
+    best_provider=IterListProvider(["DuckDuckGo", "Pollinations"]),
+)
+gpt_6_luna = VisionModel(
+    name="gpt-6-luna",
+    base_provider="OpenAI",
+    best_provider=IterListProvider(["DuckDuckGo", "Pollinations"]),
+)
+ModelRegistry.register(
+    gpt_6_2_sol,
+    aliases=["gpt-5", "gpt-5-pro", "o3", "o3-pro", "o1", "o3-mini", "o3-mini-high"],
+)
+ModelRegistry.register(gpt_6_1_terra, aliases=["gpt-5-mini"])
+ModelRegistry.register(
+    gpt_6_luna, aliases=["gpt-5-nano", "o1-mini", "o4-mini", "o4-mini-high"]
 )
 
-o4_mini_high = Model(
-    name="o4-mini-high", base_provider="OpenAI", best_provider="OpenaiChat"
-)
+# Legacy variable names point at the replacement models.
+o1 = gpt_6_2_sol
+o1_mini = gpt_6_luna
+o3_mini = gpt_6_2_sol
+o3_mini_high = gpt_6_2_sol
+o4_mini = gpt_6_luna
+o4_mini_high = gpt_6_luna
 
 # gpt-4.1
 gpt_4_1 = Model(

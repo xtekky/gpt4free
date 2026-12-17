@@ -15,7 +15,10 @@ from typing import Any, Optional
 class ChatGptOss(AsyncGeneratorProvider, ProviderModelMixin):
     """
     Free provider for chat-gpt-oss.com
-    Supports GPT-5-Nano and GPT-OSS-120B models via SSE streaming.
+    Supports GPT-OSS-120B via SSE streaming.  The site's former
+    gpt-5-nano option shut down in the OpenAI API on 2026-12-11 and
+    the site was unreachable when probed 2026-12-17, so the name
+    only remains as an alias to the default model.
     """
 
     label = "ChatGptOss"
@@ -30,10 +33,10 @@ class ChatGptOss(AsyncGeneratorProvider, ProviderModelMixin):
     default_model = "gpt-oss-120b"
     models = [
         "gpt-oss-120b",
-        "gpt-5-nano",
     ]
     model_aliases = {
         "gpt-oss": "gpt-oss-120b",
+        "gpt-5-nano": "gpt-oss-120b",
     }
 
     @classmethod

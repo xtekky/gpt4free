@@ -86,7 +86,10 @@ class ChatGPTLightweight(AsyncGeneratorProvider, ProviderModelMixin):
     default_model = "auto"
     # The guest surface routes to ChatGPT's default model; it is advertised
     # for the models it can serve so model/provider validation passes.
-    models = [default_model, "gpt-4o-mini", "gpt-4o", "gpt-4.1-mini", "gpt-5"]
+    # gpt-5 shut down 2026-12-11; it stays as an alias to the guest
+    # default so legacy configs keep resolving.
+    models = [default_model, "gpt-4o-mini", "gpt-4o", "gpt-4.1-mini"]
+    model_aliases = {"gpt-5": default_model, "o3": default_model}
 
     user_agent = DEFAULT_HEADERS["user-agent"]
     max_retries = 4

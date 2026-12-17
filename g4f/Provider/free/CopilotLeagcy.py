@@ -93,12 +93,21 @@ class Copilot(AsyncAuthedProvider, ProviderModelMixin):
     needs_auth = True
 
     default_model = "Copilot"
-    models = [default_model, "Think Deeper", "Smart (GPT-5)", "Study"]
+    # Consumer Copilot modes, not API model ids: Microsoft named
+    # GPT-5 for Smart mode, but gpt-5 shut down in the API on
+    # 2026-12-11 and no replacement model is confirmed for the
+    # consumer surface, so the mode is advertised as plain "Smart"
+    # and dead/current GPT names resolve to it.
+    models = [default_model, "Think Deeper", "Smart", "Study"]
     model_aliases = {
         "o1": "Think Deeper",
+        "o3": "Think Deeper",
+        "o3-mini": "Think Deeper",
         "gpt-4": default_model,
         "gpt-4o": default_model,
-        "gpt-5": "GPT-5",
+        "gpt-5": "Smart",
+        "gpt-6.2-sol": "Smart",
+        "Smart (GPT-5)": "Smart",
         "study": "Study",
     }
 
@@ -336,7 +345,11 @@ class Copilot(AsyncAuthedProvider, ProviderModelMixin):
             wss = await session.ws_connect(websocket_url, timeout=3)
             if "Think" in model:
                 mode = "reasoning"
-            elif model.startswith("gpt-5") or "GPT-5" in model:
+            elif (
+                model.startswith(("gpt-5", "gpt-6"))
+                or "GPT-5" in model
+                or "Smart" in model
+            ):
                 mode = "smart"
             else:
                 mode = "chat"
