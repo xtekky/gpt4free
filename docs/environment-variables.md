@@ -196,6 +196,7 @@ offered when its variable is set; keyless APIs need nothing.
 | `TINYFISH_API_KEY` | TinyFish API key | — | `g4f/browsing/browse.py` |
 | `KEENABLE_API_KEY` | Keenable API key | — | `g4f/browsing/browse.py` |
 | `SPECSTREAM_API_KEY` | SpecStream API key | — | `g4f/browsing/browse.py` |
+| `SEARCHAPI_API_KEY` | SearchApi API key | — | `g4f/browsing/browse.py` |
 | `JINA_API_KEY` | Jina API key (availability check in the catalog) | — | `g4f/browsing/catalog.py` |
 | `NEWSAPI_KEY` | NewsAPI key; `NEWS_API_KEY` is accepted as an alias | — | `g4f/browsing/browse.py` |
 | `NEWS_API_KEY` | Alias of `NEWSAPI_KEY` | — | `g4f/browsing/browse.py` |
