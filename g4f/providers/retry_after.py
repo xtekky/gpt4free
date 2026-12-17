@@ -16,7 +16,6 @@
 
 from __future__ import annotations
 
-import email.utils
 import hashlib
 import json
 import math
@@ -58,6 +57,10 @@ def parse_retry_after(headers: Any) -> Optional[float]:
     except ValueError:
         pass
     try:
+        # Deferred: email is only needed for HTTP-date values, and this
+        # module is imported by ``import g4f``.
+        import email.utils
+
         when = email.utils.parsedate_to_datetime(value)
     except (TypeError, ValueError):
         return None
