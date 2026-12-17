@@ -11,6 +11,25 @@ from fastapi.testclient import TestClient
 from g4f.api import backend_ws, create_app
 from g4f.config import AppConfig, INTERNAL_TRUST_HEADER, INTERNAL_TRUST_TOKEN, is_internal_trusted
 
+# Most tests here only need the FastAPI app, but the demo-mode, real-GUI
+# and public-key tests build/import the Flask GUI backend. This module
+# imports fine without Flask, so the ImportError guard around the import
+# in etc.unittest.__main__ would not skip it on an API-only install
+# (fastapi present, flask absent); gate those tests explicitly instead,
+# like etc.unittest.test_gui_version does for its route tests.
+try:
+    import flask  # noqa: F401
+
+    has_flask = True
+except ImportError:
+    has_flask = False
+
+__all__ = [
+    "TestBackendSocket",
+    "TestBackendSocketWithGui",
+    "TestPublicKeyOnlyInDemoMode",
+]
+
 seen_headers: list = []
 
 
@@ -171,6 +190,7 @@ class TestBackendSocket(unittest.TestCase):
             ws.send_json({"type": "request", "id": "1", "path": "/backend-api/v2/x"})
             self.assertEqual(ws.receive_json()["type"], "error")
 
+    @unittest.skipUnless(has_flask, "flask is not installed")
     def test_demo_mode_checks_the_secret_once(self):
         from g4f.gui.server import backend_api
         with patch.object(AppConfig, "demo", True), \
@@ -187,6 +207,7 @@ class TestBackendSocket(unittest.TestCase):
         self.assertNotIn("x-secret", seen_headers[-1])
 
 
+@unittest.skipUnless(has_flask, "flask is not installed")
 class TestBackendSocketWithGui(unittest.TestCase):
     """The real app: the route wins over the GUI mount, API keys apply."""
 
@@ -209,6 +230,7 @@ class TestBackendSocketWithGui(unittest.TestCase):
             self.assertEqual(client.get("/backend-api/v2/providers").status_code, 401)
 
 
+@unittest.skipUnless(has_flask, "flask is not installed")
 class TestPublicKeyOnlyInDemoMode(unittest.TestCase):
     """The RSA keys exist only for demo mode's x-secret check."""
 
