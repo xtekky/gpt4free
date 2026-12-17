@@ -177,6 +177,72 @@ class TestOpenaiTemplateHealth(unittest.TestCase):
 
         self.assertEqual(probed, ["https://health.example/status"])
 
+    def test_health_url_probed_even_with_quota_url(self):
+        # Pollinations shape: dedicated health_url (model catalog) plus
+        # a quota_url. The health URL must be probed as given; the old
+        # probe short-circuited to get_quota() and fabricated ok=True.
+        provider = self._provider(
+            health_url="https://upstream.example/v1/models",
+            quota_url="https://upstream.example/quota",
+        )
+        probed = []
+
+        class FakeResponse:
+            status = 200
+            ok = True
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return False
+
+        class FakeSession:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return False
+
+            def get(self, url, headers=None):
+                probed.append(url)
+                return FakeResponse()
+
+        async def quota_must_not_be_called(api_key=None):
+            raise AssertionError("get_quota called instead of probing health_url")
+
+        with patch("aiohttp.ClientSession", FakeSession), \
+                patch.object(provider, "get_quota", side_effect=quota_must_not_be_called):
+            result = asyncio.run(provider.get_health())
+
+        self.assertEqual(probed, ["https://upstream.example/v1/models"])
+        self.assertEqual(result["status"], 200)
+        self.assertTrue(result["ok"])
+        self.assertIsNone(result["quota"])
+
+    def test_quota_failure_reported_not_raised(self):
+        provider = self._provider(quota_url="https://upstream.example/quota")
+
+        async def quota_down(api_key=None):
+            raise RuntimeError("HTTP 503 from quota")
+
+        with patch.object(provider, "get_quota", side_effect=quota_down):
+            result = asyncio.run(provider.get_health())
+
+        self.assertFalse(result["ok"])
+        self.assertIsNone(result["quota"])
+        self.assertIn("503", result["error"])
+
+    def test_quota_missing_auth_propagates(self):
+        provider = self._provider(quota_url="https://upstream.example/quota")
+
+        async def quota_no_auth(api_key=None):
+            raise MissingAuthError("API key is required.")
+
+        with patch.object(provider, "get_quota", side_effect=quota_no_auth):
+            with self.assertRaises(MissingAuthError):
+                asyncio.run(provider.get_health())
+
     def test_no_urls_raises_not_implemented(self):
         from g4f.client.factory import create_custom_provider
 

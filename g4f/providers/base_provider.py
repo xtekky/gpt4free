@@ -344,9 +344,28 @@ class AsyncGeneratorProvider(AbstractProvider):
 
     @classmethod
     async def probe_health(cls, url: str, api_key: Optional[str] = None) -> dict[str, Any]:
-        """GET a single health URL and report the outcome without raising."""
-        if cls.quota_url:
-            return {"url": cls.quota_url, "status": 0, "ok": True, "quota": await cls.get_quota(api_key=api_key)}
+        """GET a single health URL and report the outcome without raising.
+
+        When the URL to probe is the quota URL itself, the quota payload
+        is the health signal, so it is fetched via get_quota() (which
+        providers may override) instead of a bare GET. A different URL
+        (a dedicated health_url or a /models catalog) is probed as
+        given, even when a quota_url also exists: previously any
+        quota_url short-circuited the probe, so the health URL was
+        never checked, the result fabricated ``status: 0, ok: True``,
+        and a failing quota endpoint raised out of the health route
+        instead of being reported in the payload. MissingAuthError and
+        NotImplementedError still propagate so the routes can answer
+        401/501.
+        """
+        if cls.quota_url and url == cls.quota_url:
+            try:
+                quota = await cls.get_quota(api_key=api_key)
+            except (MissingAuthError, NotImplementedError):
+                raise
+            except Exception as e:
+                return {"url": url, "status": 0, "ok": False, "quota": None, "error": str(e)}
+            return {"url": url, "status": 0, "ok": True, "quota": quota}
         try:
             from aiohttp import ClientSession
 
