@@ -8,28 +8,107 @@ import socket
 import ipaddress
 from io import BytesIO
 from pathlib import Path
-from typing import IO, Any, Callable, Optional, Union, cast
+from typing import IO, TYPE_CHECKING, Any, Callable, Optional, TypeGuard, Union, cast
 from urllib.parse import urlparse
-
-import requests
-
-try:
-    from urllib3.util import parse_url as _urllib3_parse_url
-
-    urllib3_parse_url: Optional[Callable[[str], Any]] = _urllib3_parse_url
-except ImportError:
-    urllib3_parse_url = None
-
-try:
-    from PIL import Image, ImageOps
-
-    has_requirements = True
-except ImportError:
-    has_requirements = False
 
 from ..typing import ImageType
 from ..errors import MissingRequirementsError
 from ..files import get_bucket_dir
+
+if TYPE_CHECKING:
+    import requests as requests
+    from PIL import Image, ImageOps
+
+    has_requirements: bool
+    urllib3_parse_url: Optional[Callable[[str], Any]]
+
+# ``requests``, Pillow and urllib3 are only needed by the functions that
+# actually fetch or process an image, so they load lazily on first use
+# instead of at import time: importing this module (which ``import g4f``
+# does transitively via the client) must not drag them in. The names
+# stay available as module attributes (PEP 562, cached in the module
+# namespace so ``mock.patch`` on them behaves as before).
+#
+# This also fixes a latent NameError: the old try/except around the PIL
+# import left ``Image``/``ImageOps`` undefined when Pillow was absent,
+# so process_image() and to_bytes() on a Path/file-like raised NameError
+# instead of MissingRequirementsError / working without Pillow.
+_pil_missing = False
+
+
+def _load_pil() -> tuple[Any, Any]:
+    """Return (PIL.Image, PIL.ImageOps), importing Pillow on first use."""
+    global _pil_missing
+    image = globals().get("Image")
+    image_ops = globals().get("ImageOps")
+    if image is not None and image_ops is not None:
+        return image, image_ops
+    if _pil_missing:
+        raise MissingRequirementsError('Install "pillow" package for images')
+    try:
+        from PIL import Image as pil_image
+        from PIL import ImageOps as pil_image_ops
+    except ImportError:
+        _pil_missing = True
+        globals()["has_requirements"] = False
+        raise MissingRequirementsError('Install "pillow" package for images')
+    globals()["Image"] = pil_image
+    globals()["ImageOps"] = pil_image_ops
+    globals()["has_requirements"] = True
+    return pil_image, pil_image_ops
+
+
+def _pil_or_none() -> Optional[tuple[Any, Any]]:
+    """Like _load_pil(), but None when Pillow is not installed."""
+    try:
+        return _load_pil()
+    except MissingRequirementsError:
+        return None
+
+
+def _is_pil_image(image: Any) -> TypeGuard[Image.Image]:
+    pil = _pil_or_none()
+    return pil is not None and isinstance(image, pil[0].Image)
+
+
+def _load_requests() -> Any:
+    if "requests" not in globals():
+        import requests
+
+        globals()["requests"] = requests
+    return globals()["requests"]
+
+
+def _load_urllib3_parse_url() -> Optional[Callable[[str], Any]]:
+    if "urllib3_parse_url" not in globals():
+        try:
+            from urllib3.util import parse_url
+        except ImportError:
+            globals()["urllib3_parse_url"] = None
+        else:
+            globals()["urllib3_parse_url"] = parse_url
+    return cast(Optional[Callable[[str], Any]], globals()["urllib3_parse_url"])
+
+
+def __getattr__(name: str) -> Any:
+    if name == "Image":
+        return _load_pil()[0]
+    if name == "ImageOps":
+        return _load_pil()[1]
+    if name == "has_requirements":
+        return _pil_or_none() is not None
+    if name == "requests":
+        return _load_requests()
+    if name == "urllib3_parse_url":
+        return _load_urllib3_parse_url()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> list[str]:
+    return sorted(
+        set(globals())
+        | {"Image", "ImageOps", "has_requirements", "requests", "urllib3_parse_url"}
+    )
 
 EXTENSIONS_MAP: dict[str, str] = {
     # Image
@@ -70,8 +149,7 @@ def to_image(image: ImageType, is_svg: bool = False) -> Image.Image:
     Returns:
         Image: The converted PIL Image object.
     """
-    if not has_requirements:
-        raise MissingRequirementsError('Install "pillow" package for images')
+    Image, _ImageOps = _load_pil()
 
     if isinstance(image, str) and image.startswith("data:"):
         is_data_uri_an_image(image)
@@ -145,6 +223,7 @@ def is_safe_url(url: str, allow_local: bool = False) -> bool:
         if hostname is None:
             return False
 
+        urllib3_parse_url = _load_urllib3_parse_url()
         if urllib3_parse_url is not None:
             parsed_urllib3 = urllib3_parse_url(url)
             # urllib3 keeps brackets around IPv6 literals, urlparse().hostname strips them.
@@ -436,6 +515,7 @@ def process_image(
     Returns:
         Image: The processed image.
     """
+    Image, ImageOps = _load_pil()
     image = ImageOps.exif_transpose(image)
     # Remove transparency
     if image.mode == "RGBA":
@@ -483,7 +563,7 @@ def to_bytes(image: ImageType) -> bytes:
             else:
                 if not is_safe_url(image):
                     raise ValueError("Invalid or unsafe image url")
-                resp = requests.get(
+                resp = _load_requests().get(
                     image,
                     headers={
                         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36 Edg/137.0.0.0",
@@ -500,7 +580,7 @@ def to_bytes(image: ImageType) -> bytes:
             raise ValueError(
                 f"Invalid image format or file not found. Expected bytes, str, or PIL Image. Got: {image[:100]}"
             )
-    elif isinstance(image, Image.Image):
+    elif _is_pil_image(image):
         bytes_io = BytesIO()
         image.save(bytes_io, image.format)
         image.seek(0)
