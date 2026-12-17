@@ -72,12 +72,11 @@ def _is_pil_image(image: Any) -> TypeGuard[Image.Image]:
 
 
 def _load_requests() -> Any:
-    module = globals().get("requests")
-    if module is None:
-        import requests as module
+    if "requests" not in globals():
+        import requests
 
-        globals()["requests"] = module
-    return module
+        globals()["requests"] = requests
+    return globals()["requests"]
 
 
 def _load_urllib3_parse_url() -> Optional[Callable[[str], Any]]:
