@@ -388,56 +388,96 @@ def _parse_dsml_tool_calls(text: str) -> list[dict[str, Any]]:
         </|DSML|invoke>
         </|DSML|tool_calls>
 
-    Parameters with ``string="false"`` are decoded as JSON, everything else is
-    kept as a string. Both ASCII ``|`` and the full-width ``｜`` separator are
-    accepted, as some models emit the latter.
+    Parallel calls are consecutive ``invoke`` blocks (the same tool may
+    appear more than once). Parameters with ``string="false"`` are decoded
+    as JSON, everything else is kept as a string. Both ASCII ``|`` and the
+    full-width ``｜`` separator are accepted, as some models emit the latter.
+
+    This is a scanner, not one regex per block: a ``string="false"`` JSON
+    value may itself contain a literal ``</|DSML|parameter>`` (e.g. inside a
+    JSON string), which a non-greedy regex would mistake for the end of the
+    parameter and truncate the value. JSON values are consumed by balanced
+    extraction first, then the real closing tag is expected.
     """
     if "DSML" not in text.upper():
         return []
 
     # One separator token shared by opening and closing DSML tags.
     sep = r"[|｜]\s*DSML\s*[|｜]"
-    open_tag = r"<" + sep
-    close_tag = r"</" + sep
-    invoke_re = re.compile(
-        open_tag + r"\s*invoke\b([^>]*?)(?:/>|>(.*?)" + close_tag + r"\s*invoke\s*>)",
-        re.DOTALL | re.IGNORECASE,
+    invoke_open_re = re.compile(
+        r"<" + sep + r"\s*invoke\b([^>]*?)(/?)>", re.IGNORECASE
     )
-    param_re = re.compile(
-        open_tag + r"\s*parameter\b([^>]*?)>(.*?)" + close_tag + r"\s*parameter\s*>",
-        re.DOTALL | re.IGNORECASE,
+    invoke_close_re = re.compile(r"</" + sep + r"\s*invoke\s*>", re.IGNORECASE)
+    param_open_re = re.compile(
+        r"<" + sep + r"\s*parameter\b([^>]*?)(/?)>", re.IGNORECASE
     )
+    param_close_re = re.compile(r"</" + sep + r"\s*parameter\s*>", re.IGNORECASE)
 
     calls: list[dict[str, Any]] = []
-    for invoke_m in invoke_re.finditer(text):
+    pos = 0
+    while True:
+        invoke_m = invoke_open_re.search(text, pos)
+        if invoke_m is None:
+            break
         invoke_attrs = _parse_dsml_attributes(invoke_m.group(1) or "")
         name = invoke_attrs.get("name", "").strip()
-        if not name:
-            continue
-
+        pos = invoke_m.end()
         args: dict[str, Any] = {}
-        body = invoke_m.group(2) or ""
-        for param_m in param_re.finditer(body):
-            param_attrs = _parse_dsml_attributes(param_m.group(1) or "")
-            param_name = param_attrs.get("name", "").strip()
-            if not param_name:
-                continue
-            value: Any = param_m.group(2)
-            if param_attrs.get("string", "true").lower() in ("false", "0", "no"):
-                try:
-                    value = json.loads(value)
-                except Exception:
-                    value = value
-            args[param_name] = value
-
-        calls.append({
-            "name": name,
-            "id": invoke_attrs.get("id", ""),
-            "arguments": args,
-        })
+        if invoke_m.group(2) != "/":
+            # Scan parameters until this invoke's closing tag.
+            while True:
+                param_m = param_open_re.search(text, pos)
+                close_m = invoke_close_re.search(text, pos)
+                if close_m is not None and (
+                    param_m is None or close_m.start() < param_m.start()
+                ):
+                    pos = close_m.end()
+                    break
+                if param_m is None:
+                    pos = len(text)
+                    break
+                param_attrs = _parse_dsml_attributes(param_m.group(1) or "")
+                param_name = param_attrs.get("name", "").strip()
+                pos = param_m.end()
+                if param_m.group(2) == "/":
+                    value: Any = ""
+                elif param_attrs.get(
+                    "string", "true"
+                ).lower() in ("false", "0", "no"):
+                    raw = text[pos:].lstrip()
+                    offset = len(text[pos:]) - len(raw)
+                    try:
+                        # raw_decode consumes exactly one JSON value, so a
+                        # close-tag sequence inside a JSON string is data,
+                        # not markup.
+                        value, consumed = json.JSONDecoder().raw_decode(raw)
+                        pos = pos + offset + consumed
+                    except Exception:
+                        close_m2 = param_close_re.search(text, pos)
+                        end = close_m2.start() if close_m2 else len(text)
+                        value = text[pos:end]
+                        pos = end
+                    close_m2 = param_close_re.search(text, pos)
+                    # Only consume a closing tag that directly follows
+                    # (modulo whitespace); otherwise it belongs to a later
+                    # parameter and the JSON value was malformed.
+                    if close_m2 is not None and not text[pos : close_m2.start()].strip():
+                        pos = close_m2.end()
+                else:
+                    close_m2 = param_close_re.search(text, pos)
+                    end = close_m2.start() if close_m2 else len(text)
+                    value = text[pos:end]
+                    pos = close_m2.end() if close_m2 else len(text)
+                if param_name:
+                    args[param_name] = value
+        if name:
+            calls.append({
+                "name": name,
+                "id": invoke_attrs.get("id", ""),
+                "arguments": args,
+            })
 
     return calls
-
 
 def parse_tool_calls_from_text(content: str, tool_names: Optional[list[str]] = None) -> list[dict[str, Any]]:
     """Parse tool calls from arbitrary LLM response text.

@@ -711,8 +711,6 @@ class Backend_Api(Api):
                 }
             )
 
-        quota_cache = {}
-
         @app.route("/backend-api/v2/quota/<provider>", methods=["GET"])
         async def get_quota(provider: str) -> Any:
             try:
@@ -731,9 +729,10 @@ class Backend_Api(Api):
                 result = await provider_handler.get_quota(api_key=request_api_key)
                 if result is None:
                     return jsonify({"error": {"message": "Quota information not available"}}), 404
-                quota_cache[provider] = result 
                 response = jsonify(result)
-                response.headers["cache-control"] = "public, max-age=3600"
+                # Quota is per-api-key: a shared cache must never store or
+                # replay one key's payload for another.
+                response.headers["cache-control"] = "private, no-store"
                 return response
             except MissingAuthError as e:
                 return jsonify({"error": {"message": "Authentication required"}}), 401
@@ -762,7 +761,8 @@ class Backend_Api(Api):
                 if result is None:
                     return jsonify({"error": {"message": "Health information not available"}}), 404
                 response = jsonify(result)
-                response.headers["cache-control"] = "public, max-age=300"
+                # Health may carry per-api-key account state: not shared-cacheable.
+                response.headers["cache-control"] = "private, no-store"
                 return response
             except MissingAuthError as e:
                 return jsonify({"error": {"message": "Authentication required"}}), 401
