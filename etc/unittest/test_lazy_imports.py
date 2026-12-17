@@ -18,7 +18,9 @@ class TestLazyImports(unittest.TestCase):
 
     It used to drag in aiohttp, curl_cffi, the CDP browser stack and
     the MCP server (via ``g4f.requests``' eager imports and the client
-    factory's provider-template import) before any user code ran.
+    factory's provider-template import) before any user code ran, and
+    then requests/Pillow (via ``g4f.image``) and pydantic (via the
+    client stub models) as well.
     """
 
     def run_in_subprocess(self, code: str) -> None:
@@ -36,9 +38,29 @@ class TestLazyImports(unittest.TestCase):
             "import sys\n"
             "import g4f\n"
             "heavy = [m for m in ('aiohttp', 'curl_cffi', 'g4f.mcp',"
-            " 'g4f.requests.cdp', 'g4f.requests.cdp_browser', 'webview')"
+            " 'g4f.requests.cdp', 'g4f.requests.cdp_browser', 'webview',"
+            " 'requests', 'urllib3', 'PIL', 'pydantic',"
+            " 'g4f.client.stubs')"
             " if m in sys.modules]\n"
             "assert not heavy, f'heavy modules loaded on import g4f: {heavy}'\n"
+        )
+
+    def test_stubs_load_on_first_response(self) -> None:
+        # Constructing a Client stays light; the stub models (and
+        # pydantic, when installed) load when a response is built, and
+        # the built response is the real stub type.
+        self.run_in_subprocess(
+            "import sys\n"
+            "import g4f\n"
+            "client = g4f.Client()\n"
+            "heavy = [m for m in ('requests', 'PIL', 'pydantic',"
+            " 'g4f.client.stubs') if m in sys.modules]\n"
+            "assert not heavy, f'loaded before first response: {heavy}'\n"
+            "from g4f.client.response import iter_response\n"
+            "from g4f.client.stubs import ChatCompletion\n"
+            "out = list(iter_response(iter(['hi ', 'there']), False))\n"
+            "assert isinstance(out[0], ChatCompletion), out\n"
+            "assert out[0].choices[0].message.content == 'hi there'\n"
         )
 
     def test_image_without_pil(self) -> None:

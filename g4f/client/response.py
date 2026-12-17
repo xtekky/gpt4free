@@ -3,7 +3,7 @@ from __future__ import annotations
 import random
 import string
 import time
-from typing import Any, AsyncIterator, Iterator, Optional, Union
+from typing import TYPE_CHECKING, Any, AsyncIterator, Iterator, Optional, Union
 
 from ..providers.asyncio import to_sync_generator
 from ..providers.response import (
@@ -25,13 +25,18 @@ from ..providers.response import (
 from ..providers.types import ProviderType
 
 from .helper import filter_json, filter_none, find_stop, merge_tool_calls, safe_aclose, safe_close
-from .stubs import ChatCompletion, ChatCompletionChunk, ToolCallModel, UsageModel
+
+if TYPE_CHECKING:
+    # The stub models (and pydantic with them) load lazily inside the
+    # functions that build a response; importing them here made
+    # ``import g4f`` pay for pydantic before any user code ran.
+    from .stubs import ChatCompletion, ChatCompletionChunk, ToolCallModel, UsageModel
 
 ChatCompletionResponseType = Iterator[
-    Union[ChatCompletion, ChatCompletionChunk, BaseConversation]
+    Union["ChatCompletion", "ChatCompletionChunk", BaseConversation]
 ]
 AsyncChatCompletionResponseType = AsyncIterator[
-    Union[ChatCompletion, ChatCompletionChunk, BaseConversation]
+    Union["ChatCompletion", "ChatCompletionChunk", BaseConversation]
 ]
 
 
@@ -81,6 +86,8 @@ def _stream_chunk(
     provider_info: Optional[ProviderInfo],
     headers: Optional[HeadersResponse],
 ) -> ChatCompletionChunk:
+    from .stubs import ChatCompletionChunk
+
     delta = ChatCompletionChunk.model_construct(
         chunk, None, completion_id, int(time.time())
     )
@@ -138,6 +145,8 @@ def iter_response(
     stop: Optional[list[str]] = None,
     provider_info: Optional[ProviderInfo] = None,
 ) -> ChatCompletionResponseType:
+    from .stubs import ChatCompletion, ChatCompletionChunk, ToolCallModel, UsageModel
+
     content = ""
     reasoning = []
     finish_reason = None
@@ -265,6 +274,8 @@ async def async_iter_response(
     stop: Optional[list[str]] = None,
     provider_info: Optional[ProviderInfo] = None,
 ) -> AsyncChatCompletionResponseType:
+    from .stubs import ChatCompletion, ChatCompletionChunk, ToolCallModel, UsageModel
+
     content = ""
     reasoning = []
     finish_reason = None

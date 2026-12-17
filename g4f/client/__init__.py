@@ -38,13 +38,16 @@ from . import helper as _helper
 from . import models as _models
 from . import response as _response
 from . import service as _service
-from . import stubs as _stubs
 from . import types as _types
 from .types import Client as _BaseClient
 from .factory import ClientFactory, create_custom_provider
 
 if TYPE_CHECKING:
     from ..models import Model as _Model
+    # The stub models (and pydantic with them) are imported inside the
+    # methods that build a response; importing them here made
+    # ``import g4f`` pay for pydantic before any user code ran.
+    from . import stubs as _stubs
 
 __all__ = ["Client", "AsyncClient", "ClientFactory", "create_custom_provider"]
 
@@ -122,6 +125,8 @@ class Completions:
         raw: Optional[bool] = False,
         **kwargs: Any,
     ) -> _stubs.ChatCompletion:
+        from . import stubs as _stubs
+
         if isinstance(messages, str):
             messages = [{"role": "user", "content": messages}]
         _response.resolve_media(kwargs, image, image_name)
@@ -480,6 +485,8 @@ class Images:
         response_format: Optional[str] = None,
         proxy: Optional[str] = None,
     ) -> _stubs.ImagesResponse:
+        from . import stubs as _stubs
+
         if response_format == "url":
             # Return original URLs without saving locally
             images = [
@@ -596,6 +603,8 @@ class AsyncCompletions:
         raw: Optional[bool] = False,
         **kwargs: Any,
     ) -> Awaitable[_stubs.ChatCompletion]:
+        from . import stubs as _stubs
+
         if isinstance(messages, str):
             messages = [{"role": "user", "content": messages}]
         _response.resolve_media(kwargs, image, image_name)
@@ -681,8 +690,10 @@ class AsyncCompletions:
     def stream(
         self, messages: _Messages, model: str = "", **kwargs: Any
     ) -> AsyncIterator[_stubs.ChatCompletionChunk]:
+        # String cast: evaluating _stubs here would load pydantic
+        # before create() has built any response.
         return cast(
-            AsyncIterator[_stubs.ChatCompletionChunk],
+            "AsyncIterator[_stubs.ChatCompletionChunk]",
             self.create(messages, model, stream=True, **kwargs),
         )
 

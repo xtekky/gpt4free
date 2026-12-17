@@ -2,14 +2,18 @@ from __future__ import annotations
 
 import os
 
-from .stubs import ChatCompletion, ChatCompletionChunk
 from ..providers.types import BaseProvider
 from ..config import AppConfig
-from typing import Any, AsyncIterator, Dict, Iterator, Optional, Union
+from typing import TYPE_CHECKING, Any, AsyncIterator, Dict, Iterator, Optional, Union
+
+if TYPE_CHECKING:
+    # Only used in the aliases below: importing .stubs eagerly would
+    # load pydantic on ``import g4f`` before any response exists.
+    from .stubs import ChatCompletion, ChatCompletionChunk
 
 Proxies = Union[Dict[str, str], str]
-IterResponse = Iterator[Union[ChatCompletion, ChatCompletionChunk]]
-AsyncIterResponse = AsyncIterator[Union[ChatCompletion, ChatCompletionChunk]]
+IterResponse = Iterator[Union["ChatCompletion", "ChatCompletionChunk"]]
+AsyncIterResponse = AsyncIterator[Union["ChatCompletion", "ChatCompletionChunk"]]
 
 
 class Client:
