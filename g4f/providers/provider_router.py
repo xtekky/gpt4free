@@ -100,7 +100,21 @@ class ProviderRouter:
     # Model ids (tuple, or a list when loaded from the JSON cache file) or
     # model details keyed by id.
     _models_cache: dict[str, Any] = {}
+    # Monotonic-ish (wall clock) fetch time per cache key; entries older
+    # than MODELS_TTL are revalidated in the background (stale-while-
+    # revalidate) instead of being served forever or refetched per request.
+    _models_cache_time: dict[str, float] = {}
+    _models_refresh_tasks: dict[
+        str, "asyncio.Task[Union[tuple[str, ...], dict[str, dict[str, Any]]]]"
+    ] = {}
     _lately_used: list[dict[str, Any]] = []
+
+    @classmethod
+    def _store_models(cls, cache_key: str, models: Any, ttl: float = MODELS_TTL) -> None:
+        cls._models_cache[cache_key] = models
+        # Back-date by the shortfall so a failure entry (FAILURE_TTL)
+        # expires sooner than a successful fetch.
+        cls._models_cache_time[cache_key] = time.time() - max(0.0, MODELS_TTL - ttl)
 
     @classmethod
     def _ensure_dir(cls, path: str) -> None:
@@ -116,6 +130,12 @@ class ProviderRouter:
                 with open(path, "r", encoding="utf-8") as f:
                     data = json.load(f)
                 setattr(cls, attr, data if isinstance(data, (dict, list)) else getattr(cls, attr))
+                if attr == "_models_cache" and isinstance(data, dict):
+                    # On-disk entries carry no timestamp; age them from
+                    # process start so they expire within one TTL instead
+                    # of triggering a revalidation stampede at startup.
+                    now = time.time()
+                    cls._models_cache_time = {key: now for key in data}
             except FileNotFoundError:
                 cls._ensure_dir(path)
             except Exception as e:
@@ -124,6 +144,7 @@ class ProviderRouter:
     @classmethod
     def reset_cache(cls) -> None:
         cls._models_cache = {}
+        cls._models_cache_time = {}
         cls._lately_used = []
         cls.save_caches()
 
@@ -289,7 +310,7 @@ class ProviderRouter:
         # Never probe a gateway we have no credentials for.  Static metadata
         # (including aliases/default_model) is still useful for matching.
         if models_needs_auth and not status.configured:
-            cls._models_cache[cache_key] = static
+            cls._store_models(cache_key, static)
             return static
 
         async def _load() -> Union[tuple[str, ...], dict[str, dict[str, Any]]]:
@@ -313,30 +334,50 @@ class ProviderRouter:
                     }
                 else:
                     models = tuple(dict.fromkeys(_as_model_list(result)))
-                cls._models_cache[cache_key] = models
+                cls._store_models(cache_key, models)
                 cls.save_caches()
                 return models
             except Exception as e:
                 debug.log(f"ProviderRouter: model discovery failed for {name}: {e}")
-                cls._models_cache[cache_key] = static
+                cls._store_models(cache_key, static, ttl=FAILURE_TTL)
                 return static
 
-        cached = cls._models_cache.get(cache_key)
-        models_needs_auth = bool(getattr(provider, "models_needs_auth", False))
+        def _refresh_task() -> "asyncio.Task[Union[tuple[str, ...], dict[str, dict[str, Any]]]]":
+            # Dedupe concurrent revalidations of the same key: N requests
+            # past expiry (or with refresh=True) share one upstream fetch.
+            task = cls._models_refresh_tasks.get(cache_key)
+            if task is None or task.done():
+                task = asyncio.create_task(_load())
+                cls._models_refresh_tasks[cache_key] = task
 
-        # Cache without TTL: only revalidate when explicitly refreshed
+                def _forget(
+                    done: "asyncio.Task[Union[tuple[str, ...], dict[str, dict[str, Any]]]]",
+                    key: str = cache_key,
+                ) -> None:
+                    if cls._models_refresh_tasks.get(key) is done:
+                        cls._models_refresh_tasks.pop(key, None)
+
+                task.add_done_callback(_forget)
+            return task
+
+        cached = cls._models_cache.get(cache_key)
         if cached is not None:
             if refresh:
-                asyncio.create_task(_load())
+                # Explicit refresh: caller wants fresh data, await it.
+                return await _refresh_task()
+            fetched_at = cls._models_cache_time.get(cache_key)
+            if fetched_at is None or (time.time() - fetched_at) >= MODELS_TTL:
+                # Expired: serve stale now, revalidate once in background.
+                _refresh_task()
             result: Union[tuple[str, ...], dict[str, dict[str, Any]]] = cached
             return result
 
         get_models = getattr(provider, "get_models", None)
         if not callable(get_models):
-            cls._models_cache[cache_key] = static
+            cls._store_models(cache_key, static)
             return static
 
-        return await _load()
+        return await _refresh_task()
 
     @classmethod
     async def _probe(

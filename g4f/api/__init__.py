@@ -1479,6 +1479,7 @@ class Api:
         )
         async def provider_models(
             provider: str,
+            refresh: bool = False,
             credentials: Annotated[
                 Optional[HTTPAuthorizationCredentials], Depends(Api.security)
             ] = None,
@@ -1490,7 +1491,9 @@ class Api:
             from g4f.providers.provider_router import ProviderRouter
 
             provider_api_key = credentials.credentials if credentials and len(credentials.credentials) > 7 else None
-            provider_models = await ProviderRouter.get_provider_models(provider_cls, provider_api_key, refresh=True)
+            # Cached (keyed, expiring) by default; only an explicit
+            # ?refresh=true forces a fresh upstream fetch.
+            provider_models = await ProviderRouter.get_provider_models(provider_cls, provider_api_key, refresh=refresh)
 
             def format_model(model: Any) -> dict[str, Any]:
                 model_id: Any = model.get("id") if isinstance(model, dict) else model
@@ -1544,7 +1547,8 @@ class Api:
                     usage = await provider_cls.get_quota(api_key=credentials.credentials)
                 else:
                     usage = await provider_cls.get_quota()
-                return usage
+                # Per-api-key payload: never shared-cacheable.
+                return JSONResponse(usage, headers={"Cache-Control": "private, no-store"})
             except MissingAuthError:
                 return ErrorResponse.from_message(
                     "MissingAuthError: Authentication required", HTTP_401_UNAUTHORIZED
@@ -1581,7 +1585,8 @@ class Api:
                     usage = await provider_cls.get_health(api_key=credentials.credentials)
                 else:
                     usage = await provider_cls.get_health()
-                return usage
+                # Per-api-key payload: never shared-cacheable.
+                return JSONResponse(usage, headers={"Cache-Control": "private, no-store"})
             except MissingAuthError:
                 return ErrorResponse.from_message(
                     "MissingAuthError: Authentication required", HTTP_401_UNAUTHORIZED
