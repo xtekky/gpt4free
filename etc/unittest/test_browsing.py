@@ -381,6 +381,104 @@ class TestSpecStream(unittest.IsolatedAsyncioTestCase):
                 await browse_mod.execute_api("specstream", {"url": "https://example.com"})
 
 
+class TestSearchApi(unittest.IsolatedAsyncioTestCase):
+    def test_searchapi_requires_key_in_catalog(self):
+        with patch.dict(os.environ, {"SEARCHAPI_API_KEY": ""}, clear=False):
+            apis = {api["id"]: api for api in list_apis(capability="search")}
+        self.assertIn("searchapi", apis)
+        self.assertFalse(apis["searchapi"]["available"])
+        self.assertTrue(apis["searchapi"]["requires_key"])
+        self.assertEqual(apis["searchapi"]["capabilities"], ["search"])
+
+        with patch.dict(os.environ, {"SEARCHAPI_API_KEY": "sa-test-key"}, clear=False):
+            apis = {api["id"]: api for api in list_apis(capability="search")}
+        self.assertTrue(apis["searchapi"]["available"])
+        self.assertTrue(apis["searchapi"]["credential_set"])
+        self.assertNotIn("sa-test-key", json.dumps(apis["searchapi"]))
+
+    async def test_search_request_and_mapping(self):
+        from g4f.browsing.browse import _search_searchapi
+
+        session = _FakeSession({
+            "search_metadata": {"status": "Success"},
+            "organic_results": [
+                {"title": "A", "link": "https://a.example/page", "snippet": "snip", "domain": "a.example", "date": "Mar 4, 2025"},
+                {"title": "no link", "snippet": "skipped"},
+                {"title": "B", "link": "https://www.google.com/goto?url=CAES", "snippet": "", "domain": "b.example"},
+                {"title": "C", "link": "https://c.example", "snippet": "three"},
+            ],
+        })
+        with patch.dict(os.environ, {"SEARCHAPI_API_KEY": "sa-test-key"}, clear=False):
+            rows = await _search_searchapi(session, "q", 2)
+        method, url, kwargs = session.calls[0]
+        self.assertEqual((method, url), ("GET", "https://www.searchapi.io/api/v1/search"))
+        self.assertEqual(kwargs["headers"]["Authorization"], "Bearer sa-test-key")
+        self.assertEqual(kwargs["params"], {"engine": "google", "q": "q"})
+        self.assertEqual([row["url"] for row in rows], ["https://a.example/page", "https://www.google.com/goto?url=CAES"])
+        self.assertEqual(rows[0]["api"], "searchapi")
+        self.assertEqual(rows[0]["snippet"], "snip")
+        self.assertEqual(rows[0]["published"], "Mar 4, 2025")
+        self.assertEqual(rows[0]["domain"], "a.example")
+        self.assertEqual(rows[1]["published"], "")
+        self.assertEqual(rows[1]["domain"], "b.example")
+
+    async def test_zero_results_is_empty(self):
+        from g4f.browsing.browse import _search_searchapi
+
+        with patch.dict(os.environ, {"SEARCHAPI_API_KEY": "sa-test-key"}, clear=False):
+            session = _FakeSession({"search_metadata": {"status": "Success"}, "error": "Google didn't return any results."})
+            self.assertEqual(await _search_searchapi(session, "q", 5), [])
+            session = _FakeSession({"search_metadata": {"status": "Success"}})
+            self.assertEqual(await _search_searchapi(session, "q", 5), [])
+
+    async def test_error_messages_are_surfaced(self):
+        from g4f.browsing.browse import _search_searchapi
+
+        with patch.dict(os.environ, {"SEARCHAPI_API_KEY": "sa-test-key"}, clear=False):
+            session = _FakeSession({"error": "Invalid API key."}, status=401)
+            with self.assertRaises(ValueError) as ctx:
+                await _search_searchapi(session, "q", 3)
+            self.assertEqual(str(ctx.exception), "HTTP 401 from SearchApi: Invalid API key.")
+
+            session = _FakeSession({"search_metadata": {"status": "Error"}, "error": "Something went wrong."})
+            with self.assertRaises(ValueError) as ctx:
+                await _search_searchapi(session, "q", 3)
+            self.assertEqual(str(ctx.exception), "SearchApi: Something went wrong.")
+
+    async def test_missing_key_raises_without_request(self):
+        from g4f.browsing.browse import _search_searchapi
+
+        session = _FakeSession({})
+        with patch.dict(os.environ, {"SEARCHAPI_API_KEY": ""}, clear=False):
+            with self.assertRaises(ValueError) as ctx:
+                await _search_searchapi(session, "q", 3)
+        self.assertEqual(str(ctx.exception), "SEARCHAPI_API_KEY is not configured")
+        self.assertEqual(session.calls, [])
+
+    def test_not_in_default_search_set(self):
+        from g4f.browsing import resolve_apis
+
+        with patch.dict(os.environ, {"SEARCHAPI_API_KEY": "sa-test-key", "G4F_SEARCH_APIS": ""}, clear=False):
+            ids = [spec["id"] for spec in resolve_apis(None)]
+            self.assertNotIn("searchapi", ids)
+            self.assertEqual([spec["id"] for spec in resolve_apis(["searchapi"])], ["searchapi"])
+
+    async def test_search_routes_to_searchapi(self):
+        import importlib
+        browse_mod = importlib.import_module("g4f.browsing.browse")
+
+        searcher = AsyncMock(return_value=[
+            {"api": "searchapi", "title": "A", "url": "https://a.example", "snippet": "", "published": ""},
+        ])
+        with patch.dict(os.environ, {"SEARCHAPI_API_KEY": "sa-test-key"}, clear=False), \
+                patch.dict(browse_mod._SEARCHERS, {"searchapi": searcher}):
+            data = await search("q", apis=["searchapi"], limit=3)
+        self.assertEqual(data["apis"], ["searchapi"])
+        self.assertEqual(data["errors"], {})
+        self.assertEqual([row["url"] for row in data["results"]], ["https://a.example"])
+        self.assertEqual(searcher.await_args.args[1:], ("q", 3))
+
+
 class TestTriggers(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

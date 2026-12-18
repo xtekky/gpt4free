@@ -509,6 +509,51 @@ async def _fetch_specstream(session: ClientSession, urls: List[str]) -> List[Dic
     return pages
 
 
+_SEARCHAPI_URL = "https://www.searchapi.io/api/v1/search"
+_SEARCHAPI_NO_RESULTS = "Google didn't return any results."
+
+
+async def _search_searchapi(session: ClientSession, query: str, limit: int) -> List[Dict[str, Any]]:
+    key = (os.environ.get("SEARCHAPI_API_KEY") or "").strip()
+    if not key:
+        raise ValueError("SEARCHAPI_API_KEY is not configured")
+    # Google always answers with one page of up to 10 results, so ``num`` is
+    # not sent; the rows are trimmed to ``limit`` here.
+    async with session.get(
+        _SEARCHAPI_URL,
+        params={"engine": "google", "q": query},
+        headers={**_headers(), "Authorization": f"Bearer {key}"},
+    ) as response:
+        try:
+            data = await response.json(content_type=None)
+        except ValueError:
+            data = None
+        error = data.get("error") if isinstance(data, dict) else None
+        if response.status >= 400:
+            suffix = f": {error}" if isinstance(error, str) and error else ""
+            raise ValueError(f"HTTP {response.status} from SearchApi{suffix}")
+    if not isinstance(data, dict):
+        raise ValueError("SearchApi returned a non-JSON response")
+    if error:
+        # Zero results is a 200 with this message and no organic_results.
+        if error == _SEARCHAPI_NO_RESULTS:
+            return []
+        raise ValueError(f"SearchApi: {error}")
+    rows = [row for row in data.get("organic_results") or [] if row.get("link")]
+    return [
+        _result(
+            "searchapi",
+            row.get("title", ""),
+            row["link"],
+            row.get("snippet", ""),
+            row.get("date") or "",
+            # Some links are google.com/goto redirects; ``domain`` keeps the target host.
+            extra={"domain": row["domain"]} if row.get("domain") else None,
+        )
+        for row in rows[:limit]
+    ]
+
+
 def _json_from_text(text: str) -> Any:
     """Parse JSON, tolerating an SSE/fenced or prefixed payload."""
     if not text:
@@ -876,6 +921,7 @@ _SEARCHERS = {
     "serper": _search_serper,
     "keenable": _search_keenable,
     "specstream": _search_specstream,
+    "searchapi": _search_searchapi,
     "exa": _search_exa,
     "parallel": _search_parallel,
     "firecrawl": _search_firecrawl,

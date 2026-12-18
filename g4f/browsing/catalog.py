@@ -279,6 +279,18 @@ API_CATALOG: List[Dict[str, Any]] = [
         "description": "Web search and markdown page extraction; requires SPECSTREAM_API_KEY.",
     },
     {
+        "id": "searchapi",
+        "name": "SearchApi",
+        "category": "search",
+        "pricing": "paid",
+        "requires_key": True,
+        "env_var": "SEARCHAPI_API_KEY",
+        "base_url": "https://www.searchapi.io/api/v1",
+        "capabilities": ["search"],
+        "docs_url": "https://www.searchapi.io/docs/google",
+        "description": "Google search results as JSON; requires SEARCHAPI_API_KEY.",
+    },
+    {
         "id": "newsapi",
         "name": "NewsAPI",
         "category": "news",
