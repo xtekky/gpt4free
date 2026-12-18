@@ -7,32 +7,63 @@ import json
 from typing import Any, Optional, List, Union
 from urllib.parse import urlparse
 
-try:
-    from platformdirs import user_config_dir
+# ``platformdirs`` and ``browser_cookie3`` are only needed when cookies
+# are actually loaded from a browser, and both drag in ``tempfile`` /
+# ``shutil`` on import. They are therefore loaded lazily on first access
+# to ``BROWSERS`` / ``has_browser_cookie3`` / ``has_platformdirs`` /
+# ``BrowserCookieError`` (PEP 562, cached in the module namespace), so
+# ``import g4f`` -- which imports this module -- stays light even with
+# the full optional dependencies installed. Public names and the
+# missing-dependency fallbacks are unchanged.
+BROWSERS: List[Any]
+has_browser_cookie3: bool
+has_platformdirs: bool
+BrowserCookieError: type[Exception]
 
-    has_platformdirs = True
-except ImportError:
-    has_platformdirs = False
+_LAZY_BROWSER_NAMES = frozenset(
+    {"BROWSERS", "has_browser_cookie3", "has_platformdirs", "BrowserCookieError"}
+)
+_browsers_loaded = False
 
-try:
-    from browser_cookie3 import (
-        chrome,
-        chromium,
-        opera,
-        opera_gx,
-        brave,
-        edge,
-        vivaldi,
-        firefox,
-        _LinuxPasswordManager,
-        BrowserCookieError,
-    )
+
+def _load_browsers() -> None:
+    global _browsers_loaded
+    if _browsers_loaded:
+        return
+    _browsers_loaded = True
+    try:
+        from platformdirs import user_config_dir
+
+        has_platformdirs = True
+    except ImportError:
+        user_config_dir = None
+        has_platformdirs = False
+    globals()["has_platformdirs"] = has_platformdirs
+    try:
+        from browser_cookie3 import (
+            chrome,
+            chromium,
+            opera,
+            opera_gx,
+            brave,
+            edge,
+            vivaldi,
+            firefox,
+            _LinuxPasswordManager,
+            BrowserCookieError,
+        )
+    except ImportError:
+        globals()["has_browser_cookie3"] = False
+        # A BROWSERS list assigned before first access (cli/gui filter
+        # it in place) is kept, not overwritten.
+        globals().setdefault("BROWSERS", [])
+        return
 
     def g4f(domain_name: str) -> list[Any]:
         """
         Load cookies from the 'g4f' browser (if exists).
         """
-        if not has_platformdirs:
+        if not has_platformdirs or user_config_dir is None:
             return []
         user_data_dir = user_config_dir("g4f")
         cookie_file = os.path.join(user_data_dir, "Default", "Cookies")
@@ -40,21 +71,30 @@ try:
             [] if not os.path.exists(cookie_file) else chrome(cookie_file, domain_name)
         )
 
-    BROWSERS: List[Any] = [
-        g4f,
-        firefox,
-        chrome,
-        chromium,
-        opera,
-        opera_gx,
-        brave,
-        edge,
-        vivaldi,
-    ]
-    has_browser_cookie3 = True
-except ImportError:
-    has_browser_cookie3 = False
-    BROWSERS = []
+    globals().setdefault(
+        "BROWSERS",
+        [g4f, firefox, chrome, chromium, opera, opera_gx, brave, edge, vivaldi],
+    )
+    globals()["has_browser_cookie3"] = True
+    globals()["BrowserCookieError"] = BrowserCookieError
+    if os.environ.get("DBUS_SESSION_BUS_ADDRESS", "/dev/null") == "/dev/null":
+        _LinuxPasswordManager.get_password = lambda a, b: b"secret"
+
+
+def __getattr__(name: str) -> Any:
+    if name in _LAZY_BROWSER_NAMES:
+        _load_browsers()
+        try:
+            return globals()[name]
+        except KeyError:
+            raise AttributeError(
+                f"module {__name__!r} has no attribute {name!r}"
+            ) from None
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | _LAZY_BROWSER_NAMES)
 
 from .typing import Dict, Cookies as Cookies
 from .errors import MissingRequirementsError
@@ -137,11 +177,6 @@ COOKIE_DOMAINS = (
     "ollama.com",
 )
 
-if (
-    has_browser_cookie3
-    and os.environ.get("DBUS_SESSION_BUS_ADDRESS", "/dev/null") == "/dev/null"
-):
-    _LinuxPasswordManager.get_password = lambda a, b: b"secret"
 
 
 def get_headers(domain_name: str) -> Dict[str, str]:
@@ -200,6 +235,7 @@ def load_cookies_from_browsers(
     single_browser: Union[bool, str, None] = None,
 ) -> Dict[str, Any]:
     """Helper to load cookies from all supported browsers."""
+    _load_browsers()
     if not has_browser_cookie3:
         if raise_requirements_error:
             raise MissingRequirementsError('Install "browser_cookie3" package')

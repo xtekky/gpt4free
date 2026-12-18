@@ -20,7 +20,10 @@ class TestLazyImports(unittest.TestCase):
     the MCP server (via ``g4f.requests``' eager imports and the client
     factory's provider-template import) before any user code ran, and
     then requests/Pillow (via ``g4f.image``) and pydantic (via the
-    client stub models) as well.
+    client stub models) as well. ``g4f.__version__`` also used to be
+    resolved eagerly, dragging in ``importlib.metadata`` (and with it
+    ``email``/``zipfile``) plus ``subprocess`` (via ``g4f.version``);
+    the version now resolves on first access.
     """
 
     def run_in_subprocess(self, code: str) -> None:
@@ -40,9 +43,77 @@ class TestLazyImports(unittest.TestCase):
             "heavy = [m for m in ('aiohttp', 'curl_cffi', 'g4f.mcp',"
             " 'g4f.requests.cdp', 'g4f.requests.cdp_browser', 'webview',"
             " 'requests', 'urllib3', 'PIL', 'pydantic',"
-            " 'g4f.client.stubs')"
+            " 'g4f.client.stubs', 'importlib.metadata', 'email',"
+            " 'zipfile', 'shutil', 'platformdirs', 'browser_cookie3')"
             " if m in sys.modules]\n"
             "assert not heavy, f'heavy modules loaded on import g4f: {heavy}'\n"
+        )
+
+    def test_cookie_browsers_load_on_first_access(self) -> None:
+        # g4f.cookies used to import platformdirs and browser_cookie3
+        # eagerly; both drag in tempfile/shutil, so with the full
+        # optional dependencies installed `import g4f` loaded shutil
+        # and the test above failed outside CI's minimum-requirements
+        # environment. The browser loaders now resolve on first access
+        # with the same names and missing-dependency fallbacks, and a
+        # BROWSERS list assigned before first access (cli/gui filter it
+        # in place) is not overwritten by the lazy load.
+        self.run_in_subprocess(
+            "import sys\n"
+            "import g4f.cookies as cookies\n"
+            "assert 'platformdirs' not in sys.modules\n"
+            "assert 'browser_cookie3' not in sys.modules\n"
+            "assert 'shutil' not in sys.modules\n"
+            "assert 'BROWSERS' in dir(cookies)\n"
+            "names = [browser.__name__ for browser in cookies.BROWSERS]\n"
+            "if cookies.has_browser_cookie3:\n"
+            "    assert names[0] == 'g4f', names\n"
+            "    assert 'chrome' in names and 'firefox' in names, names\n"
+            "    assert 'browser_cookie3' in sys.modules\n"
+            "else:\n"
+            "    assert names == [], names\n"
+            "assert cookies.has_platformdirs == ('platformdirs' in sys.modules)\n"
+            "try:\n"
+            "    cookies.no_such_attribute\n"
+            "except AttributeError:\n"
+            "    pass\n"
+            "else:\n"
+            "    raise AssertionError('expected AttributeError')\n"
+        )
+        self.run_in_subprocess(
+            "import g4f.cookies as cookies\n"
+            "cookies.BROWSERS = []\n"
+            "assert isinstance(cookies.has_browser_cookie3, bool)\n"
+            "assert cookies.BROWSERS == []\n"
+            "assert cookies.load_cookies_from_browsers(\n"
+            "    'example.com', raise_requirements_error=False) == {}\n"
+        )
+
+    def test_version_resolves_on_first_access(self) -> None:
+        # __version__ is lazy (PEP 562) on both g4f and g4f.version,
+        # but must keep behaving like the eager attribute: same value
+        # everywhere, from-importable, listed by dir(), cached, and
+        # unknown attributes still raise AttributeError.
+        self.run_in_subprocess(
+            "import sys\n"
+            "import g4f\n"
+            "import g4f.version\n"
+            "assert 'importlib.metadata' not in sys.modules\n"
+            "assert '__version__' in dir(g4f)\n"
+            "assert '__version__' in dir(g4f.version)\n"
+            "version = g4f.__version__\n"
+            "assert version is None or isinstance(version, str), version\n"
+            "assert version == g4f.version.__version__\n"
+            "assert version == g4f.version.utils.current_version\n"
+            "from g4f import __version__ as from_imported\n"
+            "assert from_imported == version\n"
+            "assert g4f.__dict__['__version__'] == version  # cached\n"
+            "try:\n"
+            "    g4f.no_such_attribute\n"
+            "except AttributeError:\n"
+            "    pass\n"
+            "else:\n"
+            "    raise AssertionError('expected AttributeError')\n"
         )
 
     def test_stubs_load_on_first_response(self) -> None:

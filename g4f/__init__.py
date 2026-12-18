@@ -6,7 +6,22 @@ from typing import Any, Coroutine, Optional, Union
 
 from . import debug, version
 
-__version__ = version.utils.current_version
+# Resolved lazily on first access (PEP 562, see g4f/version.py):
+# computing it at import time dragged in ``importlib.metadata`` (plus
+# ``email``, ``zipfile``/``shutil`` and ``inspect``) for every importer.
+__version__: Optional[str]
+
+
+def __getattr__(name: str) -> Any:
+    if name == "__version__":
+        value = version.utils.current_version
+        globals()["__version__"] = value
+        return value
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | {"__version__"})
 
 from .models import Model
 from .client import Client, AsyncClient

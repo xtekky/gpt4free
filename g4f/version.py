@@ -3,8 +3,7 @@ from __future__ import annotations
 import os
 from os import environ
 from functools import cached_property, lru_cache
-
-from subprocess import check_output, CalledProcessError, PIPE
+from typing import Any
 
 from .errors import VersionNotFoundError
 from .config import PACKAGE_NAME, GITHUB_REPOSITORY
@@ -66,6 +65,10 @@ def get_github_version(repo: str) -> str:
 
 def get_git_version() -> str | None:
     """Return latest Git tag if available, else None."""
+    # Deferred: subprocess is only needed for this fallback, and this
+    # module is imported by ``import g4f``.
+    from subprocess import check_output, CalledProcessError, PIPE
+
     try:
         return check_output(
             ["git", "describe", "--tags", "--abbrev=0"], text=True, stderr=PIPE
@@ -208,7 +211,26 @@ class VersionUtils:
 
 # Singleton instance
 utils = VersionUtils()
-__version__ = utils.current_version
+
+# ``__version__`` resolves lazily on first access (PEP 562, cached in the
+# module namespace so ``mock.patch`` behaves as before): resolving it
+# eagerly imported ``importlib.metadata`` — and with it ``email``,
+# ``zipfile``/``shutil`` and ``inspect`` — on every ``import g4f``, even
+# though most importers never look at the version. ``utils.current_version``
+# is unchanged for callers that ask for it directly.
+__version__: str | None
+
+
+def __getattr__(name: str) -> Any:
+    if name == "__version__":
+        value = utils.current_version
+        globals()["__version__"] = value
+        return value
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | {"__version__"})
 
 
 def get_user_agent() -> str:
