@@ -282,7 +282,7 @@ API_CATALOG: List[Dict[str, Any]] = [
         "id": "searchapi",
         "name": "SearchApi",
         "category": "search",
-        "pricing": "free-tier",
+        "pricing": "paid",
         "requires_key": True,
         "env_var": "SEARCHAPI_API_KEY",
         "base_url": "https://www.searchapi.io/api/v1",

@@ -34,7 +34,7 @@ GET /v1/browsing/apis?capability=search&include_unavailable=false
 | `tinyfish` | free | keyless, optional `TINYFISH_API_KEY` | search |
 | `keenable` | free-tier | keyless, optional `KEENABLE_API_KEY` | search, fetch |
 | `specstream` | paid | `SPECSTREAM_API_KEY` | search, fetch |
-| `searchapi` | free-tier | `SEARCHAPI_API_KEY` | search |
+| `searchapi` | paid | `SEARCHAPI_API_KEY` | search |
 | `newsapi` | free-tier | `NEWSAPI_KEY` | search, feed |
 
 Search several sources at once (keyless defaults are used when `apis` is
