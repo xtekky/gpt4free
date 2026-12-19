@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import json
 from pathlib import Path
 from typing import Any, Iterator, Optional, AsyncIterator
@@ -386,12 +387,18 @@ def split_file_by_size_and_newline(
                 outfile.write(current_chunk)
 
 
+# Characters a Windows file name cannot hold; "name:stream" would write an NTFS alternate stream.
+_INVALID_FILENAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
 def get_filename_from_url(url: str, extension: str = ".md") -> str:
     parsed_url = urllib.parse.urlparse(url)
     sha256_hash = hashlib.sha256(url.encode()).digest()
     base32_encoded = base64.b32encode(sha256_hash).decode()
     url_hash = base32_encoded[:24].lower()
-    return f"{parsed_url.netloc}+{parsed_url.path[1:].replace('/', '_')}+{url_hash}{extension}"
+    host = _INVALID_FILENAME_CHARS.sub("_", parsed_url.netloc)
+    path = _INVALID_FILENAME_CHARS.sub("_", parsed_url.path[1:])
+    return f"{host}+{path}+{url_hash}{extension}"
 
 
 async def get_filename(response: ClientResponse) -> Optional[str]:
