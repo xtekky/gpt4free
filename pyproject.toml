@@ -87,7 +87,6 @@ all = [
     "aiohttp_socks",
     "markitdown[all]",
     "lxml==6.2.0",
-    "pythonmonkey",
 ]
 min = [
     "requests",
@@ -164,6 +163,13 @@ tracing = [
 wasmtime = [
     "wasmtime",
     "numpy",
+]
+# DuckDuckGo's JavaScript challenge, solved in-process. Optional: g4f falls
+# back to Node.js on PATH. Kept out of "all" because pythonmonkey depends on
+# pminit, an sdist whose build runs npm, so without Node.js installed (most
+# Windows machines, the g4f.exe launcher) the whole "g4f[all]" install fails.
+duckduckgo = [
+    "pythonmonkey",
 ]
 
 [project.scripts]

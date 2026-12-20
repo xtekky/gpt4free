@@ -129,9 +129,9 @@ async def _solve(challenge_b64: str, profile: dict[str, Any]) -> tuple[Any, ...]
         node = shutil.which("node") or shutil.which("nodejs")
         if not node:
             raise RuntimeError(
-                "DuckDuckGo provider requires pythonmonkey or Node.js on PATH. "
-                "Install pythonmonkey with 'pip install pythonmonkey' or install "
-                "Node.js (for sandbox environments: 'sandbox-cli install nodejs')."
+                "DuckDuckGo provider requires Node.js on PATH or pythonmonkey. "
+                "Install Node.js (for sandbox environments: 'sandbox-cli install nodejs') "
+                "or pythonmonkey with 'pip install -U \"g4f[duckduckgo]\"' (building it needs npm)."
             )
         result = await _solve_with_node(node, raw_js, profile)
     else:
