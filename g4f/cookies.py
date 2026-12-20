@@ -81,6 +81,11 @@ class BrowserConfig:
     executable_path: Optional[str] = None
     connection_timeout: float = 0.25
     headless: bool = True
+    # Where a visible (non-headless) browser window goes: "normal", or
+    # "offscreen" to open it outside the screen. The page still runs as a
+    # real window (no headless fingerprint for Cloudflare/Turnstile), it just
+    # isn't in the way. Logins that need the user should use "normal".
+    window: str = "normal"
     disable_web_security: bool = False
     # "extension": route CDP through the g4f browser extension relay
     # (see g4f/api/cdp_relay.py) instead of a local Chrome CDP port.
@@ -99,6 +104,11 @@ class BrowserConfig:
             cls.port = int(env_port)
         cls.host = os.environ.get("G4F_BROWSER_HOST", cls.host)
         cls.headless = os.environ.get("G4F_BROWSER_HEADLESS", str(cls.headless)).lower() in ("1", "true", "yes")
+        window = os.environ.get("G4F_BROWSER_WINDOW", cls.window).strip().lower()
+        if window in ("normal", "offscreen"):
+            cls.window = window
+        elif window:
+            debug.log(f"G4F_BROWSER_WINDOW={window!r} is not 'normal' or 'offscreen': keeping {cls.window!r}")
         cls.disable_web_security = os.environ.get("G4F_BROWSER_DISABLE_WEB_SECURITY", str(cls.disable_web_security)).lower() in ("1", "true", "yes")
         cls.executable_path = os.environ.get(
             "G4F_BROWSER_EXECUTABLE_PATH", cls.executable_path

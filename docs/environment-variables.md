@@ -80,6 +80,7 @@ default-on feature. The tables note which is which.
 | `G4F_BROWSER_PORT` | CDP port of an already-running Chrome to attach to; also disables Lightpanda auto-start | — (start own browser) | `g4f/cookies.py`, `g4f/requests/cdp.py` |
 | `G4F_BROWSER_HOST` | Host of that CDP endpoint | `127.0.0.1` | `g4f/cookies.py` |
 | `G4F_BROWSER_HEADLESS` | `1`/`true`/`yes`: run the browser headless | `True` | `g4f/cookies.py` |
+| `G4F_BROWSER_WINDOW` | Where a visible (non-headless) browser window opens: `normal`, or `offscreen` to place it outside the screen. Providers that need a real window (OpenaiChat, ChatGPT, Copilot...) keep working without Chrome popping up; switch back to `normal` when you have to log in | `normal` | `g4f/cookies.py`, `g4f/requests/cdp.py` |
 | `G4F_BROWSER_MODE` | `cdp` (default transport), `extension` (CDP through the browser-extension relay) or `webview` (Android app WebView) | — (`cdp`) | `g4f/cookies.py`, `g4f/requests/cdp.py`, `g4f/Provider/needs_auth/Gemini.py` |
 | `G4F_BROWSER_EXECUTABLE_PATH` | Browser executable to launch | auto-detected | `g4f/cookies.py` |
 | `G4F_BROWSER_CONNECTION_TIMEOUT` | Seconds to wait when probing the CDP endpoint | `0.25` | `g4f/cookies.py` |

@@ -823,6 +823,24 @@ def _replace_headless_browser(host: str, port: int) -> bool:
     return True
 
 
+#: Far enough left and up to be off every monitor of a usual multi-screen setup.
+OFFSCREEN_POSITION = "-2400,-2400"
+
+
+def window_args(headless: bool, window: str = "normal") -> list[str]:
+    """Chrome flags for how the shared browser shows up.
+
+    Headless wins. Otherwise ``window="offscreen"`` (``G4F_BROWSER_WINDOW``)
+    opens a real window outside the visible screen: sites see a normal
+    browser, the user doesn't get a Chrome window popping up (issue #3639).
+    """
+    if headless:
+        return ["--headless=new"]
+    if window == "offscreen":
+        return [f"--window-position={OFFSCREEN_POSITION}"]
+    return []
+
+
 def get_shared_browser(
     host: str,
     preferred_port: Optional[int],
@@ -995,8 +1013,7 @@ def get_shared_browser(
                 "--disable-blink-features=AutomationControlled",
                 "--disable-web-security",
             ])
-        if headless:
-            cmd.append("--headless=new")
+        cmd.extend(window_args(headless, BrowserConfig.window))
         if proxy:
             cmd.append(f"--proxy-server={proxy}")
         if browser_args:

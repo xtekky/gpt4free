@@ -76,6 +76,7 @@ except ImportError:
     pass
 from .test_harness_fixes import *
 from .test_lightpanda import *
+from .test_browser_window import *
 from .test_har import *
 from .test_langfuse_tracing import *
 from .test_google_search import *
