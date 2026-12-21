@@ -236,30 +236,44 @@ def _parse_and_apply_unified_diff(
     Minimal unified diff parser and applier.
     Returns patched lines or None on failure.
     """
-    # Parse hunks from unified diff
-    hunks = re.findall(
-        r"@@ -(\d+),?(\d*) \+(\d+),?(\d*) @@(.*?)(?=@@|\Z)", diff_text, re.DOTALL
-    )
+    # Split the diff into hunks. Only a line that starts with "@@" is a header:
+    # the lines of a hunk are prefixed and may contain "@@" themselves.
+    hunks: list[tuple[re.Match[str], list[str]]] = []
+    for line in diff_text.split("\n"):
+        header = re.match(r"@@ -(\d+),?(\d*) \+(\d+),?(\d*) @@", line)
+        if header:
+            hunks.append((header, []))
+        elif hunks:
+            hunks[-1][1].append(line)
 
     if not hunks:
         return None
 
     result_lines = original_lines.copy()
 
-    for hunk in reversed(hunks):  # Apply in reverse to maintain positions
-        old_start, old_count, new_start, new_count, body = hunk
+    # Apply in reverse to maintain positions
+    for header, body_lines in reversed(hunks):
+        old_start, old_count, new_start, new_count = header.groups()
         old_start = int(old_start) - 1  # Convert to 0-based
         old_count = int(old_count) if old_count else 1
+        new_count = int(new_count) if new_count else 1
         if old_count == 0:
             old_start += 1  # A pure insertion goes after the given line
 
         # Parse hunk body
-        body_lines = body.split("\n")[1:]  # Skip first empty line
         old_lines: list[str] = []
         new_lines: list[str] = []
         hunk_result = []
 
-        for line in body_lines:
+        for index, line in enumerate(body_lines):
+            if len(old_lines) >= old_count and len(new_lines) >= new_count:
+                # The hunk is complete, so these are not removed lines but the
+                # signature of `git format-patch` or the header of the next file.
+                if line.rstrip() == "--" or (
+                    line.startswith("--- ")
+                    and "".join(body_lines[index + 1 : index + 2]).startswith("+++ ")
+                ):
+                    break
             if not line and len(old_lines) < old_count:
                 # Blank context line without its leading space
                 line = " "
@@ -274,6 +288,11 @@ def _parse_and_apply_unified_diff(
                     hunk_result.append(result_lines[old_pos])
                 old_lines.append(line[1:])
                 new_lines.append(line[1:])
+
+        if len(old_lines) != old_count or len(new_lines) != new_count:
+            # The hunk doesn't have the size its header says: the patch was cut
+            # off or is malformed.
+            return None
 
         if _lines_match(result_lines, old_start, old_lines):
             result_lines[old_start : old_start + len(old_lines)] = hunk_result

@@ -58,6 +58,47 @@ class ApplyPatchTests(unittest.TestCase):
             ORIGINAL.replace("import os\n", "import os\nimport sys\n"),
         )
 
+    def test_git_format_patch_signature_is_not_a_removed_line(self):
+        patch = (
+            "From 0123456 Mon Sep 17 00:00:00 2001\nSubject: [PATCH] Change\n\n---\n"
+            "diff --git a/module.py b/module.py\n--- a/module.py\n+++ b/module.py\n"
+            "@@ -6,2 +6,2 @@ def keep_me():\n def other():\n-    return 2\n"
+            "+    return 20\n-- \n2.43.0\n\n"
+        )
+        result = _apply_patch_python(patch, str(self.target))
+        self.assertTrue(result.success)
+        self.assertEqual(
+            self.target.read_text(), ORIGINAL.replace("return 2", "return 20")
+        )
+
+    def test_at_signs_in_a_line_do_not_end_the_hunk(self):
+        patch = (
+            "@@ -3,2 +3,3 @@\n def keep_me():\n-    return 1\n"
+            "+    value = '@@ -1 +1 @@'\n+    return value\n"
+        )
+        result = _apply_patch_python(patch, str(self.target))
+        self.assertTrue(result.success)
+        self.assertEqual(
+            self.target.read_text(),
+            ORIGINAL.replace(
+                "    return 1\n", "    value = '@@ -1 +1 @@'\n    return value\n"
+            ),
+        )
+
+    def test_truncated_patch_leaves_file_unchanged(self):
+        # The header announces two removed lines, but the patch ends after one.
+        patch = "@@ -2,3 +2,1 @@\n \n-def keep_me():"
+        result = _apply_patch_python(patch, str(self.target))
+        self.assertFalse(result.success)
+        self.assertEqual(self.target.read_text(), ORIGINAL)
+
+    def test_hunk_longer_than_its_header_leaves_file_unchanged(self):
+        # The header announces one removed line, but the hunk has two.
+        patch = "@@ -3 +3 @@\n-def keep_me():\n+def kept():\n-    return 1\n"
+        result = _apply_patch_python(patch, str(self.target))
+        self.assertFalse(result.success)
+        self.assertEqual(self.target.read_text(), ORIGINAL)
+
     def test_already_applied_patch_is_a_no_op(self):
         patch = "@@ -3,2 +3,2 @@\n def keep_me():\n-    return 0\n+    return 1\n"
         result = _apply_patch_python(patch, str(self.target))
