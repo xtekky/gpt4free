@@ -31,6 +31,7 @@ def _load_browsers() -> None:
     if _browsers_loaded:
         return
     _browsers_loaded = True
+    user_config_dir: Any = None
     try:
         from platformdirs import user_config_dir
 
