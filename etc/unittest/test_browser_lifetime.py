@@ -1,6 +1,7 @@
 """Shared browser lifetime (#3604) and OpenaiChat login detection."""
 from __future__ import annotations
 
+import asyncio
 import os
 import sys
 import types
@@ -313,6 +314,152 @@ class TestTimeoutEnvParsing(unittest.IsolatedAsyncioTestCase):
                                {"G4F_MCP_BROWSER_IDLE_TIMEOUT": value}):
                 self.assertEqual(_SharedCDPSession().idle_timeout, expected)
 
+
+class TestCleanupCancellation(unittest.IsolatedAsyncioTestCase):
+    """Cancellation during cleanup must not leak the browser (#3604).
+
+    A client disconnect during the login wait cancels the finally-block
+    cleanup itself. Previously _make_cdp_on_stop set stopped=True before
+    awaiting, so the refcount leaked, retries were no-ops, the idle
+    timer never started and Chrome stayed open intermittently.
+    """
+
+    async def _browser_with_tab(self, user_data_dir):
+        import g4f.requests as requests_module
+
+        with patch.object(requests_module, "has_cdp", True):
+            browser, stop = await requests_module.get_nodriver(
+                user_data_dir=user_data_dir, headless=True)
+        self.addCleanup(
+            requests_module._shared_cdp_browsers.pop, user_data_dir, None)
+        return requests_module, browser, stop
+
+    async def test_cancel_during_on_stop_still_releases_and_closes(self):
+        requests_module, browser, stop = await self._browser_with_tab(
+            "test-cancel-on-stop")
+        started = asyncio.Event()
+        finish = asyncio.Event()
+        closed = []
+
+        async def slow_stop():
+            started.set()
+            await finish.wait()
+            closed.append(True)
+
+        browser.stop = slow_stop
+        task = asyncio.ensure_future(stop())
+        await started.wait()
+        task.cancel()
+        finish.set()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        # Cleanup completed despite the cancellation.
+        self.assertEqual(closed, [True])
+        self.assertNotIn(
+            "test-cancel-on-stop", requests_module._shared_cdp_browsers)
+        await stop()  # retry after success is a no-op, not an error
+        self.assertEqual(closed, [True])
+
+    async def test_cancel_while_waiting_for_lock_still_releases(self):
+        requests_module, browser, stop = await self._browser_with_tab(
+            "test-cancel-on-lock")
+        browser.stop = AsyncMock()
+        await requests_module._shared_cdp_lock.acquire()
+        try:
+            task = asyncio.ensure_future(stop())
+            await asyncio.sleep(0)
+            task.cancel()
+            await asyncio.sleep(0)
+        finally:
+            requests_module._shared_cdp_lock.release()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.assertNotIn(
+            "test-cancel-on-lock", requests_module._shared_cdp_browsers)
+        browser.stop.assert_awaited_once()
+
+    async def test_failed_stop_can_be_retried_without_double_release(self):
+        requests_module, browser, stop = await self._browser_with_tab(
+            "test-retry-on-stop")
+        browser.stop = AsyncMock(
+            side_effect=[RuntimeError("socket gone"), None])
+        with self.assertRaises(RuntimeError):
+            await stop()
+        await stop()  # resumes closing; must not decrement again
+        self.assertEqual(browser.stop.await_count, 2)
+        self.assertNotIn(
+            "test-retry-on-stop", requests_module._shared_cdp_browsers)
+
+    async def test_cancel_during_session_close_releases_and_schedules_idle(self):
+        session = cdp_module.CDPSession.__new__(cdp_module.CDPSession)
+        session._shared_browser_ref_acquired = True
+        started = asyncio.Event()
+        finish = asyncio.Event()
+
+        async def slow_close_tab(self):
+            started.set()
+            await finish.wait()
+
+        saved = (cdp_module._shared_browser_refcount,
+                 cdp_module._shared_browser_idle_timer)
+        cdp_module._shared_browser_refcount = 1
+        try:
+            with patch.object(cdp_module.CDPSession, "_close_tab",
+                              slow_close_tab), \
+                    patch.object(cdp_module.threading, "Timer") as timer_cls, \
+                    patch.dict(os.environ,
+                               {"G4F_BROWSER_IDLE_TIMEOUT": "0"}):
+                timer_cls.return_value = MagicMock()
+                task = asyncio.ensure_future(session.close())
+                await started.wait()
+                task.cancel()
+                finish.set()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+            # Reference released and idle shutdown (timeout 0) scheduled.
+            self.assertEqual(cdp_module._shared_browser_refcount, 0)
+            timer_cls.assert_called_once()
+            self.assertEqual(timer_cls.call_args.args[0], 0.0)
+        finally:
+            (cdp_module._shared_browser_refcount,
+             cdp_module._shared_browser_idle_timer) = saved
+
+
+class TestSharedBrowserFallbackAdoption(unittest.TestCase):
+    def test_external_browser_in_fallback_is_recorded_as_adopted(self):
+        saved = (cdp_module._shared_browser_process,
+                 cdp_module._shared_browser_port,
+                 cdp_module._shared_browser_adopted,
+                 cdp_module._last_shared_browser_port)
+        cdp_module._shared_browser_process = None
+        cdp_module._shared_browser_port = None
+        cdp_module._shared_browser_adopted = False
+        cdp_module._last_shared_browser_port = None
+        proc = MagicMock(stderr=[])
+        try:
+            with patch.object(cdp_module, "lightpanda_auto_start_enabled",
+                              return_value=False), \
+                    patch.object(cdp_module, "_read_saved_browser_port",
+                                 return_value=None), \
+                    patch.object(cdp_module, "find_running_cdp_browser",
+                                 side_effect=[(None, False), (9999, False)]), \
+                    patch.object(cdp_module, "find_chrome_path",
+                                 return_value="/bin/chrome"), \
+                    patch.object(cdp_module.subprocess, "Popen",
+                                 return_value=proc), \
+                    patch.object(cdp_module.time, "sleep"), \
+                    patch.object(cdp_module.urllib.request, "urlopen",
+                                 side_effect=OSError("not ready")), \
+                    patch.object(cdp_module, "_save_browser_port"):
+                port = cdp_module.get_shared_browser("127.0.0.1", None)
+            self.assertEqual(port, 9999)
+            # External browser: idle timer must never close it.
+            self.assertTrue(cdp_module._shared_browser_adopted)
+        finally:
+            (cdp_module._shared_browser_process,
+             cdp_module._shared_browser_port,
+             cdp_module._shared_browser_adopted,
+             cdp_module._last_shared_browser_port) = saved
 
 if __name__ == "__main__":
     unittest.main()

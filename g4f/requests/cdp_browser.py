@@ -22,6 +22,7 @@ import time
 from typing import Any, Callable, Dict, List, Optional, cast
 
 from .cdp import CDPSession, acquire_shared_browser_ref, release_shared_browser_ref
+from .cleanup import await_cleanup
 from ..cookies import BrowserConfig
 from .. import debug
 
@@ -356,7 +357,7 @@ class CDPTab:
     async def close(self) -> None:
         """Close this tab."""
         try:
-            await self._session.close()
+            await await_cleanup(self._session.close())
         finally:
             if self._on_close is not None:
                 on_close, self._on_close = self._on_close, None
@@ -656,13 +657,21 @@ class CDPBrowser:
         return tab
 
     async def stop(self) -> None:
-        """Close all tabs and release the shared browser reference."""
-        for tab in list(self._tabs):
-            try:
-                await tab.close()
-            except Exception:
-                pass
-        self._tabs.clear()
+        """Close all tabs and release the shared browser reference.
+
+        Shielded from caller cancellation and every tab is attempted:
+        a cancellation (or one failing tab) must not leave the remaining
+        tabs' references held, or the idle timer never starts (#3604).
+        """
+        async def _close_all() -> None:
+            for tab in list(self._tabs):
+                try:
+                    await tab.close()
+                except Exception:
+                    pass
+            self._tabs.clear()
+
+        await await_cleanup(_close_all())
 
 
 class _BrowserCookies:
