@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Aimux
+Comment=Aimux terminal multiplexer for AI coding agents — installs on first click, then starts in the terminal
+Exec=xfce4-terminal --disable-server --maximize --hide-borders --hide-menubar --title=Aimux --icon=g4f-sandbox-aimux --command="/usr/local/bin/sandbox-cli aimux"
+Icon=g4f-sandbox-aimux
+Terminal=false
+Categories=X-G4F-Sandbox;X-G4F-Agent;
+Keywords=aimux;multiplexer;bun;agents;terminal;;
+StartupNotify=false

@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "g4f-remote-desktop"
+dynamic = ["version"]
+description = "Share this screen with a phone over the local network (WebRTC, mobile web app)."
+requires-python = ">=3.10"
+license = { text = "GPL-3.0" }
+dependencies = ["fastapi", "uvicorn", "websockets"]
+
+[project.scripts]
+g4f-remote-desktop = "remote_desktop.__main__:main"
+
+[tool.setuptools]
+# web/ sits next to the package in the source tree; installed, it lives
+# inside the package (remote_desktop/web), where app.py looks first.
+packages = ["remote_desktop", "remote_desktop.web"]
+package-dir = { "remote_desktop" = "remote_desktop", "remote_desktop.web" = "web" }
+
+[tool.setuptools.package-data]
+"remote_desktop.web" = ["*", "css/*", "js/*"]
+
+[tool.setuptools.dynamic]
+version = { attr = "remote_desktop.__version__" }

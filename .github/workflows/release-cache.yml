@@ -1,0 +1,143 @@
+name: Release build caches
+
+# Keeps the caches of the release builds (build-packages.yml) warm: the Rust
+# builds (g4f-rs, the Tauri app) and the Android app's Gradle/NDK caches.
+#
+# Release builds run on tags, and GitHub scopes caches by ref: a tag build
+# can only restore caches saved on the default branch, never those of an
+# earlier tag. This workflow runs the same builds on main (same scripts,
+# same rust-cache shared-key, same Gradle setup) so the next tag build starts
+# from compiled dependencies, cached NDKs and a warm Gradle cache.
+#
+# Runs when dependencies change, weekly (GitHub evicts caches unused for
+# 7 days), and on demand.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "rust/**/Cargo.lock"
+      - "rust/**/Cargo.toml"
+      - "rust/ci/**"
+      - "projects/android/**/*.gradle"
+      - "projects/android/gradle.properties"
+      - "projects/android/gradle/**"
+      - ".github/workflows/release-cache.yml"
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-cache
+  cancel-in-progress: true
+
+# No workflow-level CARGO_*/RUST* env vars: rust-cache hashes them into the
+# cache key, which must match build-packages.yml's exactly.
+
+jobs:
+  g4f-rs:
+    name: Warm g4f-rs cache
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu,aarch64-unknown-linux-gnu,x86_64-apple-darwin,aarch64-apple-darwin,x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          shared-key: g4f-rs-release
+      - name: Install cross-compilation tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu mingw-w64 xz-utils curl
+          python3 -m pip install ziglang
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild
+      - name: Build g4f-rs (all targets)
+        run: rust/ci/build-g4f-rs.sh
+
+  g4f-app-android:
+    name: Warm g4f-app Android cache
+    runs-on: ubuntu-latest
+    env:
+      NDK_VERSION: "27.2.12479018"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v4.0.4
+        with:
+          packages: "platform-tools"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.ANDROID_HOME }}/ndk/${{ env.NDK_VERSION }}
+          key: android-ndk-${{ env.NDK_VERSION }}
+      - name: Install NDK
+        run: |
+          packages=("build-tools;34.0.0" "platforms;android-34")
+          [ -d "${ANDROID_HOME}/ndk/${NDK_VERSION}" ] || packages+=("ndk;${NDK_VERSION}")
+          sdkmanager --install "${packages[@]}"
+          echo "NDK_HOME=${ANDROID_HOME}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust/apps/g4f-app/src-tauri
+          shared-key: g4f-app-android
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: tauri-cli@2
+      - name: Build APK
+        run: rust/ci/build-g4f-app-android.sh
+
+  android:
+    name: Warm Android app cache
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'  # Chaquopy builds with the app's Python (3.11)
+      # Writes the Gradle dependency and build cache on main.
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: android-actions/setup-android@v4.0.4
+        with:
+          packages: 'platform-tools'
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.ANDROID_HOME }}/ndk/26.3.11579264
+          key: android-ndk-26.3.11579264
+      - name: Install native build tools
+        run: |
+          set -euo pipefail
+          packages=("cmake;3.22.1")
+          [ -d "${ANDROID_HOME}/ndk/26.3.11579264" ] || packages+=("ndk;26.3.11579264")
+          sdkmanager "${packages[@]}"
+          echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/26.3.11579264" >> "$GITHUB_ENV"
+      # llama-server (on-device models) takes minutes per ABI to compile;
+      # reuse the build for the pinned llama.cpp commit (prepare_llama.py).
+      - name: Cache llama-server builds
+        uses: actions/cache@v4
+        with:
+          path: projects/android/build/llama/*/*/libllama-server.so
+          key: android-llama-${{ hashFiles('projects/android/prepare_llama.py') }}
+
+      # Same task as the release build. The APK is thrown away: it lacks the
+      # g4f-go launchers and the container prebundle, which only the release
+      # build has; the point is the dependency, Chaquopy and build caches.
+      - name: Build APK
+        working-directory: projects/android
+        run: ./gradlew assembleRelease --no-daemon

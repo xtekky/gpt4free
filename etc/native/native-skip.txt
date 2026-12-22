@@ -1,0 +1,51 @@
+# Bundled packages that stay Python in the native build: pyaot cannot
+# compile their top-level import yet (tools/recount.py --stub over the
+# whole bundle, 2026-12-12: 154 of 1567 modules compile).  build.py
+# skips these without probing; the probe drops any others that fail.
+# Delete a line to retry a package after a pyaot improvement.
+a2wsgi               # a native pyaot metaclass cannot be used with a foreign base class in pyaot
+aiohappyeyeballs     # cannot unpack set:foreign in tuple literal
+aiohttp              # cannot import 'X' from 'X': no such function, class, or variable
+aiohttp_socks        # cannot import 'X' from 'X': no such function, class, or variable
+aiosignal            # a native pyaot metaclass cannot be used with a foreign base class in pyaot
+annotated_types      # a native pyaot metaclass cannot be used with a foreign base class in pyaot
+anyio                # os.PathLike is not in the pyaot os shim
+attr                 # class decorators on a native pyaot class are not supported except @dataclass
+attrs                # class decorators on a native pyaot class are not supported except @dataclass
+blinker              # super() object has no method 'X' after 'X' in the MRO
+bs4                  # function-level import 'X' (in PageElement()) is also used outside that function;
+cffi                 # os.path.samefile is not in the pyaot os.path shim
+charset_normalizer   # os.PathLike is not in the pyaot os shim
+click                # function-level import 'X' (in Choice()) is also used outside that function; impo
+curl_cffi            # mixing a native pyaot base class with a foreign base class is not supported in p
+ddgs                 # values of type class:threading.Lock cannot be assigned into a foreign container
+docx                 # cannot import 'X' from 'X': no such function, class, or variable
+dotenv               # function-level import 'X' in load_ipython_extension() shadows a module-level nam
+fastapi              # function-level import 'X' (in _general_metadata_cls()) is also used outside that
+flask                # imports inside a class body are not supported; import at module top level or in 
+h11                  # a native pyaot metaclass cannot be used with a foreign base class in pyaot
+idna                 # cannot unpack bytes
+itsdangerous         # duplicate method 'X' in class 'X'
+jinja2               # sys.intern is not in the pyaot sys shim
+markupsafe           # base class must be a class defined in this program or a builtin exception
+multidict            # mixing a native pyaot base class with a foreign base class is not supported in p
+nest_asyncio2        # monkeypatches asyncio.run; compiled code calls asyncio.run statically
+opentelemetry        # namespace package (no __init__.py)
+PIL                  # function-level import 'X' (in Image()) is also used outside that function; impo
+primp                # star imports from foreign/shim modules are not supported (names are not known at
+pycparser            # __slots__ containing __dict__/__weakref__ is not supported in pyaot (fields are 
+pydantic             # function-level import 'X' (in _general_metadata_cls()) is also used outside that
+pydantic_core        # a native pyaot metaclass cannot be used with a foreign base class in pyaot
+PyPDF2               # function-level import 'X' (in Image()) is also used outside that function; impor
+pystray              # function-level import 'X' in backend() shadows a module-level name; not supporte
+python_multipart     # cannot import 'X' from 'X': no such function, class, or variable
+python_socks         # isinstance() second argument must be a class defined in this program or a builti
+requests             # cannot import 'X' from 'X': no such function, class, or variable
+six                  # redefining builtin 'X' is not supported
+soupsieve            # function-level import 'X' (in PageElement()) is also used outside that function;
+typing_extensions    # a native pyaot metaclass cannot be used with a foreign base class in pyaot
+urllib3              # mixing a native pyaot base class with a foreign base class is not supported in p
+uvicorn              # function-level import 'X' in load_ipython_extension() shadows a module-level nam
+websockets           # match.groups() needs a statically known group count
+werkzeug             # imports inside a class body are not supported; import at module top level or in 
+yarl                 # cannot import 'X' from 'X': no such function, class, or variable

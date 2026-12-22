@@ -1,0 +1,190 @@
+name: Build Native Binaries (pyaot)
+
+# Native g4f binaries compiled with pyaot (https://github.com/hlohaus/pyaot):
+# one multi-call executable with the g4f CLI, remote desktop and the
+# console tools (see etc/native/).  Built natively on each OS; on a tag the
+# archives are attached to that tag's GitHub release.
+#
+#   Linux   single self-contained file (static libpython, stdlib + packages
+#           in the appended bundle), Ubuntu 24.04 system Python
+#   macOS   bundled executable inside a python-build-standalone runtime
+#   Windows bundled executable inside a python-build-standalone runtime
+
+on:
+  push:
+    tags:
+      - '*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version label for the archives (default: from the checkout)'
+        required: false
+        type: string
+      pyaot_ref:
+        description: 'pyaot git ref to build with'
+        required: false
+        default: 'main'
+        type: string
+      mode:
+        description: 'compiled (g4f compiled to native code) or ffi-only (fast build)'
+        required: false
+        default: 'compiled'
+        type: choice
+        options: [compiled, ffi-only]
+
+permissions:
+  contents: read
+
+env:
+  PYAOT_REPO: hlohaus/pyaot
+  PYAOT_REF: ${{ inputs.pyaot_ref || 'main' }}
+  BUILD_MODE: ${{ inputs.mode || 'compiled' }}
+  # python-build-standalone runtime for the macOS/Windows builds.
+  PBS_RELEASE: '20261211'
+  PBS_PYTHON: '3.13.18'
+  # setup.py reads G4F_VERSION; it must be a valid version for pip.
+  G4F_VERSION: ${{ inputs.version || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || '0.0.0.dev0' }}
+
+jobs:
+  linux:
+    name: Linux ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.PYAOT_REPO }}
+          ref: ${{ env.PYAOT_REF }}
+          path: .pyaot
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -qq
+          # libpython3.12-dev ships the gcc-built static libpython3.12-pic.a
+          # that --static-python links; zlib1g-dev the static libz.a.
+          sudo apt-get install -y -qq python3 python3-dev python3-venv \
+            libpython3.12-dev gcc zlib1g-dev binutils
+          python3 -m venv "$RUNNER_TEMP/venv"
+      - name: Build
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" etc/native/build.py --install \
+            --layout static --mode "$BUILD_MODE" --pyaot .pyaot --out dist-native
+      - uses: actions/upload-artifact@v4
+        with:
+          name: g4f-native-linux-${{ matrix.arch }}
+          path: dist-native/*.tar.gz
+
+  macos:
+    name: macOS ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: aarch64
+            runner: macos-14
+          - arch: x86_64
+            runner: macos-13
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.PYAOT_REPO }}
+          ref: ${{ env.PYAOT_REF }}
+          path: .pyaot
+      - name: Install python-build-standalone runtime
+        run: |
+          set -euo pipefail
+          url="https://github.com/astral-sh/python-build-standalone/releases/download/${PBS_RELEASE}/cpython-${PBS_PYTHON}+${PBS_RELEASE}-${{ matrix.arch }}-apple-darwin-install_only.tar.gz"
+          mkdir -p "$RUNNER_TEMP/pbs"
+          curl -sSfL "$url" | tar -xz -C "$RUNNER_TEMP/pbs"
+          # pyaot finds python3.X-config on PATH for the embed flags.
+          echo "$RUNNER_TEMP/pbs/python/bin" >> "$GITHUB_PATH"
+      - name: Build
+        run: |
+          "$RUNNER_TEMP/pbs/python/bin/python3" etc/native/build.py --install \
+            --layout runtime --mode "$BUILD_MODE" --pyaot .pyaot --out dist-native
+      - uses: actions/upload-artifact@v4
+        with:
+          name: g4f-native-macos-${{ matrix.arch }}
+          path: dist-native/*.tar.gz
+
+  windows:
+    name: Windows x86_64
+    runs-on: windows-2022
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.PYAOT_REPO }}
+          ref: ${{ env.PYAOT_REF }}
+          path: .pyaot
+      # UCRT mingw gcc: same C runtime as python-build-standalone's CPython.
+      - uses: msys2/setup-msys2@v2
+        id: msys2
+        with:
+          msystem: UCRT64
+          update: false
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-binutils
+      - name: Install python-build-standalone runtime
+        run: |
+          set -euo pipefail
+          url="https://github.com/astral-sh/python-build-standalone/releases/download/${PBS_RELEASE}/cpython-${PBS_PYTHON}+${PBS_RELEASE}-x86_64-pc-windows-msvc-install_only.tar.gz"
+          mkdir -p "$RUNNER_TEMP/pbs"
+          curl -sSfL "$url" | tar -xz -C "$RUNNER_TEMP/pbs"
+      - name: Build
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          set -euo pipefail
+          ucrt="$(cygpath -u "$MSYS2_LOCATION")/ucrt64/bin"
+          # strip and the gcc driver's helpers come from the same toolchain.
+          export PATH="$ucrt:$PATH"
+          "$RUNNER_TEMP/pbs/python/python.exe" etc/native/build.py --install \
+            --layout runtime --mode "$BUILD_MODE" --pyaot .pyaot --out dist-native \
+            --cc "$(cygpath -w "$ucrt/gcc.exe")"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: g4f-native-windows-x86_64
+          path: dist-native/*.zip
+
+  release:
+    name: Attach to release
+    needs: [linux, macos, windows]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: g4f-native-*
+          path: release
+          merge-multiple: true
+      - run: ls -la release
+      - name: Upload release assets
+        uses: softprops/action-gh-release@153bb8e04406b158c6c84fc1615b65b24149a1fe # v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          append_body: true
+          body: |
+
+            **Native binaries (pyaot-compiled g4f CLI + remote desktop + tools):**
+            - Linux x64 / ARM64: `g4f-${{ github.ref_name }}-linux-x86_64.tar.gz`, `g4f-${{ github.ref_name }}-linux-aarch64.tar.gz` (single self-contained file)
+            - macOS ARM64 / x64: `g4f-${{ github.ref_name }}-macos-aarch64.tar.gz`, `g4f-${{ github.ref_name }}-macos-x86_64.tar.gz` (run `g4f/g4f`)
+            - Windows x64: `g4f-${{ github.ref_name }}-windows-x86_64.zip` (run `g4f.exe`)
+            - Tools: `g4f remote-desktop`, `g4f anondrop`, `g4f docs-publish`, `g4f mcp`
+          files: release/*

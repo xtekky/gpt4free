@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=TubeHaus
+Comment=TubeHaus private YouTube client — installs its Docker Compose stack on first click, then serves the web UI on port 8604
+Exec=xfce4-terminal --disable-server --maximize --hide-borders --hide-menubar --title=TubeHaus --icon=g4f-sandbox-tubehaus --command="/usr/local/bin/sandbox-cli tubehaus"
+Icon=g4f-sandbox-tubehaus
+Terminal=false
+Categories=X-G4F-Sandbox;X-G4F-Media;
+Keywords=tubehaus;youtube;video;media;self-hosted;docker;;
+StartupNotify=false

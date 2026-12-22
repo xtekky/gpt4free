@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Odysseus
+Comment=Odysseus self-hosted AI workspace — installs on first click, then serves the web UI on port 7011
+Exec=xfce4-terminal --disable-server --maximize --hide-borders --hide-menubar --title=Odysseus --icon=g4f-sandbox-odysseus --command="/usr/local/bin/sandbox-cli odysseus"
+Icon=g4f-sandbox-odysseus
+Terminal=false
+Categories=X-G4F-Sandbox;X-G4F-ChatUI;
+Keywords=odysseus;workspace;chat;agents;documents;web;;
+StartupNotify=false

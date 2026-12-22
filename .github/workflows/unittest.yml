@@ -1,0 +1,68 @@
+name: Unittest
+
+on: 
+  pull_request:
+    types:
+      - opened
+      - synchronize
+  push:
+    branches:
+      - 'main'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build unittest (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      # Both configurations run as parallel jobs; one failing must not
+      # cancel the other.
+      fail-fast: false
+      matrix:
+        include:
+          - python-version: "3.10"
+            requirements: requirements-min.txt
+            extra-packages: ""
+            timeout-minutes: 15
+          - python-version: "3.15"
+            requirements: requirements.txt
+            extra-packages: "httpx"
+            timeout-minutes: 30
+    steps:
+    - uses: actions/checkout@v6
+    - name: Set up Python ${{ matrix.python-version }}
+      uses: actions/setup-python@v6
+      with:
+        python-version: ${{ matrix.python-version }}
+        cache: 'pip'
+    - name: Install requirements
+      run: |
+        pip install -r ${{ matrix.requirements }} ${{ matrix.extra-packages }}
+        # Test runner only; not a package dependency.
+        pip install pytest pytest-xdist
+    - name: Run tests (parallel)
+      timeout-minutes: ${{ matrix.timeout-minutes }}
+      run: |
+        # etc/unittest/run.py collects the test set from
+        # etc.unittest.__main__, skips modules whose optional dependencies
+        # are missing (e.g. flask with the min requirements) and runs the
+        # files with pytest-xdist (--dist loadfile). Same command locally.
+        python -m etc.unittest.run --list
+        python -m etc.unittest.run
+
+  pr-number:
+    name: Save PR number
+    runs-on: ubuntu-latest
+    steps:
+    - name: Save PR number
+      env:
+        PR_NUMBER: ${{ github.event.number }}
+      run: |
+        mkdir -p ./pr
+        echo $PR_NUMBER > ./pr/pr_number
+    - uses: actions/upload-artifact@v6
+      with:
+        name: pr_number
+        path: pr/
