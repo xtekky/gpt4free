@@ -69,6 +69,7 @@ except ImportError:
 
 from ..cookies import BrowserConfig, read_har_cookies
 from ..requests.defaults import CHROME_VERSION
+from .cleanup import await_cleanup
 from ..mcp.browser_dom import STEALTH_JS
 from ..files import secure_filename
 from .. import debug
@@ -1060,7 +1061,10 @@ def get_shared_browser(
         # Chrome did not become ready on the new port. If an older instance
         # still holds the profile (singleton handoff), adopt it instead of
         # failing — it is a fully usable shared browser.
-        adopted_port = find_running_cdp_port(host)
+        # Keep the own/external distinction: an external browser found
+        # here must be recorded as adopted, or the idle timer would close
+        # a browser g4f does not own (#3604).
+        adopted_port, own = find_running_cdp_browser(host)
         if adopted_port is None and _last_shared_browser_port is not None:
             try:
                 with urllib.request.urlopen(
@@ -1068,12 +1072,15 @@ def get_shared_browser(
                 ) as response:
                     if response.status == 200:
                         adopted_port = _last_shared_browser_port
+                        # The port we last launched/recorded for our own
+                        # profile; re-probed alive above.
+                        own = True
             except Exception:
                 pass
         if adopted_port is not None:
             _shared_browser_port = adopted_port
             _shared_browser_process = None  # Not our child — don't manage its lifetime
-            _shared_browser_adopted = False  # Same profile — safe to close via CDP
+            _shared_browser_adopted = not own
             debug.log(f"CDP: Adopted already-running Chrome on port {adopted_port}")
             return _shared_browser_port
 
@@ -1088,6 +1095,10 @@ def get_shared_browser(
             if stderr_tail:
                 stderr_output = "".join(stderr_tail)[-2000:]
         _shared_browser_process = None
+        # Do not leave a stale port recorded: the next caller would probe
+        # (and possibly adopt/close) whatever now listens there.
+        _shared_browser_port = None
+        _shared_browser_adopted = False
         raise RuntimeError(
             f"Failed to start shared Chrome on port {port}"
             + (f": {stderr_output}" if stderr_output else "")
@@ -2756,7 +2767,10 @@ return (
         down.
         """
         try:
-            await self._close_tab()
+            # Shielded: cancelling the caller mid-close must not skip
+            # closing the remaining targets / releasing the reference
+            # below, or the idle timer never starts (#3604).
+            await await_cleanup(self._close_tab())
         finally:
             # Release our tab; browser stays alive for reuse by other tabs.
             # Extension/webview mode never acquired a shared-browser reference.
