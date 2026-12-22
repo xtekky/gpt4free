@@ -95,7 +95,13 @@ from g4f.client import AsyncClient
 from g4f.client.stubs import ChatCompletion, ImagesResponse
 from g4f.providers.response import BaseConversation, JsonConversation
 from g4f.client.helper import filter_none
-from g4f.config import DEFAULT_PORT, DEFAULT_TIMEOUT, is_internal_trusted
+from g4f.config import (
+    AUTHENTICATED_HEADER,
+    AUTHENTICATED_TOKEN,
+    DEFAULT_PORT,
+    DEFAULT_TIMEOUT,
+    is_internal_trusted,
+)
 from g4f.image import EXTENSIONS_MAP, is_data_an_media, process_image, is_safe_url
 from g4f.image.copy_images import get_media_dir, copy_media, get_source_url, secure_filename
 from g4f.providers.retry_after import retry_after_header
@@ -1279,15 +1285,25 @@ class ErrorResponse(Response):
 
 
 def update_headers(
-    request: Request, user: Optional[str] = None, remove_authorization_header: bool = False
+    request: Request,
+    user: Optional[str] = None,
+    remove_authorization_header: bool = False,
+    authenticated: bool = False,
 ) -> Request:
     new_headers = request.headers.mutablecopy()
     if user:
         new_headers["x-user"] = user
     if remove_authorization_header and "authorization" in new_headers:
         del new_headers["authorization"]
+    # The authenticated marker is only ever stamped here, after the API
+    # key was validated; an incoming value is never trusted.
+    if AUTHENTICATED_HEADER in new_headers:
+        del new_headers[AUTHENTICATED_HEADER]
+    if authenticated:
+        new_headers[AUTHENTICATED_HEADER] = AUTHENTICATED_TOKEN
     request.scope["headers"] = new_headers.raw
-    delattr(request, "_headers")
+    if hasattr(request, "_headers"):
+        delattr(request, "_headers")
     return request
 
 
@@ -1391,16 +1407,28 @@ class ApiKeyWebSocketMiddleware:
         self.app = app
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
-        if scope["type"] == "websocket" and AppConfig.g4f_api_key:
-            headers = {
-                key.decode("latin-1").lower(): value.decode("latin-1")
+        if scope["type"] == "websocket":
+            # Never trust an incoming authenticated marker.
+            scope = dict(scope)
+            scope["headers"] = [
+                (key, value)
                 for key, value in scope.get("headers") or ()
-            }
-            if not _api_key_matches(
-                _api_key_from_headers(headers), AppConfig.g4f_api_key
-            ):
-                await send({"type": "websocket.close", "code": 1008})
-                return
+                if key.decode("latin-1").lower() != AUTHENTICATED_HEADER
+            ]
+            if AppConfig.g4f_api_key:
+                headers = {
+                    key.decode("latin-1").lower(): value.decode("latin-1")
+                    for key, value in scope.get("headers") or ()
+                }
+                if not _api_key_matches(
+                    _api_key_from_headers(headers), AppConfig.g4f_api_key
+                ):
+                    await send({"type": "websocket.close", "code": 1008})
+                    return
+                scope["headers"] = list(scope["headers"]) + [
+                    (AUTHENTICATED_HEADER.encode("latin-1"),
+                     AUTHENTICATED_TOKEN.encode("latin-1"))
+                ]
         await self.app(scope, receive, send)
 
 
@@ -1419,9 +1447,10 @@ class Api:
         """Lazily create the shared MCP server used by the /mcp route.
 
         Demo mode always enables safe mode. Otherwise ``--mcp-safe-mode``
-        (``AppConfig.mcp_safe_mode``) decides; when unset, safe mode is
-        disabled automatically inside a detected sandbox and enabled on a
-        normal host, unless ``G4F_MCP_SAFE_MODE`` overrides the decision.
+        (``AppConfig.mcp_safe_mode``) decides; when unset, safe mode stays
+        on unless ``G4F_MCP_SAFE_MODE=0`` opts out.  Container detection
+        never disables safe mode or enables the shell tool (that needs
+        ``G4F_MCP_SHELL=1``).
         """
         if self._mcp_server is None:
             from g4f.mcp.server import MCPServer
@@ -1461,6 +1490,9 @@ class Api:
         async def authorization(
             request: Request, call_next: Callable[[Request], Awaitable[Any]]
         ) -> Any:
+            if AUTHENTICATED_HEADER in request.headers:
+                # Never trust an incoming authenticated marker.
+                request = update_headers(request)
             user = request.headers.get("x-user")
             if user and user.startswith("XX:") and request.headers.get("cf-ipcountry"):
                 user = f"{request.headers.get('cf-ipcountry')}:{user[3:]}"
@@ -1503,7 +1535,9 @@ class Api:
                             e.detail, e.status_code, e.headers
                         )
                 request.state.g4f_authenticated = True
-                request = update_headers(request, user, remove_authorization_header)
+                request = update_headers(
+                    request, user, remove_authorization_header, authenticated=True
+                )
             response = await call_next(request)
             return response
 
@@ -3212,12 +3246,23 @@ class Api:
             return JSONResponse({"status": "cleared"})
 
         # MCP (Model Context Protocol): expose the g4f MCP server on the API
-        # itself. Point any MCP client at POST /mcp (JSON-RPC 2.0). Sandbox
-        # detection (g4f.mcp.sandbox) decides safe mode and whether the
-        # shell/terminal command execution tool is activated.
+        # itself. Point any MCP client at POST /mcp (JSON-RPC 2.0). Safe
+        # mode is on by default and shell_execute needs the explicit
+        # G4F_MCP_SHELL=1 opt-in; container detection never enables it.
+        # Privileged exec/write tools additionally require an authorized
+        # caller (valid G4F_API_KEY or loopback), so the default keyless
+        # Docker deployment does not expose them to the network.
+        def mcp_authorized(request: Request | WebSocket) -> bool:
+            from g4f.mcp.server import caller_authorized
+
+            peer = request.client.host if request.client else None
+            headers = {key.lower(): value for key, value in request.headers.items()}
+            return caller_authorized(peer, headers, AppConfig.g4f_api_key)
+
         @self.app.get("/mcp")
-        async def mcp_info() -> RouteResult:
+        async def mcp_info(request: Request) -> RouteResult:
             server = self.get_mcp_server()
+            authorized = mcp_authorized(request)
             return JSONResponse(
                 {
                     "protocol": "json-rpc-2.0",
@@ -3226,8 +3271,10 @@ class Api:
                     "server": server.server_info,
                     "sandboxed": server.sandboxed,
                     "safe_mode": server.safe_mode,
-                    "shell_execute": server.shell_enabled,
-                    "tools": server.get_tool_list(),
+                    # What this caller may actually use.
+                    "shell_execute": server.shell_enabled and authorized,
+                    "authorized": authorized,
+                    "tools": server.get_tool_list(authorized=authorized),
                 },
                 headers={"Cache-Control": "no-store"},
             )
@@ -3245,6 +3292,7 @@ class Api:
                 origin=_server_origin(request),
                 user_id=request.headers.get("x-user-id"),
                 workspace_secret=request.headers.get("x-workspace-secret"),
+                authorized=mcp_authorized(request),
             )
 
         @self.app.post("/mcp")
@@ -3271,8 +3319,17 @@ class Api:
             if response is None:
                 # JSON-RPC notification: no response body is expected.
                 return Response(status_code=202)
+            from g4f.mcp.server import UNAUTHORIZED_ERROR_CODE
+
+            status_code = (
+                HTTP_401_UNAUTHORIZED
+                if response.error
+                and response.error.get("code") == UNAUTHORIZED_ERROR_CODE
+                else HTTP_200_OK
+            )
             return JSONResponse(
                 response_to_dict(response),
+                status_code=status_code,
                 headers={"access-control-allow-origin": "*"},
             )
 

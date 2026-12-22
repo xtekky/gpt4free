@@ -9,15 +9,20 @@ The server exposes tools for:
 - Image generation
 - Shell / terminal command execution
 
-Sandbox detection (see :mod:`g4f.mcp.sandbox`) decides safe mode: inside a
-detected container/sandbox safe mode is disabled and the shell/terminal
-execution tool is activated; on a normal host install safe mode is enabled.
+Safe mode is on by default and the shell/terminal execution tool requires
+an explicit ``G4F_MCP_SHELL=1`` opt-in; container detection alone never
+enables it (see :mod:`g4f.mcp.sandbox`, issue #3652).  Over HTTP, the
+privileged exec/write tools additionally require an authorized caller:
+a valid ``G4F_API_KEY`` or a loopback connection.
 """
 
 from __future__ import annotations
 
+import base64
+import ipaddress
 import os
 import re
+import secrets
 import sys
 import json
 import asyncio
@@ -143,6 +148,12 @@ class MCPRequest:
     origin: Optional[str] = None
     user_id: Optional[str] = None
     workspace_secret: Optional[str] = None
+    #: Whether the caller may use the privileged exec/write tools (see
+    #: ``PRIVILEGED_TOOLS``).  In-process and stdio callers are the local
+    #: user who launched the server, so they default to authorized; HTTP
+    #: transports must set this from :func:`caller_authorized` so an
+    #: unauthenticated remote caller cannot reach those tools.
+    authorized: bool = True
     #: Return the raw tool payload instead of a spec compliant CallToolResult.
     #: Only used by the legacy WebMCP endpoint, which forwards results verbatim.
     legacy_result: bool = False
@@ -197,6 +208,116 @@ def resolve_tool_alias(name: str, arguments: Dict[str, Any]) -> Tuple[str, Dict[
     return target, mapped
 
 
+#: Tools that execute code, write/delete workspace files, drive the
+#: logged-in browser, publish, or act on the paired phone.  Over HTTP they
+#: require an authorized caller (valid ``G4F_API_KEY`` or loopback); an
+#: unauthenticated remote caller neither sees them in ``tools/list`` nor
+#: can call them.  Read/search tools stay available so a keyless local
+#: deployment keeps working as a read-only MCP server.
+PRIVILEGED_TOOLS = frozenset({
+    "shell_execute",
+    "python_execute",
+    "file_write",
+    "file_delete",
+    "apply_patch",
+    "replace_string_in_file",
+    "notebook_create",
+    "polli_publish_app",
+    "browser_evaluate",
+    "browser_navigate",
+    "browser_click_selector",
+    "browser_type_selector",
+    "browser_select_selector",
+    "browser_close",
+    "browsing_execute",
+    # Android on-device actions (g4f.mcp.mobile).
+    "turnOnFlashlight",
+    "turnOffFlashlight",
+    "createContact",
+    "sendEmail",
+    "showLocationOnMap",
+    "openWifiSettings",
+    "createCalendarEvent",
+})
+
+#: JSON-RPC error code for a privileged tool call by an unauthorized
+#: caller; HTTP transports map it to 401.
+UNAUTHORIZED_ERROR_CODE = -32001
+
+
+def is_loopback_peer(peer: Optional[str]) -> bool:
+    """True when ``peer`` (the direct TCP peer, never a forwarded header)
+    is a loopback address."""
+    if not peer:
+        return False
+    try:
+        return ipaddress.ip_address(str(peer).strip()).is_loopback
+    except ValueError:
+        return False
+
+
+def _api_key_candidate(headers: Any) -> Optional[str]:
+    """Extract a candidate G4F API key from request headers."""
+    if headers is None:
+        return None
+    get = headers.get
+    for name in ("g4f-api-key", "x-api-key", "x-goog-api-key"):
+        value = get(name)
+        if value:
+            return str(value)
+    authorization = str(get("authorization") or "")
+    scheme, _, credentials = authorization.partition(" ")
+    credentials = credentials.strip()
+    if not credentials:
+        return None
+    if scheme.lower() == "bearer":
+        return credentials
+    if scheme.lower() == "basic":
+        try:
+            decoded = base64.b64decode(credentials, validate=True).decode("utf-8")
+        except (ValueError, UnicodeDecodeError):
+            return None
+        _, _, password = decoded.partition(":")
+        return password or None
+    return None
+
+
+def caller_authorized(
+    peer: Optional[str], headers: Any, api_key: Optional[str]
+) -> bool:
+    """Whether an HTTP caller may use the privileged MCP tools.
+
+    - Requests the API dispatched in-process (internal trust token) were
+      already authorized at their entry point.
+    - When ``G4F_API_KEY`` is configured, the caller must present it
+      (``Authorization: Bearer …``, Basic password, or ``g4f-api-key`` /
+      ``x-api-key`` header), loopback or not.
+    - Without an API key, only a direct loopback connection is trusted.
+      A published Docker port is *not* loopback from inside the
+      container (the peer is the bridge gateway), so the default
+      keyless Docker deployment denies privileged tools to the network
+      while local single-user use keeps working.  Forwarded headers are
+      never trusted for this decision; behind a reverse proxy, set
+      ``G4F_API_KEY``.
+    """
+    from ..config import is_authenticated, is_internal_trusted
+
+    if headers is not None and (
+        is_internal_trusted(headers) or is_authenticated(headers)
+    ):
+        # Internal dispatch, or the API middleware already validated the
+        # key (it strips the Authorization header, so it stamps a
+        # per-process marker instead).
+        return True
+    expected = str(api_key).strip() if api_key else ""
+    if expected:
+        candidate = _api_key_candidate(headers)
+        return candidate is not None and secrets.compare_digest(
+            str(candidate), expected
+        )
+    return is_loopback_peer(peer)
+
+
 class MCPServer:
     """Model Context Protocol server for gpt4free
 
@@ -210,11 +331,13 @@ class MCPServer:
         Args:
             safe_mode: When ``True`` the server starts in safe mode, where
                 callers cannot expand the Python sandbox module allowlist and
-                listing the workspace root directory is blocked.  When
-                ``None`` (default) safe mode is auto-disabled when the process
-                runs inside a detected sandbox/container.
+                listing the workspace root directory is blocked, and the
+                shell tool is never registered.  When ``None`` (default)
+                safe mode is on unless ``G4F_MCP_SAFE_MODE=0`` opts out;
+                container detection alone never disables it.
         """
         self.sandboxed = detect_sandbox()
+        explicit_safe_mode = safe_mode is True
         if safe_mode is None:
             safe_mode = safe_mode_enabled()
         self.safe_mode = safe_mode
@@ -258,17 +381,22 @@ class MCPServer:
         # Android on-device actions are provided by the app's native MCP
         # server. They stay absent on hosts that do not enable the bridge.
         self.tools.update(get_mobile_tools())
-        # Safe mode (explicit or auto-detected) keeps shell execution disabled.
-        self.shell_enabled = not safe_mode and shell_tool_enabled()
+        # Shell execution requires the explicit G4F_MCP_SHELL=1 opt-in
+        # (shell_tool_enabled); container detection never enables it.
+        # An explicit safe mode (argument, demo mode, --safe) always wins
+        # over the opt-in.  The default safe mode only restricts the
+        # Python allowlist / workspace listing, so the opt-in alone is
+        # enough for local single-user shell use.
+        self.shell_enabled = shell_tool_enabled() and not explicit_safe_mode
         if self.shell_enabled:
-            self.tools["shell_execute"] = ShellExecuteTool()
+            self.tools["shell_execute"] = ShellExecuteTool(safe_mode=False)
         description = (
             "MCP server providing web search, scraping, image generation, "
             "safe Python execution, workspace file management, and "
             "Pollinations app publishing capabilities"
         )
         if self.shell_enabled:
-            description += ", plus shell/terminal command execution (sandbox mode)"
+            description += ", plus shell/terminal command execution (G4F_MCP_SHELL opt-in)"
         self.server_info = {
             "name": "gpt4free-mcp-server",
             "version": "1.0.0",
@@ -278,13 +406,14 @@ class MCPServer:
         }
         self._tool_list_cache: Optional[List[Dict[str, Any]]] = None
 
-    def get_tool_list(self) -> List[Dict[str, Any]]:
+    def get_tool_list(self, authorized: bool = True) -> List[Dict[str, Any]]:
         """Get list of available tools with their schemas.
 
         The registry is immutable for the lifetime of the server, so build the
         schemas once and reuse them. Rebuilding several dozen dictionaries on
         every ``tools/list`` request adds avoidable latency to the MCP tools
-        panel (and to clients that poll it).
+        panel (and to clients that poll it).  Unauthorized callers do not
+        see the privileged exec/write tools at all.
         """
         if self._tool_list_cache is None:
             self._tool_list_cache = [
@@ -295,7 +424,12 @@ class MCPServer:
                 }
                 for name, tool in self.tools.items()
             ]
-        return self._tool_list_cache
+        if authorized:
+            return self._tool_list_cache
+        return [
+            tool for tool in self._tool_list_cache
+            if tool["name"] not in PRIVILEGED_TOOLS
+        ]
 
     async def handle_request(self, request: MCPRequest) -> Optional[MCPResponse]:
         """Handle incoming MCP request.
@@ -326,7 +460,7 @@ class MCPServer:
                 return MCPResponse(jsonrpc="2.0", id=request.id, result=result)
 
             elif method == "tools/list":
-                result = {"tools": self.get_tool_list()}
+                result = {"tools": self.get_tool_list(authorized=request.authorized)}
                 return MCPResponse(jsonrpc="2.0", id=request.id, result=result)
 
             elif method == "tools/call":
@@ -343,12 +477,27 @@ class MCPServer:
                 if tool_name not in self.tools and tool_name in TOOL_ALIASES:
                     tool_name, tool_arguments = resolve_tool_alias(tool_name, tool_arguments)
 
+                if tool_name in PRIVILEGED_TOOLS and not request.authorized:
+                    return MCPResponse(
+                        jsonrpc="2.0",
+                        id=request.id,
+                        error={
+                            "code": UNAUTHORIZED_ERROR_CODE,
+                            "message": (
+                                f"Tool '{tool_name}' requires authorization: "
+                                "present the server's G4F_API_KEY or connect "
+                                "from loopback"
+                            ),
+                        },
+                    )
+
                 if tool_name not in self.tools:
                     message = f"Tool not found: {tool_name}"
-                    if tool_name == "shell_execute" and self.safe_mode:
+                    if tool_name == "shell_execute":
                         message = (
-                            "Tool 'shell_execute' is disabled: the server runs in "
-                            "safe mode"
+                            "Tool 'shell_execute' is disabled: set "
+                            "G4F_MCP_SHELL=1 to opt in (and G4F_API_KEY "
+                            "before exposing it on a network)"
                         )
                     return MCPResponse(
                         jsonrpc="2.0",
@@ -501,6 +650,13 @@ class MCPServer:
                 origin=request_origin(request),
                 user_id=request.headers.get("x-user-id"),
                 workspace_secret=request.headers.get("x-workspace-secret"),
+                # Privileged tools need a valid G4F_API_KEY or a loopback
+                # peer; see caller_authorized.
+                authorized=caller_authorized(
+                    request.remote,
+                    {key.lower(): value for key, value in request.headers.items()},
+                    os.environ.get("G4F_API_KEY"),
+                ),
             )
 
         async def handle_mcp_request(request: web.Request) -> web.Response:
@@ -524,8 +680,15 @@ class MCPServer:
                 if response is None:
                     return web.Response(status=202)
 
+                status = (
+                    401
+                    if response.error
+                    and response.error.get("code") == UNAUTHORIZED_ERROR_CODE
+                    else 200
+                )
                 return web.json_response(
                     response_to_dict(response),
+                    status=status,
                     headers={"access-control-allow-origin": "*"},
                 )
 
@@ -1223,10 +1386,10 @@ def main(
         http: If True, use HTTP transport instead of stdio
         host: Host to bind HTTP server to (only used when http=True)
         port: Port to bind HTTP server to (only used when http=True)
-        safe: True forces safe mode, False forces it off; ``None`` (default)
-            auto-detects sandboxing — inside a container/sandbox safe mode is
-            disabled automatically and the shell/terminal execution tool is
-            activated, while a normal host install uses safe mode.
+        safe: True forces safe mode (and disables the shell tool), False
+            forces it off; ``None`` (default) keeps safe mode on unless
+            ``G4F_MCP_SAFE_MODE=0``.  The shell tool additionally requires
+            the ``G4F_MCP_SHELL=1`` opt-in in every environment.
     """
     server = MCPServer(safe_mode=safe, github_token=os.environ.get("GITHUB_TOKEN"))
     sys.stderr.write(

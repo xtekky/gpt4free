@@ -129,10 +129,12 @@ def get_api_parser(exit_on_error: bool = True) -> ArgumentParser:
         choices=["auto", "on", "off"],
         default=None,
         help=(
-            "Safe mode of the /mcp server: 'on' forces it, 'off' disables it "
-            "(module allowlist can be overridden, workspace root can be listed), "
-            "'auto' (default) disables it only inside a detected sandbox or "
-            "container. Demo mode always keeps safe mode on. "
+            "Safe mode of the /mcp server: 'on' forces it (and disables "
+            "shell_execute), 'off' disables it (module allowlist can be "
+            "overridden, workspace root can be listed), 'auto' (default) "
+            "keeps it on; container detection never disables it. "
+            "shell_execute additionally needs the G4F_MCP_SHELL=1 opt-in. "
+            "Demo mode always keeps safe mode on. "
             "Env: G4F_MCP_SAFE_MODE=1|0."
         ),
     )
@@ -343,10 +345,10 @@ def get_mcp_parser(exit_on_error: bool = True) -> ArgumentParser:
         "--safe",
         action="store_true",
         help=(
-            "Force safe mode: module allowlist cannot be overridden and workspace "
-            "root cannot be listed. Safe mode is auto-disabled when a sandbox or "
-            "container is detected; the shell/terminal execution tool is only "
-            "activated inside sandboxes by default."
+            "Force safe mode: module allowlist cannot be overridden, workspace "
+            "root cannot be listed, and shell_execute stays disabled. Safe "
+            "mode is on by default in every environment; the shell tool "
+            "needs the explicit G4F_MCP_SHELL=1 opt-in."
         ),
     )
     return mcp_parser

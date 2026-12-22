@@ -1,15 +1,22 @@
 """Sandbox / container detection for the g4f MCP server.
 
 The MCP server exposes powerful tools: sandboxed Python execution, workspace
-file management and — on a normal host install — a shell / terminal command
-execution tool.  Whether those tools may exist depends on the environment the
-server runs in:
+file management and a shell / terminal command execution tool.
 
-- **Sandboxed / containerized** (Docker, Podman, Kubernetes, LXC, Flatpak,
-  Snap, …): safe mode is disabled automatically and the shell/terminal
-  execution tool is **activated**.
-- **Normal host install**: safe mode is enabled automatically and the
-  ``shell_execute`` tool stays **disabled**.
+Container detection must never relax security on its own: the default Docker
+deployment publishes the API port and bind-mounts the checkout, so treating
+``/.dockerenv`` as proof of isolation turned ``POST /mcp`` into
+unauthenticated remote code execution (issue #3652).  Therefore:
+
+- Safe mode is **on by default everywhere**, container or not.  Only an
+  explicit ``G4F_MCP_SAFE_MODE=0`` (or ``--mcp-safe-mode off``) disables it.
+- The ``shell_execute`` tool is **off by default everywhere**.  Only an
+  explicit ``G4F_MCP_SHELL=1`` opt-in registers it, and an explicit safe
+  mode (``G4F_MCP_SAFE_MODE=1``, ``--safe``, demo mode) always wins.
+- Sandbox detection is still reported (``sandboxed`` in the server info)
+  for diagnostics and for callers that deliberately opt in, e.g. the
+  OpenCode harness writing ``G4F_MCP_SHELL=1`` into the config of the
+  local stdio MCP server it launches inside a sandbox.
 
 All detection is passive (marker files, ``/proc`` cgroup data and well-known
 environment variables) — no subprocesses are spawned.
@@ -17,8 +24,9 @@ environment variables) — no subprocesses are spawned.
 Environment overrides:
 
 - ``G4F_SANDBOX=1|0``       — force the sandbox detection result
-- ``G4F_MCP_SAFE_MODE=1|0`` — force safe mode on / off
-- ``G4F_MCP_SHELL=1|0``     — force the ``shell_execute`` tool on / off
+- ``G4F_MCP_SAFE_MODE=1|0`` — force safe mode on / off (default: on)
+- ``G4F_MCP_SHELL=1|0``     — opt in to the ``shell_execute`` tool
+  (default: off; also set ``G4F_API_KEY`` before exposing it on a network)
 """
 
 from __future__ import annotations
@@ -145,25 +153,37 @@ def detect_sandbox(refresh: bool = False) -> bool:
     return bool(_sandboxed)
 
 
+def safe_mode_override() -> Optional[bool]:
+    """Return the explicit ``G4F_MCP_SAFE_MODE`` setting, or ``None``."""
+    return _env_flag("G4F_MCP_SAFE_MODE")
+
+
 def safe_mode_enabled() -> bool:
     """Return ``True`` when the MCP server should run in safe mode.
 
-    Safe mode is disabled inside a detected sandbox; ``G4F_MCP_SAFE_MODE``
-    overrides the automatic decision.
+    Safe mode is on by default in every environment — a detected
+    container/sandbox is not proof of isolation (the default Docker
+    deployment publishes the port and bind-mounts the checkout).
+    ``G4F_MCP_SAFE_MODE=0`` is the explicit opt-out.
     """
-    override = _env_flag("G4F_MCP_SAFE_MODE")
+    override = safe_mode_override()
     if override is not None:
         return override
-    return not detect_sandbox()
+    return True
+
+
+def shell_override() -> Optional[bool]:
+    """Return the explicit ``G4F_MCP_SHELL`` setting, or ``None``."""
+    return _env_flag("G4F_MCP_SHELL")
 
 
 def shell_tool_enabled() -> bool:
     """Return ``True`` when the shell / terminal execution tool may be active.
 
-    The ``shell_execute`` tool is activated inside detected sandboxes by
-    default; ``G4F_MCP_SHELL`` overrides the automatic decision.
+    The ``shell_execute`` tool requires an explicit ``G4F_MCP_SHELL=1``
+    opt-in; container detection alone never enables it.  An explicit
+    ``G4F_MCP_SAFE_MODE=1`` always wins over the opt-in.
     """
-    override = _env_flag("G4F_MCP_SHELL")
-    if override is not None:
-        return override
-    return not safe_mode_enabled()
+    if safe_mode_override() is True:
+        return False
+    return shell_override() is True
