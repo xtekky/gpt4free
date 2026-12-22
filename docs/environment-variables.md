@@ -59,6 +59,8 @@ default-on feature. The tables note which is which.
 | `G4F_PROVIDER_MODELS_TTL` | Seconds a discovered provider model list stays cached (read at import) | `300` | `g4f/providers/provider_router.py` |
 | `G4F_PROVIDER_MODELS_CACHE_FILE` | File the provider model-list cache is persisted to | `~/.g4f/cache/provider_models_cache.json` | `g4f/providers/provider_router.py` |
 | `G4F_LATELY_USED_FILE` | File recording lately used provider/model pairs | `~/.g4f/cache/lately_used.json` | `g4f/providers/provider_router.py` |
+| `G4F_MODELS_CACHE_TTL` | Seconds an OpenAI-template provider's model catalogue stays cached (read at import; invalid values fall back to the default, empty catalogues expire after 300s) | `3600` | `g4f/Provider/template/OpenaiTemplate.py` |
+| `G4F_MODELS_CACHE_FILE` | File that catalogue cache is persisted to; empty string keeps it in memory only | `<cache dir>/models_cache.json` | `g4f/Provider/template/OpenaiTemplate.py` |
 | `G4F_DISABLE_CIRCUIT_BREAKER` | `1`/`true`: never skip a provider for repeated failures | off | `g4f/providers/retry_provider.py` |
 | `G4F_RETRY_FAILED_REQUESTS` | `1`/`true`/`yes`: turn **off** the fail-fast memory of recently failed identical requests (Retry-After handling) | memory on | `g4f/providers/retry_after.py` |
 | `G4F_TOOL_EMULATION` | `1`/`true`/`yes`: emulate tool calls in text for providers without native tools | off | `g4f/tools/run_tools.py` |
@@ -230,6 +232,8 @@ time by the domain router (see sandbox section).
 | `OPENCODE_CLI_PATH` | Path to the `opencode` CLI (OpenCodeFree provider) | `opencode` on `PATH`, else `~/.opencode/bin/opencode` | `g4f/Provider/local/OpenCodeFree.py` |
 | `OPENCODE_CONFIG_CONTENT` | JSON merged into the opencode CLI config passed to the subprocess | built-in config | `g4f/Provider/local/OpenCodeFree.py` |
 | `G4F_LLAMA` | `0` skips building llama-server in the Android prepare script | build | `projects/android/prepare_llama.py` |
+| `G4F_CMD_PROVIDER` | Provider `g4f cmd` asks for the command (`--provider` wins) | `Local` | `g4f/cli/cmd.py` |
+| `G4F_CMD_MODEL` | Model `g4f cmd` asks (`--model` wins) | Llama 3.2 3B for `Local`, else the provider default | `g4f/cli/cmd.py` |
 
 ## Sandbox / domain routing / desktop
 
@@ -248,6 +252,7 @@ time by the domain router (see sandbox section).
 | `SANDBOX_NO_FIREWALL` | Skip the sandbox firewall entirely | off | Rust launcher (`rust/crates/g4f-launcher/src/sandbox.rs`) |
 | `PORT`, `VNC_PORT` | Sandbox API / VNC ports in the Rust launcher | launcher defaults | Rust launcher |
 | `G4F_USER_ID` | User id inside the sandbox container | `1000` | `bin/start-sandbox-desktop.sh`, Rust launcher |
+| `G4F_USER` | User name inside the slim/armv7 Docker images (build arg, exported in the image) | `g4f` | `docker/Dockerfile-slim`, `docker/Dockerfile-armv7` |
 | `G4F_APP_DIR` | App directory mounted into the sandbox | repo root | `bin/start-sandbox-desktop.sh`, Rust launcher |
 | `G4F_INSTALL_LOCAL` | `1` installs the local checkout into the sandbox instead of the published build | `0` | `bin/start-sandbox-desktop.sh` |
 | `G4F_DESKTOP_APP` | App the sandbox entrypoint opens on the desktop at startup | — | `bin/sandbox-entrypoint.sh` |
@@ -285,6 +290,32 @@ Routed sandbox apps each take `<APP>_BASE_URL` / `<APP>_HOST` /
 
 (OmniRoute, Ollama, llama.cpp and pi-freeflow use the same pattern; see
 "Local models and gateways".)
+
+### Sandbox menu launchers (`bin/sandbox-cli` and friends)
+
+The explicit `G4F_SANDBOX_*` overrides win over the saved Sandbox
+Settings file, which wins over the shared `G4F_MODEL`/`G4F_PROVIDER`/
+`G4F_PROXY`/`$HOME` values (see `docker/sandbox-menu/README.md`).
+
+| Variable | Purpose | Default | Read in |
+| --- | --- | --- | --- |
+| `G4F_SANDBOX_MODEL` | Model the launchers register as the tools' default | saved setting, else `G4F_MODEL` | `bin/sandbox-cli`, `bin/sandbox-settings`, `bin/sandbox-tray` |
+| `G4F_SANDBOX_PROVIDER` | Provider pinned by prefixing the chosen model | saved setting, else `G4F_PROVIDER` | `bin/sandbox-cli`, `bin/sandbox-settings`, `bin/sandbox-tray` |
+| `G4F_SANDBOX_API_KEY` | API key shared by the tray-started server and the launchers; set-but-empty clears it | saved setting, else `G4F_API_KEY` | `bin/sandbox-cli`, `bin/sandbox-settings`, `bin/sandbox-tray` |
+| `G4F_SANDBOX_PROXY` | Proxy exported to launched tools | saved setting, else `G4F_PROXY` | `bin/sandbox-cli`, `bin/sandbox-settings`, `bin/sandbox-tray` |
+| `G4F_SANDBOX_HOME` | Scratch `HOME` applied to launched tools | saved setting, else real `HOME` | `bin/sandbox-cli`, `bin/sandbox-settings` |
+| `G4F_SANDBOX_ENV` | Sandbox Settings env file | `~/.config/g4f-sandbox/env` | `bin/sandbox-cli`, `bin/sandbox-settings`, `bin/sandbox-tray` |
+| `G4F_SANDBOX_MITM_DIR` | mitmproxy CA/state directory for the sandbox proxy | `~/.config/g4f-sandbox/mitmproxy` | `bin/sandbox-cli` |
+| `G4F_SANDBOX_SETTINGS_BIN` | Path of the `sandbox-settings` editor script | next to `sandbox-cli`, else `PATH` | `bin/sandbox-cli` |
+| `G4F_API_BASE_URL` | g4f API base URL (with `/v1`) the launchers point tools at | detected `http://127.0.0.1:{8080,9090}/v1`, else `http://127.0.0.1:8080/v1` | `bin/sandbox-cli`, `bin/sandbox-settings` |
+| `G4F_OPENCODE_TOOLS` | OpenCode tool mode: `g4f` (server MCP), `sandbox` (server `/mcp`) or `native` (OpenCode's own tools) | `g4f` | `bin/sandbox-cli` |
+| `G4F_BIN_DIR` | Directory whose commands make up the container command inventory | `/g4f-bin` | `bin/sandbox-cli` |
+| `G4F_DOCS_DIR` | Cache directory of the `sandbox-docs` page renderer | `~/.cache/g4f-docs` | `bin/sandbox-docs` |
+| `G4F_DOCS_TTL` | Seconds before a cached docs page is fetched again (`0` always refreshes) | `86400` | `bin/sandbox-docs` |
+| `G4F_TRAY_SERVER_COMMAND` | Command `sandbox-tray` launches as the API server (shell-split) | `g4f-go api`, else `python -m g4f api` | `bin/sandbox-tray` |
+| `G4F_SANDBOX_CLI_DIR` | Directory `g4f-go` writes its embedded `sandbox-cli` script to | `<user cache dir>/g4f-go` | `g4f-go/polli/localcli.go` |
+| `G4F_ANDROID_FILES_DIR` | Writable directory for `g4f-go` stamps/caches on Android/Termux | `~/g4f-go-runtime` | `g4f-go/runtime_android.go` |
+| `G4F_WINDOW_BROWSER` | Browser executable for `g4f-go` window mode | auto-detected | `g4f-go/window.go` |
 
 ## Discord bot
 
@@ -412,7 +443,10 @@ environment variables; it *sets* `G4F_CONTAINER`, `G4F_WEBVIEW_*`,
 ## Not user configuration
 
 - Written by g4f itself: `G4F_API_HOST`, `G4F_API_PORT`, `G4F_API_SSL`
-  (above), plus the variables the harness exports to the coding-agent
+  (above); the sandbox launchers' internal `G4F_AUTO_MODEL`,
+  `G4F_PROVIDER_MODEL`, `G4F_DOCS_URL` and `G4F_HARNESS` (assigned and
+  exported by `bin/sandbox-cli` for the tools it launches — setting them
+  beforehand has no effect); plus the variables the harness exports to the coding-agent
   processes it launches (`ANTHROPIC_BASE_URL`, `ANTHROPIC_MODEL`,
   `ANTHROPIC_DEFAULT_<TIER>_MODEL`, `ANTHROPIC_SMALL_FAST_MODEL`,
   `DEEPSEEK_MODEL`, `GROK_MODEL`, `MUSE_MODEL`, `GEMINI_MODEL`,
