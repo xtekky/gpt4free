@@ -858,6 +858,7 @@ def create_app() -> FastAPI:
         "x-requested-with",
         "x-workspace-secret",
         "x-raw-blob",
+        "x-secret-request-token",
         # MCP Streamable HTTP transport (POST /mcp from browser clients).
         "Mcp-Protocol-Version",
         "Mcp-Session-Id",
@@ -1328,6 +1329,10 @@ class Api:
                         if new_user:
                             remove_authorization_header = True
                             user = new_user
+                            # Server-validated identity for /v1/secret/*:
+                            # unlike the client-supplied x-user/x-user-id
+                            # headers, the ASGI scope cannot be spoofed.
+                            request.scope["g4f_authenticated_user"] = new_user
                     except HTTPException as e:
                         return ErrorResponse.from_message(
                             e.detail, e.status_code, e.headers
@@ -2117,8 +2122,11 @@ class Api:
             """
             from g4f.mcp.pa_provider import resolve_workspace_path
 
-            # Extract user_id and workspace_secret from headers if available
-            user_id = request.headers.get("x-user-id", "")
+            # A validated Basic-auth username wins over the claimed
+            # x-user-id; the workspace secret keys the namespace either way.
+            user_id = request.scope.get("g4f_authenticated_user") or request.headers.get(
+                "x-user-id", ""
+            )
             workspace_secret = request.headers.get("x-workspace-secret", "")
 
             # Normalise and check for traversal
@@ -2215,6 +2223,29 @@ class Api:
         # ------------------------------------------------------------------ #
         # Secret conversation endpoints (per-user, stored in secret workspace) #
         # ------------------------------------------------------------------ #
+        # Identity is derived from proof, never from the bare x-user-id
+        # header alone (#3653): a validated Basic-auth username (set in the
+        # ASGI scope by the authorization middleware) wins over x-user-id,
+        # and storage is namespaced by hash(user_id, workspace_secret), so
+        # listing, deleting or fetching the raw blob of a secret-protected
+        # user requires the workspace secret too.  Without either proof the
+        # request lands in the plaintext/local namespace for that user id,
+        # which keeps single-user local installs working but is not access
+        # control — see g4f.mcp.pa_provider._secret_namespace_dir.
+
+        def _secret_identity(
+            request: Request,
+        ) -> tuple[str, Optional[str], Optional[str]]:
+            authenticated_user = request.scope.get("g4f_authenticated_user") or None
+            user_id = authenticated_user or request.headers.get("x-user-id", "")
+            workspace_secret = request.headers.get("x-workspace-secret", "") or None
+            return user_id, workspace_secret, authenticated_user
+
+        def _secret_user_required() -> RouteResult:
+            return ErrorResponse.from_message(
+                "User ID is required (provide x-user-id header)",
+                HTTP_401_UNAUTHORIZED,
+            )
 
         @self.app.get(
             "/v1/secret/conversations",
@@ -2224,16 +2255,17 @@ class Api:
             },
         )
         async def list_secret_conversations_endpoint(request: Request) -> RouteResult:
-            """List all secret conversations for the authenticated user."""
+            """List all secret conversations for the proved identity."""
             from g4f.mcp.pa_provider import list_secret_conversations
 
-            user_id = request.headers.get("x-user-id", "")
+            user_id, workspace_secret, authenticated_user = _secret_identity(request)
             if not user_id:
-                return ErrorResponse.from_message(
-                    "User ID is required (provide x-user-id header)",
-                    HTTP_401_UNAUTHORIZED,
+                return _secret_user_required()
+            return {
+                "conversations": list_secret_conversations(
+                    user_id, workspace_secret, authenticated_user
                 )
-            return {"conversations": list_secret_conversations(user_id)}
+            }
 
         @self.app.post(
             "/v1/secret/conversations",
@@ -2246,20 +2278,18 @@ class Api:
             """Save a conversation to the user's secret workspace."""
             from g4f.mcp.pa_provider import save_secret_conversation
 
-            user_id = request.headers.get("x-user-id", "")
+            user_id, workspace_secret, authenticated_user = _secret_identity(request)
             if not user_id:
-                return ErrorResponse.from_message(
-                    "User ID is required (provide x-user-id header)",
-                    HTTP_401_UNAUTHORIZED,
-                )
-            workspace_secret = request.headers.get("x-workspace-secret", "")
+                return _secret_user_required()
             try:
                 body = await request.json()
             except Exception:
                 return ErrorResponse.from_message(
                     "Invalid JSON body", HTTP_400_BAD_REQUEST
                 )
-            result = save_secret_conversation(user_id, body, workspace_secret or None)
+            result = save_secret_conversation(
+                user_id, body, workspace_secret, authenticated_user
+            )
             return result
 
         @self.app.post(
@@ -2273,13 +2303,9 @@ class Api:
             """Sync (upload) multiple conversations to the user's secret workspace."""
             from g4f.mcp.pa_provider import save_secret_conversation
 
-            user_id = request.headers.get("x-user-id", "")
+            user_id, workspace_secret, authenticated_user = _secret_identity(request)
             if not user_id:
-                return ErrorResponse.from_message(
-                    "User ID is required (provide x-user-id header)",
-                    HTTP_401_UNAUTHORIZED,
-                )
-            workspace_secret = request.headers.get("x-workspace-secret", "")
+                return _secret_user_required()
             try:
                 body = await request.json()
             except Exception:
@@ -2290,7 +2316,9 @@ class Api:
             saved = 0
             errors = []
             for conv in conversations:
-                res = save_secret_conversation(user_id, conv, workspace_secret or None)
+                res = save_secret_conversation(
+                    user_id, conv, workspace_secret, authenticated_user
+                )
                 if res.get("saved"):
                     saved += 1
                 else:
@@ -2311,21 +2339,22 @@ class Api:
             """Retrieve a single secret conversation by ID.
 
             End-to-end clients send ``x-raw-blob: true`` to receive the stored
-            ciphertext untouched so they can decrypt it locally.
+            ciphertext untouched so they can decrypt it locally.  The raw
+            blob is namespace-scoped like every other operation: without the
+            workspace secret (or Basic auth) it is not found.
             """
             from g4f.mcp.pa_provider import (
                 get_secret_conversation,
                 get_secret_conversation_blob,
             )
 
-            user_id = request.headers.get("x-user-id", "")
+            user_id, workspace_secret, authenticated_user = _secret_identity(request)
             if not user_id:
-                return ErrorResponse.from_message(
-                    "User ID is required (provide x-user-id header)",
-                    HTTP_401_UNAUTHORIZED,
-                )
+                return _secret_user_required()
             if request.headers.get("x-raw-blob", "").lower() == "true":
-                blob = get_secret_conversation_blob(user_id, conversation_id)
+                blob = get_secret_conversation_blob(
+                    user_id, conversation_id, workspace_secret, authenticated_user
+                )
                 if blob is None:
                     return ErrorResponse.from_message(
                         f"Conversation '{conversation_id}' not found",
@@ -2336,8 +2365,9 @@ class Api:
                     media_type="application/octet-stream",
                     headers={"Cache-Control": "no-store"},
                 )
-            workspace_secret = request.headers.get("x-workspace-secret", "")
-            conv = get_secret_conversation(user_id, conversation_id, workspace_secret or None)
+            conv = get_secret_conversation(
+                user_id, conversation_id, workspace_secret, authenticated_user
+            )
             if conv is None:
                 return ErrorResponse.from_message(
                     f"Conversation '{conversation_id}' not found",
@@ -2356,16 +2386,15 @@ class Api:
         async def delete_secret_conversation_endpoint(
             conversation_id: str, request: Request
         ) -> RouteResult:
-            """Delete a secret conversation by ID."""
+            """Delete a secret conversation by ID (namespace-scoped)."""
             from g4f.mcp.pa_provider import delete_secret_conversation
 
-            user_id = request.headers.get("x-user-id", "")
+            user_id, workspace_secret, authenticated_user = _secret_identity(request)
             if not user_id:
-                return ErrorResponse.from_message(
-                    "User ID is required (provide x-user-id header)",
-                    HTTP_401_UNAUTHORIZED,
-                )
-            deleted = delete_secret_conversation(user_id, conversation_id)
+                return _secret_user_required()
+            deleted = delete_secret_conversation(
+                user_id, conversation_id, workspace_secret, authenticated_user
+            )
             if not deleted:
                 return ErrorResponse.from_message(
                     f"Conversation '{conversation_id}' not found",
@@ -2374,6 +2403,10 @@ class Api:
             return {"deleted": True, "id": conversation_id}
 
         # ── Cross-device workspace secret sharing ───────────────────────────
+        # Creating a request needs no secret (the new device does not have
+        # it yet) and returns a one-time creator token; polling/cancelling
+        # requires that token (x-secret-request-token header), and listing
+        # or confirming requires proof of the workspace secret.
 
         @self.app.post(
             "/v1/secret/request",
@@ -2386,12 +2419,9 @@ class Api:
             """Create a pending secret-sharing request from a new device."""
             from g4f.mcp.pa_provider import create_secret_request
 
-            user_id = request.headers.get("x-user-id", "")
+            user_id, _, _ = _secret_identity(request)
             if not user_id:
-                return ErrorResponse.from_message(
-                    "User ID is required (provide x-user-id header)",
-                    HTTP_401_UNAUTHORIZED,
-                )
+                return _secret_user_required()
             body = {}
             try:
                 body = await request.json()
@@ -2405,25 +2435,30 @@ class Api:
             responses={
                 HTTP_200_OK: {},
                 HTTP_401_UNAUTHORIZED: {"model": ErrorResponseModel},
+                HTTP_403_FORBIDDEN: {"model": ErrorResponseModel},
             },
         )
         async def list_secret_requests_endpoint(request: Request) -> RouteResult:
             """List pending secret-sharing requests for the online device."""
             from g4f.mcp.pa_provider import list_secret_requests
 
-            user_id = request.headers.get("x-user-id", "")
+            user_id, workspace_secret, authenticated_user = _secret_identity(request)
             if not user_id:
-                return ErrorResponse.from_message(
-                    "User ID is required (provide x-user-id header)",
-                    HTTP_401_UNAUTHORIZED,
+                return _secret_user_required()
+            try:
+                requests = list_secret_requests(
+                    user_id, workspace_secret, authenticated_user
                 )
-            return {"requests": list_secret_requests(user_id)}
+            except PermissionError as exc:
+                return ErrorResponse.from_message(str(exc), HTTP_403_FORBIDDEN)
+            return {"requests": requests}
 
         @self.app.post(
             "/v1/secret/request/confirm",
             responses={
                 HTTP_200_OK: {},
                 HTTP_401_UNAUTHORIZED: {"model": ErrorResponseModel},
+                HTTP_403_FORBIDDEN: {"model": ErrorResponseModel},
                 HTTP_404_NOT_FOUND: {"model": ErrorResponseModel},
             },
         )
@@ -2431,12 +2466,9 @@ class Api:
             """Confirm a secret request by sending the workspace secret."""
             from g4f.mcp.pa_provider import confirm_secret_request
 
-            user_id = request.headers.get("x-user-id", "")
+            user_id, _, authenticated_user = _secret_identity(request)
             if not user_id:
-                return ErrorResponse.from_message(
-                    "User ID is required (provide x-user-id header)",
-                    HTTP_401_UNAUTHORIZED,
-                )
+                return _secret_user_required()
             try:
                 body = await request.json()
             except Exception:
@@ -2448,7 +2480,12 @@ class Api:
                     "request_id and workspace_secret are required",
                     HTTP_400_BAD_REQUEST,
                 )
-            result = confirm_secret_request(user_id, request_id, workspace_secret)
+            try:
+                result = confirm_secret_request(
+                    user_id, request_id, workspace_secret, authenticated_user
+                )
+            except PermissionError as exc:
+                return ErrorResponse.from_message(str(exc), HTTP_403_FORBIDDEN)
             if "error" in result:
                 return ErrorResponse.from_message(result["error"], HTTP_404_NOT_FOUND)
             return result
@@ -2458,43 +2495,57 @@ class Api:
             responses={
                 HTTP_200_OK: {},
                 HTTP_401_UNAUTHORIZED: {"model": ErrorResponseModel},
+                HTTP_403_FORBIDDEN: {"model": ErrorResponseModel},
             },
         )
         async def poll_secret_request_endpoint(
             request_id: str, request: Request
         ) -> RouteResult:
-            """Poll a secret request to check if it has been confirmed."""
+            """Poll a secret request; requires the creator token header."""
             from g4f.mcp.pa_provider import poll_secret_request
 
-            user_id = request.headers.get("x-user-id", "")
+            user_id, _, _ = _secret_identity(request)
             if not user_id:
+                return _secret_user_required()
+            result = poll_secret_request(
+                user_id,
+                request_id,
+                request.headers.get("x-secret-request-token") or None,
+            )
+            if result.get("status") == "forbidden":
                 return ErrorResponse.from_message(
-                    "User ID is required (provide x-user-id header)",
-                    HTTP_401_UNAUTHORIZED,
+                    "Secret request token is required", HTTP_403_FORBIDDEN
                 )
-            return poll_secret_request(user_id, request_id)
+            return result
 
         @self.app.delete(
             "/v1/secret/request/{request_id}",
             responses={
                 HTTP_200_OK: {},
                 HTTP_401_UNAUTHORIZED: {"model": ErrorResponseModel},
+                HTTP_403_FORBIDDEN: {"model": ErrorResponseModel},
                 HTTP_404_NOT_FOUND: {"model": ErrorResponseModel},
             },
         )
         async def delete_secret_request_endpoint(
             request_id: str, request: Request
         ) -> RouteResult:
-            """Cancel / delete a secret-sharing request."""
+            """Cancel a secret-sharing request (creator token or secret proof)."""
             from g4f.mcp.pa_provider import delete_secret_request
 
-            user_id = request.headers.get("x-user-id", "")
+            user_id, workspace_secret, authenticated_user = _secret_identity(request)
             if not user_id:
-                return ErrorResponse.from_message(
-                    "User ID is required (provide x-user-id header)",
-                    HTTP_401_UNAUTHORIZED,
+                return _secret_user_required()
+            try:
+                deleted = delete_secret_request(
+                    user_id,
+                    request_id,
+                    request.headers.get("x-secret-request-token") or None,
+                    workspace_secret,
+                    authenticated_user,
                 )
-            deleted = delete_secret_request(user_id, request_id)
+            except PermissionError as exc:
+                return ErrorResponse.from_message(str(exc), HTTP_403_FORBIDDEN)
             if not deleted:
                 return ErrorResponse.from_message(
                     "Request not found", HTTP_404_NOT_FOUND
