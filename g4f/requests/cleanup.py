@@ -24,7 +24,7 @@ async def await_cleanup(cleanup: Awaitable[T]) -> T:
     again) is absorbed too. An exception raised by the cleanup itself
     propagates unchanged.
     """
-    task: asyncio.Task[T] = asyncio.ensure_future(cleanup)  # type: ignore[arg-type]
+    task: asyncio.Task[T] = asyncio.ensure_future(cleanup)
     cancelled = False
     while True:
         try:
