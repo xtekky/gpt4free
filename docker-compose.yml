@@ -13,3 +13,10 @@ services:
     environment:
       - G4F_API_PORT=8080   # API port, kept separate from Classic on 7900
       - OLLAMA_HOST=host.docker.internal
+      # Set G4F_API_KEY in your shell/.env before exposing the published
+      # ports beyond localhost: without it, privileged MCP exec/write
+      # tools are denied to non-loopback callers, but the rest of the API
+      # is unauthenticated. shell_execute stays off unless you also set
+      # G4F_MCP_SHELL=1 (only together with an API key).
+      - G4F_API_KEY=${G4F_API_KEY:-}
+      - G4F_MCP_SHELL=${G4F_MCP_SHELL:-0}

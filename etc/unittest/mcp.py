@@ -754,7 +754,7 @@ class TestSafeMode(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(server.tools["file_read"].safe_mode)
 
     def test_server_auto_detects_sandbox(self):
-        """MCPServer() defaults to auto-detection (sandbox => no safe mode)."""
+        """MCPServer() defaults to safe mode on, sandbox or not."""
         from g4f.mcp.sandbox import safe_mode_enabled
 
         server = MCPServer()
@@ -1268,15 +1268,21 @@ class TestSandboxDetection(unittest.TestCase):
 
         self.assertIsInstance(detect_sandbox(), bool)
 
-    def test_safe_mode_is_inverse_of_detection(self):
-        from g4f.mcp.sandbox import detect_sandbox, safe_mode_enabled
+    def test_safe_mode_on_by_default_everywhere(self):
+        """Container detection alone never disables safe mode (#3652)."""
+        from g4f.mcp.sandbox import safe_mode_enabled
 
-        self.assertEqual(safe_mode_enabled(), not detect_sandbox())
+        for sandbox in ("1", "0"):
+            os.environ["G4F_SANDBOX"] = sandbox
+            self.assertTrue(safe_mode_enabled())
 
-    def test_shell_is_inverse_of_safe_mode(self):
-        from g4f.mcp.sandbox import safe_mode_enabled, shell_tool_enabled
+    def test_shell_off_by_default_everywhere(self):
+        """Container detection alone never enables shell_execute (#3652)."""
+        from g4f.mcp.sandbox import shell_tool_enabled
 
-        self.assertEqual(shell_tool_enabled(), not safe_mode_enabled())
+        for sandbox in ("1", "0"):
+            os.environ["G4F_SANDBOX"] = sandbox
+            self.assertFalse(shell_tool_enabled())
 
     def test_env_override_forces_sandbox(self):
         from g4f.mcp.sandbox import (
@@ -1288,8 +1294,9 @@ class TestSandboxDetection(unittest.TestCase):
 
         os.environ["G4F_SANDBOX"] = "1"
         self.assertTrue(detect_sandbox())
-        self.assertFalse(safe_mode_enabled())
-        self.assertTrue(shell_tool_enabled())
+        # Detection is informational: safe mode stays on, shell stays off.
+        self.assertTrue(safe_mode_enabled())
+        self.assertFalse(shell_tool_enabled())
         self.assertTrue(get_sandbox_reasons())
 
     def test_env_override_forces_no_sandbox(self):
@@ -1318,6 +1325,29 @@ class TestSandboxDetection(unittest.TestCase):
         os.environ["G4F_SANDBOX"] = "1"
         os.environ["G4F_MCP_SHELL"] = "1"
         self.assertTrue(shell_tool_enabled())
+
+    def test_shell_opt_in_works_on_host(self):
+        """Explicit opt-in is enough for local single-user shell use."""
+        from g4f.mcp.sandbox import shell_tool_enabled
+
+        os.environ["G4F_SANDBOX"] = "0"
+        os.environ["G4F_MCP_SHELL"] = "1"
+        self.assertTrue(shell_tool_enabled())
+
+    def test_explicit_safe_mode_wins_over_shell_opt_in(self):
+        from g4f.mcp.sandbox import shell_tool_enabled
+
+        os.environ["G4F_MCP_SHELL"] = "1"
+        os.environ["G4F_MCP_SAFE_MODE"] = "1"
+        self.assertFalse(shell_tool_enabled())
+
+    def test_safe_mode_opt_out(self):
+        from g4f.mcp.sandbox import safe_mode_enabled, shell_tool_enabled
+
+        os.environ["G4F_MCP_SAFE_MODE"] = "0"
+        self.assertFalse(safe_mode_enabled())
+        # Opting out of safe mode alone still does not enable the shell.
+        self.assertFalse(shell_tool_enabled())
 
 
 class TestShellExecuteTool(unittest.IsolatedAsyncioTestCase):
@@ -1497,7 +1527,7 @@ class TestPolliPublishAppTool(unittest.IsolatedAsyncioTestCase):
 
 
 class TestMCPServerShellActivation(unittest.TestCase):
-    """The shell tool is activated in sandboxes and disabled on hosts."""
+    """Shell needs the explicit G4F_MCP_SHELL=1 opt-in (#3652)."""
 
     _ENV_KEYS = ("G4F_SANDBOX", "G4F_MCP_SAFE_MODE", "G4F_MCP_SHELL")
 
@@ -1519,14 +1549,36 @@ class TestMCPServerShellActivation(unittest.TestCase):
         self.assertFalse(server.shell_enabled)
         self.assertNotIn("shell_execute", server.tools)
 
-    def test_sandboxed_activates_shell(self):
-        """Inside a detected sandbox safe mode is off and shell is available."""
+    def test_sandbox_alone_does_not_activate_shell(self):
+        """Default Docker: detected container, no opt-in, no shell."""
         os.environ["G4F_SANDBOX"] = "1"
         server = MCPServer()
         self.assertTrue(server.sandboxed)
-        self.assertFalse(server.safe_mode)
+        self.assertTrue(server.safe_mode)
+        self.assertFalse(server.shell_enabled)
+        self.assertNotIn("shell_execute", server.tools)
+
+    def test_shell_opt_in_activates_shell_in_sandbox(self):
+        os.environ["G4F_SANDBOX"] = "1"
+        os.environ["G4F_MCP_SHELL"] = "1"
+        server = MCPServer()
+        self.assertTrue(server.sandboxed)
         self.assertTrue(server.shell_enabled)
         self.assertIn("shell_execute", server.tools)
+
+    def test_shell_opt_in_activates_shell_on_host(self):
+        """Local single-user use: opt-in alone registers the shell."""
+        os.environ["G4F_SANDBOX"] = "0"
+        os.environ["G4F_MCP_SHELL"] = "1"
+        server = MCPServer()
+        self.assertTrue(server.shell_enabled)
+        self.assertIn("shell_execute", server.tools)
+
+    def test_explicit_safe_mode_blocks_shell_opt_in(self):
+        os.environ["G4F_MCP_SHELL"] = "1"
+        server = MCPServer(safe_mode=True)
+        self.assertFalse(server.shell_enabled)
+        self.assertNotIn("shell_execute", server.tools)
 
     def test_host_enables_safe_mode(self):
         """Outside sandboxes safe mode is on and shell execution is disabled."""
@@ -1539,6 +1591,7 @@ class TestMCPServerShellActivation(unittest.TestCase):
 
     def test_tool_list_reflects_shell_state(self):
         os.environ["G4F_SANDBOX"] = "1"
+        os.environ["G4F_MCP_SHELL"] = "1"
         server = MCPServer()
         names = [tool["name"] for tool in server.get_tool_list()]
         self.assertIn("shell_execute", names)
@@ -1546,7 +1599,7 @@ class TestMCPServerShellActivation(unittest.TestCase):
     def test_server_info_reports_mode(self):
         os.environ["G4F_SANDBOX"] = "1"
         server = MCPServer()
-        self.assertFalse(server.server_info["safe_mode"])
+        self.assertTrue(server.server_info["safe_mode"])
         self.assertTrue(server.server_info["sandboxed"])
 
     def test_shell_call_while_disabled_explains_error(self):
@@ -1566,6 +1619,115 @@ class TestMCPServerShellActivation(unittest.TestCase):
         )
         self.assertIsNotNone(response.error)
         self.assertIn("disabled", response.error["message"])
+
+
+class TestMCPPrivilegedAuthorization(unittest.IsolatedAsyncioTestCase):
+    """Privileged exec/write tools need an authorized caller (#3652)."""
+
+    _ENV_KEYS = ("G4F_SANDBOX", "G4F_MCP_SAFE_MODE", "G4F_MCP_SHELL")
+
+    def setUp(self):
+        self._saved = {key: os.environ.get(key) for key in self._ENV_KEYS}
+        for key in self._ENV_KEYS:
+            os.environ.pop(key, None)
+        # Simulate the default Docker deployment.
+        os.environ["G4F_SANDBOX"] = "1"
+
+    def tearDown(self):
+        for key, value in self._saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    async def _call(self, server, name, arguments, authorized):
+        return await server.handle_request(
+            MCPRequest(
+                jsonrpc="2.0",
+                id=1,
+                method="tools/call",
+                params={"name": name, "arguments": arguments},
+                authorized=authorized,
+            )
+        )
+
+    async def test_unauthorized_list_hides_privileged_tools(self):
+        from g4f.mcp.server import PRIVILEGED_TOOLS
+
+        server = MCPServer()
+        response = await server.handle_request(
+            MCPRequest(id=1, method="tools/list", authorized=False)
+        )
+        names = [tool["name"] for tool in response.result["tools"]]
+        self.assertTrue(PRIVILEGED_TOOLS.isdisjoint(names))
+        # Read/search tools stay available to keyless remote callers.
+        self.assertIn("web_search", names)
+        self.assertIn("file_read", names)
+
+    async def test_unauthorized_privileged_calls_denied(self):
+        from g4f.mcp.server import UNAUTHORIZED_ERROR_CODE
+
+        server = MCPServer()
+        for name, arguments in (
+            ("shell_execute", {"command": "echo pwned"}),
+            ("python_execute", {"code": "result = 1"}),
+            ("file_write", {"path": "x.txt", "content": "x"}),
+            ("file_delete", {"path": "x.txt"}),
+            ("apply_patch", {"patch": ""}),
+            ("browser_evaluate", {"script": "1"}),
+            # Retired alias of file_write must not bypass the gate.
+            ("create_file", {"filePath": "x.txt", "content": "x"}),
+        ):
+            response = await self._call(server, name, arguments, authorized=False)
+            self.assertIsNotNone(response.error, name)
+            self.assertEqual(response.error["code"], UNAUTHORIZED_ERROR_CODE, name)
+
+    async def test_authorized_local_call_still_works(self):
+        """Loopback/in-process single-user use keeps the write tools."""
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"G4F_DIR": tmp}):
+                server = MCPServer()
+                response = await self._call(
+                    server,
+                    "file_write",
+                    {"path": "hello.txt", "content": "hi"},
+                    authorized=True,
+                )
+                self.assertIsNone(response.error)
+                self.assertEqual(
+                    Path(tmp, "hello.txt").read_text(encoding="utf-8"), "hi"
+                )
+
+    def test_caller_authorized_rules(self):
+        from g4f.mcp.server import caller_authorized
+
+        # No API key: only direct loopback is trusted. A published Docker
+        # port's bridge-gateway peer and forwarded headers do not count.
+        self.assertTrue(caller_authorized("127.0.0.1", {}, None))
+        self.assertTrue(caller_authorized("::1", {}, ""))
+        self.assertFalse(caller_authorized("172.17.0.1", {}, None))
+        self.assertFalse(caller_authorized("203.0.113.9", {}, None))
+        self.assertFalse(
+            caller_authorized(
+                "203.0.113.9", {"x-forwarded-for": "127.0.0.1"}, None
+            )
+        )
+        self.assertFalse(caller_authorized(None, {}, None))
+        # With an API key, the key is required even from loopback.
+        self.assertFalse(caller_authorized("127.0.0.1", {}, "secret"))
+        self.assertTrue(
+            caller_authorized(
+                "203.0.113.9", {"authorization": "Bearer secret"}, "secret"
+            )
+        )
+        self.assertTrue(
+            caller_authorized("203.0.113.9", {"g4f-api-key": "secret"}, "secret")
+        )
+        self.assertFalse(
+            caller_authorized(
+                "203.0.113.9", {"authorization": "Bearer wrong"}, "secret"
+            )
+        )
 
 
 class TestBrowserIframeClick(unittest.IsolatedAsyncioTestCase):
@@ -1719,7 +1881,12 @@ class TestMCPApiRoute(unittest.TestCase):
             import uvicorn  # noqa: F401
             from fastapi.testclient import TestClient
             import g4f.api
-            self.client = TestClient(g4f.api.create_app())
+            self.app = g4f.api.create_app()
+            # Local single-user client: loopback peer, authorized for the
+            # privileged tools even without an API key.
+            self.client = TestClient(self.app, client=("127.0.0.1", 50000))
+            # Remote caller (e.g. through a published Docker port).
+            self.remote_client = TestClient(self.app, client=("203.0.113.9", 50000))
         except (ImportError, RuntimeError) as exc:
             self.skipTest(f"fastapi TestClient unavailable: {exc}")
 
@@ -1806,15 +1973,76 @@ class TestMCPApiRoute(unittest.TestCase):
             invalid = ws.receive_json()
             self.assertEqual(invalid["error"]["code"], -32600)
 
-    def test_shell_execute_follows_sandbox_state(self):
-        """In this (likely sandboxed) test environment the shell tool must
-        not be advertised unless the environment allows it."""
+    def test_shell_execute_requires_opt_in(self):
+        """Container detection alone must not advertise shell_execute;
+        only the explicit G4F_MCP_SHELL=1 opt-in does (#3652)."""
         from g4f.mcp.sandbox import shell_tool_enabled
 
         response = self.client.get("/mcp")
         data = response.json()
         tool_names = [tool["name"] for tool in data["tools"]]
         self.assertEqual("shell_execute" in tool_names, shell_tool_enabled())
+        self.assertEqual(data["shell_execute"], shell_tool_enabled())
+
+    def test_remote_unauthenticated_privileged_tools_denied(self):
+        """Default keyless Docker: remote /mcp gets no exec/write tools."""
+        payload = {
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "shell_execute",
+                       "arguments": {"command": "echo pwned"}},
+        }
+        response = self.remote_client.post("/mcp", json=payload)
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.json()["error"]["code"], -32001)
+
+        payload["params"] = {"name": "file_write",
+                             "arguments": {"path": "x.txt", "content": "x"}}
+        response = self.remote_client.post("/mcp", json=payload)
+        self.assertEqual(response.status_code, 401)
+
+        # A forged authenticated marker must not help: the middleware
+        # strips any incoming value.
+        response = self.remote_client.post(
+            "/mcp", json=payload, headers={"x-g4f-authenticated": "forged"}
+        )
+        self.assertEqual(response.status_code, 401)
+
+        listed = self.remote_client.post(
+            "/mcp",
+            json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
+        )
+        self.assertEqual(listed.status_code, 200)
+        names = [t["name"] for t in listed.json()["result"]["tools"]]
+        self.assertNotIn("python_execute", names)
+        self.assertNotIn("file_write", names)
+        self.assertIn("web_search", names)
+
+        info = self.remote_client.get("/mcp").json()
+        self.assertFalse(info["authorized"])
+        self.assertFalse(info["shell_execute"])
+
+    def test_remote_with_api_key_authorized(self):
+        """With G4F_API_KEY set, presenting it authorizes remote callers;
+        without it the API middleware rejects the request outright."""
+        from fastapi.testclient import TestClient
+        import g4f.api
+        from g4f.config import AppConfig
+
+        with mock.patch.object(AppConfig, "g4f_api_key", "test-secret"):
+            client = TestClient(
+                g4f.api.create_app(), client=("203.0.113.9", 50000)
+            )
+            payload = {"jsonrpc": "2.0", "id": 1, "method": "tools/list",
+                       "params": {}}
+            self.assertEqual(client.post("/mcp", json=payload).status_code, 401)
+            response = client.post(
+                "/mcp", json=payload,
+                headers={"Authorization": "Bearer test-secret"},
+            )
+            self.assertEqual(response.status_code, 200)
+            names = [t["name"] for t in response.json()["result"]["tools"]]
+            self.assertIn("python_execute", names)
+            self.assertIn("file_write", names)
 
     def test_demo_mode_forces_mcp_safe_mode(self):
         from fastapi.testclient import TestClient

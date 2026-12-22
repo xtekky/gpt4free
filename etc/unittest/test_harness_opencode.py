@@ -41,7 +41,13 @@ class TestOpenCodeTools(unittest.TestCase):
         self.assertFalse({"shell", "bash"} & denied(opencode_config(local_shell=False)))
 
     def test_sandbox_shell_replaces_the_opencode_shell(self):
-        self.assertTrue({"shell", "bash"} <= denied(opencode_config(local_shell=True)))
+        config = opencode_config(local_shell=True)
+        self.assertTrue({"shell", "bash"} <= denied(config))
+        # The shell is enabled by an explicit opt-in written into the
+        # local stdio server's environment, never by container detection
+        # inside the server itself (#3652).
+        server = config["mcp"]["servers"]["g4f"]
+        self.assertEqual(server["environment"]["G4F_MCP_SHELL"], "1")
 
     def test_sandbox_mode_uses_the_server_mcp(self):
         config = opencode_config("sandbox", remote_shell=True)

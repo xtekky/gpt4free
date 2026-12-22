@@ -213,9 +213,21 @@ def _g4f_mcp_environment() -> Dict[str, str]:
 
 
 def _local_mcp_shell() -> bool:
-    """Whether a local g4f MCP server offers shell_execute (sandbox detected)."""
-    from .mcp.sandbox import safe_mode_enabled, shell_tool_enabled
-    return not safe_mode_enabled() and shell_tool_enabled()
+    """Whether the local g4f MCP server should offer shell_execute.
+
+    The server itself never enables the shell from container detection
+    alone (issue #3652); it needs ``G4F_MCP_SHELL=1``.  A harness launched
+    inside a sandbox is the deliberate opt-in case: the generated config
+    writes that variable into the local stdio server's environment (see
+    ``_opencode``), which is not network-exposed.  An explicit
+    ``G4F_MCP_SAFE_MODE=1`` still wins.
+    """
+    from .mcp.sandbox import detect_sandbox, safe_mode_override, shell_override
+    if safe_mode_override() is True:
+        return False
+    if shell_override() is not None:
+        return shell_override() is True
+    return detect_sandbox()
 
 
 def _remote_mcp_shell(ctx: HarnessContext) -> bool:
@@ -253,9 +265,14 @@ def _opencode(ctx: HarnessContext) -> HarnessPlan:
             shell = _remote_mcp_shell(ctx)
             notes.append(f"Tools run on {ctx.server} (its /mcp), in that server's workspace.")
         else:
-            server = {"type": "local", "command": _g4f_mcp_command(),
-                      "environment": _g4f_mcp_environment()}
             shell = _local_mcp_shell()
+            environment = _g4f_mcp_environment()
+            if shell:
+                # Explicit opt-in for this local stdio server only; the
+                # network /mcp route stays shell-less without it.
+                environment["G4F_MCP_SHELL"] = "1"
+            server = {"type": "local", "command": _g4f_mcp_command(),
+                      "environment": environment}
             notes.append("Tools come from the local g4f MCP server, working in the directory OpenCode is opened in.")
         replaced = list(OPENCODE_REPLACED_TOOLS) + (list(OPENCODE_SHELL_TOOLS) if shell else [])
         if legacy:
@@ -268,10 +285,10 @@ def _opencode(ctx: HarnessContext) -> HarnessPlan:
             config["mcp"] = {"servers": {"g4f": {**server, "codemode": False}}}
             config["permissions"] = [{"action": name, "resource": "*", "effect": "deny"} for name in replaced]
         if shell:
-            notes.append("Shell commands run through g4f shell_execute (sandbox).")
+            notes.append("Shell commands run through g4f shell_execute (explicit G4F_MCP_SHELL=1 opt-in for the local MCP server).")
         else:
             notes.append("OpenCode keeps its own shell: the g4f MCP server offers shell_execute only "
-                         "in a sandbox (see G4F_SANDBOX / G4F_MCP_SHELL, or use --tools sandbox).")
+                         "with the G4F_MCP_SHELL=1 opt-in (set automatically in a sandbox, or use --tools sandbox).")
     content = json.dumps(config, indent=2)
     return HarnessPlan(env={"OPENCODE_CONFIG_CONTENT": json.dumps(config)},
                        files={"opencode.json": content + "\n"}, notes=notes)
