@@ -67,6 +67,8 @@ import json
 import re
 import base64
 import hashlib
+import hmac
+import secrets as _secrets
 import threading
 import time as _time_module
 import traceback
@@ -101,61 +103,189 @@ def get_workspace_dir() -> Path:
     return workspace
 
 
-def _migrate_secret_dir(old_secret_ws: Path, new_secret_ws: Path) -> None:
-    """Move any existing secret files from the workspace into the private dir."""
-    if not old_secret_ws.exists():
-        return
-    new_secret_ws.mkdir(parents=True, exist_ok=True)
-    for item in old_secret_ws.iterdir():
-        target = new_secret_ws / item.name
-        if target.exists():
+def _storage_key(*parts: str) -> str:
+    """Collision-free, domain-separated SHA-256 storage key.
+
+    Length-prefixing each part keeps e.g. ``("ab", "c")`` and ``("a", "bc")``
+    distinct, and hashing the whole identity means user ids that differ only
+    in punctuation (``alice@example.com`` vs ``alice_example_com``) no longer
+    share a directory the way the old regex sanitisation made them.
+    """
+    digest = hashlib.sha256()
+    digest.update(b"g4f-secret-storage-v1")
+    for part in parts:
+        data = str(part).encode("utf-8")
+        digest.update(b"\0")
+        digest.update(str(len(data)).encode("ascii"))
+        digest.update(b":")
+        digest.update(data)
+    return digest.hexdigest()
+
+
+def _legacy_safe_id(user_id: str) -> str:
+    """Pre-#3653 directory name for *user_id* (regex-sanitised, colliding)."""
+    return re.sub(r"[^a-zA-Z0-9_\-]+", "_", user_id).strip("_") or "anonymous"
+
+
+def _move_dir_contents(source: Path, target: Path, user_id: str = "") -> None:
+    """Merge *source* into *target* without overwriting existing files."""
+    target.mkdir(parents=True, exist_ok=True)
+    for item in list(source.iterdir()):
+        if item.name == "secret_requests" and user_id and item.is_dir():
+            # Pending requests live in their own namespace now.
+            _move_dir_contents(item, _get_secret_requests_dir(user_id))
             continue
-        item.rename(target)
-    # Remove the old empty directory tree
+        destination = target / item.name
+        if item.is_dir() and destination.is_dir():
+            _move_dir_contents(item, destination, user_id)
+        elif not destination.exists():
+            item.rename(destination)
     try:
-        old_secret_ws.rmdir()
-        # Also remove the now-empty "secret" parent if it's empty
-        old_secret_parent = get_workspace_dir() / "secret"
-        if old_secret_parent.exists() and not any(old_secret_parent.iterdir()):
-            old_secret_parent.rmdir()
+        source.rmdir()
     except OSError:
-        pass  # Directory not empty — leave it
+        pass  # Not empty (name clashes kept) — leave the remainder in place.
 
 
 def get_user_workspace_dir(user_id: str) -> Path:
-    """Return a per-user workspace subdirectory ``<workspace>/users/<user_id>``.
+    """Return a per-user workspace subdirectory ``<workspace>/users/<hash>``.
 
-    The directory is created on demand.  ``user_id`` is sanitised so that
-    only alphanumeric characters, ``-`` and ``_`` are kept, preventing path
-    traversal.
+    The directory name is the SHA-256 of the user id (see
+    :func:`_storage_key`), so distinct ids never collide.  A legacy
+    regex-sanitised directory, if present, is merged into it.
     """
     if not user_id:
         return get_workspace_dir()
-    safe_id = re.sub(r"[^a-zA-Z0-9_\-]+", "_", user_id).strip("_") or "anonymous"
-    user_workspace = get_workspace_dir() / "users" / safe_id
+    users_dir = get_workspace_dir() / "users"
+    user_workspace = users_dir / _storage_key("user", user_id)
     user_workspace.mkdir(parents=True, exist_ok=True)
+    legacy = users_dir / _legacy_safe_id(user_id)
+    if legacy != user_workspace and legacy.is_dir():
+        _move_dir_contents(legacy, user_workspace)
     return user_workspace
 
 
-def get_secret_workspace_dir(user_id: str) -> Path:
-    """Return a per-user *secret* directory ``~/.g4f/secret/<user_id>``.
+def _secret_namespace_dir(
+    user_id: str,
+    workspace_secret: Optional[str] = None,
+    authenticated_user: Optional[str] = None,
+) -> Path:
+    """Directory for a secret workspace, derived from proof, not a bare id.
 
-    This is used when a workspace secret is provided.  Files are saved here
-    when the user is logged in; reads fall back to the root workspace when
-    the file does not exist in the secret workspace.
+    Knowing ``x-user-id`` alone must not select another user's data (#3653),
+    so the namespace is keyed by what the caller proved:
 
-    Secrets are stored **outside** the shared workspace (under
+    * *workspace_secret* present: ``hash(user_id, workspace_secret)`` — a
+      wrong or missing secret lands in a different, empty namespace, which
+      also protects list/delete/raw-blob, not just decryption.
+    * else *authenticated_user* (a Basic-auth username the server validated
+      against the configured API key): ``hash(authenticated_user)``; the
+      claimed ``user_id`` is ignored.
+    * else: ``hash(user_id)`` — the legacy plaintext/local mode.  This is
+      **not** access control: anyone who can reach the server and knows the
+      user id can read it.  It exists so single-user local installs without
+      a workspace secret keep working; multi-user deployments must use a
+      workspace secret (or Basic auth) per user.
+    """
+    if workspace_secret:
+        key = _storage_key("secret", user_id, workspace_secret)
+    elif authenticated_user:
+        key = _storage_key("basic", authenticated_user)
+    else:
+        key = _storage_key("plain", user_id)
+    return SECRET_DIR / key
+
+
+def _legacy_has_protected_conversations(legacy: Path) -> bool:
+    """True if a legacy dir holds encrypted/opaque conversation files."""
+    conv_dir = legacy / "conversations"
+    if not conv_dir.is_dir():
+        return False
+    for conv_file in conv_dir.glob("*.json"):
+        if conv_file.name == "index.json":
+            continue
+        try:
+            data = conv_file.read_bytes()
+        except OSError:
+            return True
+        if _is_encrypted_blob(data):
+            return True
+        try:
+            json.loads(data.decode("utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return True  # End-to-end client blob: opaque to the server.
+    return False
+
+
+def _legacy_can_migrate(
+    legacy: Path,
+    user_id: str,
+    workspace_secret: Optional[str],
+    authenticated_user: Optional[str],
+) -> bool:
+    """Whether legacy data may move into the caller's namespace.
+
+    Legacy directories were selected by bare user id, so moving them into a
+    proof-keyed namespace on an unverified claim would hand the data to
+    whoever asks first.  Migration therefore requires proof matching the
+    data: the workspace secret must decrypt a stored conversation, or the
+    authenticated username must be the claimed user id.  Plaintext-only
+    legacy data migrates into the plaintext namespace (same trust level as
+    before); protected legacy data is left untouched until its owner shows
+    up with the secret, so a bare-id request cannot claim it first.
+    """
+    if workspace_secret:
+        conv_dir = legacy / "conversations"
+        if not conv_dir.is_dir():
+            return False
+        for conv_file in conv_dir.glob("*.json"):
+            if conv_file.name == "index.json":
+                continue
+            try:
+                data = conv_file.read_bytes()
+            except OSError:
+                continue
+            if _is_encrypted_blob(data) and _decrypt_json_file(data, workspace_secret) is not None:
+                return True
+        return False
+    if authenticated_user:
+        return authenticated_user == user_id
+    return not _legacy_has_protected_conversations(legacy)
+
+
+def get_secret_workspace_dir(
+    user_id: str,
+    workspace_secret: Optional[str] = None,
+    authenticated_user: Optional[str] = None,
+) -> Path:
+    """Return the secret directory for the identity the caller proved.
+
+    See :func:`_secret_namespace_dir` for how the namespace is derived.
+    Secrets are stored outside the shared workspace (under
     ``~/.g4f/secret/``) so they are never synced or exposed alongside
     workspace files — similar to how cookies live under ``~/.g4f/cookies/``.
+
+    Legacy regex-sanitised directories (``~/.g4f/secret/<sanitized_id>``
+    and the older ``<workspace>/secret/<sanitized_id>``) are migrated when
+    the caller proves ownership; see :func:`_legacy_can_migrate`.
     """
-    if not user_id:
+    if not user_id and not authenticated_user:
         return get_workspace_dir()
-    safe_id = re.sub(r"[^a-zA-Z0-9_\-]+", "_", user_id).strip("_") or "anonymous"
-    secret_workspace = SECRET_DIR / safe_id
-    # Migrate any existing data from the old workspace-relative location
-    old_location = get_workspace_dir() / "secret" / safe_id
-    _migrate_secret_dir(old_location, secret_workspace)
+    effective_user_id = user_id or str(authenticated_user)
+    secret_workspace = _secret_namespace_dir(
+        effective_user_id, workspace_secret, authenticated_user
+    )
     secret_workspace.mkdir(parents=True, exist_ok=True)
+    safe_id = _legacy_safe_id(effective_user_id)
+    for legacy in (
+        SECRET_DIR / safe_id,
+        get_workspace_dir() / "secret" / safe_id,
+    ):
+        if legacy == secret_workspace or not legacy.is_dir():
+            continue
+        if _legacy_can_migrate(
+            legacy, effective_user_id, workspace_secret, authenticated_user
+        ):
+            _move_dir_contents(legacy, secret_workspace, effective_user_id)
     return secret_workspace
 
 
@@ -191,7 +321,7 @@ def resolve_workspace_path(
 
     root = get_workspace_dir().resolve()
     if workspace_secret and user_id:
-        user_ws = Path(_os.path.realpath(get_secret_workspace_dir(user_id)))
+        user_ws = Path(_os.path.realpath(get_secret_workspace_dir(user_id, workspace_secret)))
         target = _resolve_in_workspace(user_ws, rel_path)
         if for_write:
             return target, user_ws
@@ -325,20 +455,25 @@ def _decrypt_json_file(data: bytes, workspace_secret: str) -> Optional[dict[str,
         return None
 
 
-def get_secret_conversation_dir(user_id: str) -> Path:
-    """Return the directory used to store secret conversations for *user_id*.
+def get_secret_conversation_dir(
+    user_id: str,
+    workspace_secret: Optional[str] = None,
+    authenticated_user: Optional[str] = None,
+) -> Path:
+    """Return the conversation directory for the identity the caller proved.
 
     Conversations are saved as individual JSON files under
-    ``~/.g4f/secret/<user_id>/conversations/``.  An index file
-    ``index.json`` lists all stored conversation IDs.
+    ``~/.g4f/secret/<namespace>/conversations/`` (see
+    :func:`_secret_namespace_dir`).  An index file ``index.json`` lists all
+    stored conversation IDs.
     """
-    secret_ws = get_secret_workspace_dir(user_id)
+    secret_ws = get_secret_workspace_dir(user_id, workspace_secret, authenticated_user)
     conv_dir = secret_ws / "conversations"
     conv_dir.mkdir(parents=True, exist_ok=True)
     return conv_dir
 
 
-def save_secret_conversation(user_id: str, conversation: dict[str, Any], workspace_secret: Optional[str] = None) -> dict[str, Any]:
+def save_secret_conversation(user_id: str, conversation: dict[str, Any], workspace_secret: Optional[str] = None, authenticated_user: Optional[str] = None) -> dict[str, Any]:
     """Save a single conversation to the user's secret workspace.
 
     *conversation* must contain an ``id`` field.  The conversation is
@@ -352,7 +487,7 @@ def save_secret_conversation(user_id: str, conversation: dict[str, Any], workspa
     conv_id = conversation.get("id")
     if not conv_id:
         return {"error": "Conversation must have an 'id' field"}
-    conv_dir = get_secret_conversation_dir(user_id)
+    conv_dir = get_secret_conversation_dir(user_id, workspace_secret, authenticated_user)
     safe_id = secure_filename(str(conv_id))
     conv_file = conv_dir / f"{safe_id}.json"
     client_blob = _decode_client_blob(conversation.get("blob"))
@@ -363,7 +498,9 @@ def save_secret_conversation(user_id: str, conversation: dict[str, Any], workspa
         conv_file.write_bytes(blob)
     else:
         conv_file.write_text(json.dumps(conversation, ensure_ascii=False, indent=2), encoding="utf-8")
-    _update_secret_conversation_index(user_id, conversation)
+    if workspace_secret:
+        _record_workspace_secret_verifier(user_id, workspace_secret)
+    _update_secret_conversation_index(user_id, conversation, workspace_secret, authenticated_user)
     return {"saved": True, "id": conv_id, "path": str(conv_file.name), "encrypted": bool(workspace_secret or client_blob)}
 
 
@@ -382,9 +519,9 @@ def _decode_client_blob(blob: Any) -> Optional[bytes]:
     return data or None
 
 
-def _update_secret_conversation_index(user_id: str, conversation: dict[str, Any]) -> None:
+def _update_secret_conversation_index(user_id: str, conversation: dict[str, Any], workspace_secret: Optional[str] = None, authenticated_user: Optional[str] = None) -> None:
     """Update the index file with a summary of *conversation*."""
-    conv_dir = get_secret_conversation_dir(user_id)
+    conv_dir = get_secret_conversation_dir(user_id, workspace_secret, authenticated_user)
     index_file = conv_dir / "index.json"
     index: list[Any] = []
     if index_file.exists():
@@ -413,9 +550,17 @@ def _update_secret_conversation_index(user_id: str, conversation: dict[str, Any]
     index_file.write_text(json.dumps(index, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def list_secret_conversations(user_id: str) -> list[Any]:
-    """Return the index of all secret conversations for *user_id*."""
-    conv_dir = get_secret_conversation_dir(user_id)
+def list_secret_conversations(
+    user_id: str,
+    workspace_secret: Optional[str] = None,
+    authenticated_user: Optional[str] = None,
+) -> list[Any]:
+    """Return the conversation index for the identity the caller proved.
+
+    Without the workspace secret (or Basic auth) this lists only the
+    plaintext namespace, never a secret-protected user's metadata.
+    """
+    conv_dir = get_secret_conversation_dir(user_id, workspace_secret, authenticated_user)
     index_file = conv_dir / "index.json"
     if index_file.exists():
         try:
@@ -425,13 +570,13 @@ def list_secret_conversations(user_id: str) -> list[Any]:
     return []
 
 
-def get_secret_conversation(user_id: str, conv_id: str, workspace_secret: Optional[str] = None) -> Optional[dict[str, Any]]:
+def get_secret_conversation(user_id: str, conv_id: str, workspace_secret: Optional[str] = None, authenticated_user: Optional[str] = None) -> Optional[dict[str, Any]]:
     """Retrieve a single secret conversation by ID.
 
     If *workspace_secret* is provided, encrypted files are decrypted.
     Plaintext files (stored before encryption was enabled) are read as-is.
     """
-    conv_dir = get_secret_conversation_dir(user_id)
+    conv_dir = get_secret_conversation_dir(user_id, workspace_secret, authenticated_user)
     safe_id = secure_filename(str(conv_id))
     conv_file = conv_dir / f"{safe_id}.json"
     if not conv_file.exists():
@@ -443,13 +588,18 @@ def get_secret_conversation(user_id: str, conv_id: str, workspace_secret: Option
     return _decrypt_json_file(raw, workspace_secret or "")
 
 
-def get_secret_conversation_blob(user_id: str, conv_id: str) -> Optional[bytes]:
+def get_secret_conversation_blob(
+    user_id: str,
+    conv_id: str,
+    workspace_secret: Optional[str] = None,
+    authenticated_user: Optional[str] = None,
+) -> Optional[bytes]:
     """Return the stored ciphertext of a conversation without decrypting it.
 
     Used by end-to-end clients that decrypt locally, so the plaintext never
     reaches the server. Returns ``None`` when the conversation is missing.
     """
-    conv_dir = get_secret_conversation_dir(user_id)
+    conv_dir = get_secret_conversation_dir(user_id, workspace_secret, authenticated_user)
     safe_id = secure_filename(str(conv_id))
     conv_file = conv_dir / f"{safe_id}.json"
     if not conv_file.exists():
@@ -460,9 +610,18 @@ def get_secret_conversation_blob(user_id: str, conv_id: str) -> Optional[bytes]:
         return None
 
 
-def delete_secret_conversation(user_id: str, conv_id: str) -> bool:
-    """Delete a secret conversation and update the index."""
-    conv_dir = get_secret_conversation_dir(user_id)
+def delete_secret_conversation(
+    user_id: str,
+    conv_id: str,
+    workspace_secret: Optional[str] = None,
+    authenticated_user: Optional[str] = None,
+) -> bool:
+    """Delete a secret conversation and update the index.
+
+    Deletion is namespace-scoped like reads: without the workspace secret
+    (or Basic auth) a secret-protected conversation cannot be deleted.
+    """
+    conv_dir = get_secret_conversation_dir(user_id, workspace_secret, authenticated_user)
     safe_id = secure_filename(str(conv_id))
     conv_file = conv_dir / f"{safe_id}.json"
     deleted = False
@@ -484,26 +643,102 @@ def delete_secret_conversation(user_id: str, conv_id: str) -> bool:
 # Cross-device workspace secret sharing
 # ---------------------------------------------------------------------------
 
+def _secret_requests_namespace_dir(user_id: str) -> Path:
+    return SECRET_DIR / _storage_key("requests", user_id)
+
+
 def _get_secret_requests_dir(user_id: str) -> Path:
     """Return the directory for pending secret-sharing requests.
 
-    Stored under ``<workspace>/secret/<user_id>/secret_requests/``.
+    Requests are keyed by user id alone because the requesting device does
+    not know the workspace secret yet; each request is instead protected by
+    a per-request creator token (see :func:`create_secret_request`), and
+    listing/confirming requires proof of the workspace secret.
     """
-    secret_ws = get_secret_workspace_dir(user_id)
-    req_dir = secret_ws / "secret_requests"
+    req_dir = _secret_requests_namespace_dir(user_id) / "secret_requests"
     req_dir.mkdir(parents=True, exist_ok=True)
     return req_dir
+
+
+def _workspace_secret_verifier(user_id: str, workspace_secret: str) -> str:
+    return _storage_key("verifier", user_id, workspace_secret)
+
+
+def _record_workspace_secret_verifier(user_id: str, workspace_secret: str) -> None:
+    """Remember which workspace secret owns *user_id*'s secret namespace.
+
+    Recorded on first use only (first claim wins): later saves under a
+    different secret land in a different namespace and must not silently
+    rebind the account, or anyone could claim a user id by saving under it.
+    Rotating a workspace secret therefore also requires removing
+    ``verifier.json`` from the requests namespace on the server.
+    """
+    if not workspace_secret:
+        return
+    verifier_file = _secret_requests_namespace_dir(user_id) / "verifier.json"
+    if verifier_file.exists():
+        return
+    verifier_file.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with open(verifier_file, "x", encoding="utf-8") as handle:
+            json.dump(
+                {"verifier": _workspace_secret_verifier(user_id, workspace_secret)},
+                handle,
+            )
+    except FileExistsError:
+        pass
+
+
+def _stored_workspace_secret_verifier(user_id: str) -> Optional[str]:
+    verifier_file = _secret_requests_namespace_dir(user_id) / "verifier.json"
+    try:
+        data = json.loads(verifier_file.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return None
+    verifier = data.get("verifier") if isinstance(data, dict) else None
+    return verifier if isinstance(verifier, str) and verifier else None
+
+
+def _check_workspace_secret_proof(
+    user_id: str,
+    workspace_secret: Optional[str],
+    authenticated_user: Optional[str],
+) -> None:
+    """Raise ``PermissionError`` unless the caller proved ownership.
+
+    Proof is a validated Basic-auth username equal to *user_id*, or the
+    workspace secret.  When a verifier is on record the secret must match
+    it; before any secret has been recorded (first pairing) any non-empty
+    secret is accepted, which only exposes request metadata — polling a
+    request still requires its creator token.
+    """
+    if authenticated_user:
+        if authenticated_user == user_id:
+            return
+        raise PermissionError("Authenticated user does not match x-user-id")
+    if not workspace_secret:
+        raise PermissionError(
+            "Workspace secret is required (provide x-workspace-secret header)"
+        )
+    verifier = _stored_workspace_secret_verifier(user_id)
+    if verifier is not None and not hmac.compare_digest(
+        verifier, _workspace_secret_verifier(user_id, workspace_secret)
+    ):
+        raise PermissionError("Workspace secret does not match this user")
 
 
 def create_secret_request(user_id: str, device_name: str = "") -> dict[str, Any]:
     """Create a pending secret-sharing request from a new device.
 
-    Returns a dict with ``request_id`` and ``status``.  The online device
-    polls ``list_secret_requests`` to discover it.
+    Returns ``request_id``, ``status`` and a one-time ``request_token``.
+    Only the token's hash is stored; polling or cancelling the request
+    requires presenting the token, so knowing the user id and request id
+    is not enough to collect the confirmed workspace secret (#3653).
     """
     import uuid
 
-    request_id = uuid.uuid4().hex[:12]
+    request_id = uuid.uuid4().hex
+    request_token = _secrets.token_urlsafe(32)
     req_dir = _get_secret_requests_dir(user_id)
     req_file = req_dir / f"{request_id}.json"
     now = _time_module.time()
@@ -515,16 +750,25 @@ def create_secret_request(user_id: str, device_name: str = "") -> dict[str, Any]
         "created": now,
         "expires": now + 300,  # 5-minute expiry
         "secret": None,  # filled in by the confirming device
+        "token_hash": _storage_key("request-token", request_token),
     }
     req_file.write_text(json.dumps(request_data, ensure_ascii=False, indent=2), encoding="utf-8")
-    return {"request_id": request_id, "status": "pending"}
+    return {"request_id": request_id, "status": "pending", "request_token": request_token}
 
 
-def list_secret_requests(user_id: str) -> list[Any]:
-    """List all pending secret-sharing requests for *user_id*.
+def list_secret_requests(
+    user_id: str,
+    workspace_secret: Optional[str] = None,
+    authenticated_user: Optional[str] = None,
+) -> list[Any]:
+    """List pending secret-sharing requests for the online device.
 
-    Expired requests (older than 5 minutes) are automatically removed.
+    Requires proof of ownership (see :func:`_check_workspace_secret_proof`);
+    raises ``PermissionError`` without it.  Expired requests (older than
+    5 minutes) are automatically removed.  Neither the confirmed secret
+    nor the creator-token hash is exposed.
     """
+    _check_workspace_secret_proof(user_id, workspace_secret, authenticated_user)
     req_dir = _get_secret_requests_dir(user_id)
     now = _time_module.time()
     requests = []
@@ -534,8 +778,9 @@ def list_secret_requests(user_id: str) -> list[Any]:
             if data.get("expires", 0) < now and data.get("status") != "completed":
                 req_file.unlink(missing_ok=True)
                 continue
-            # Don't expose the secret in the list
-            safe = {k: v for k, v in data.items() if k != "secret"}
+            safe = {
+                k: v for k, v in data.items() if k not in ("secret", "token_hash")
+            }
             requests.append(safe)
         except (json.JSONDecodeError, OSError):
             continue
@@ -543,11 +788,27 @@ def list_secret_requests(user_id: str) -> list[Any]:
     return requests
 
 
-def confirm_secret_request(user_id: str, request_id: str, workspace_secret: str) -> dict[str, Any]:
+def confirm_secret_request(
+    user_id: str,
+    request_id: str,
+    workspace_secret: str,
+    authenticated_user: Optional[str] = None,
+) -> dict[str, Any]:
     """Confirm a pending secret request by providing the workspace secret.
 
-    Called by the online device that already has the secret.
+    Called by the online device that already has the secret.  If a verifier
+    is on record, the secret must match it — otherwise anyone who knows a
+    user id could confirm a victim's pending request with an attacker-chosen
+    secret and have the new device sync under it.  Raises
+    ``PermissionError`` on a mismatch.
     """
+    verifier = _stored_workspace_secret_verifier(user_id)
+    if verifier is not None and not hmac.compare_digest(
+        verifier, _workspace_secret_verifier(user_id, workspace_secret)
+    ):
+        raise PermissionError("Workspace secret does not match this user")
+    if authenticated_user and authenticated_user != user_id:
+        raise PermissionError("Authenticated user does not match x-user-id")
     req_dir = _get_secret_requests_dir(user_id)
     safe_id = secure_filename(str(request_id))
     req_file = req_dir / f"{safe_id}.json"
@@ -563,15 +824,29 @@ def confirm_secret_request(user_id: str, request_id: str, workspace_secret: str)
     data["secret"] = workspace_secret
     data["confirmed_at"] = _time_module.time()
     req_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    _record_workspace_secret_verifier(user_id, workspace_secret)
     return {"confirmed": True, "request_id": request_id}
 
 
-def poll_secret_request(user_id: str, request_id: str) -> dict[str, Any]:
+def _request_token_matches(data: dict[str, Any], request_token: Optional[str]) -> bool:
+    token_hash = data.get("token_hash")
+    if not request_token or not isinstance(token_hash, str) or not token_hash:
+        return False
+    return hmac.compare_digest(
+        token_hash, _storage_key("request-token", request_token)
+    )
+
+
+def poll_secret_request(
+    user_id: str, request_id: str, request_token: Optional[str] = None
+) -> dict[str, Any]:
     """Poll a secret request to check if it has been confirmed.
 
-    Returns the request data including the secret if confirmed.
-    If the secret has been retrieved, the request is marked as completed
-    and cleaned up.
+    The creator token issued by :func:`create_secret_request` is required;
+    without it the result is ``{"status": "forbidden"}`` and the request is
+    left untouched, so a stranger who knows the user id and request id
+    cannot collect (or burn) the confirmed workspace secret.  On success
+    the secret is returned exactly once and the request is deleted.
     """
     req_dir = _get_secret_requests_dir(user_id)
     safe_id = secure_filename(str(request_id))
@@ -582,13 +857,13 @@ def poll_secret_request(user_id: str, request_id: str) -> dict[str, Any]:
         data = json.loads(req_file.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError):
         return {"status": "error", "error": "Invalid request file"}
+    if not _request_token_matches(data, request_token):
+        return {"status": "forbidden", "request_id": request_id}
     now = _time_module.time()
     if data.get("expires", 0) < now and data.get("status") != "completed":
         req_file.unlink(missing_ok=True)
         return {"status": "expired"}
     if data.get("status") == "confirmed":
-        # Mark as completed and clean up
-        data["status"] = "completed"
         req_file.unlink(missing_ok=True)
         return {
             "status": "confirmed",
@@ -598,15 +873,32 @@ def poll_secret_request(user_id: str, request_id: str) -> dict[str, Any]:
     return {"status": data.get("status", "pending"), "request_id": request_id}
 
 
-def delete_secret_request(user_id: str, request_id: str) -> bool:
-    """Delete (cancel) a secret-sharing request."""
+def delete_secret_request(
+    user_id: str,
+    request_id: str,
+    request_token: Optional[str] = None,
+    workspace_secret: Optional[str] = None,
+    authenticated_user: Optional[str] = None,
+) -> bool:
+    """Cancel a secret-sharing request.
+
+    The creating device cancels with its creator token; the online device
+    cancels with proof of the workspace secret (or Basic auth).  Raises
+    ``PermissionError`` when neither is presented for an existing request.
+    """
     req_dir = _get_secret_requests_dir(user_id)
     safe_id = secure_filename(str(request_id))
     req_file = req_dir / f"{safe_id}.json"
-    if req_file.exists():
-        req_file.unlink()
-        return True
-    return False
+    if not req_file.exists():
+        return False
+    try:
+        data = json.loads(req_file.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        data = {}
+    if not _request_token_matches(data, request_token):
+        _check_workspace_secret_proof(user_id, workspace_secret, authenticated_user)
+    req_file.unlink()
+    return True
 
 
 # ---------------------------------------------------------------------------

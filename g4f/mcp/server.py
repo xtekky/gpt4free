@@ -21,7 +21,9 @@ import re
 import sys
 import json
 import asyncio
+import base64
 import hashlib
+import hmac
 from email.utils import formatdate
 from typing import Any, AsyncIterator, Dict, List, Optional, Tuple, Union
 from dataclasses import dataclass
@@ -757,6 +759,55 @@ class MCPServer:
                 providers, headers={"access-control-allow-origin": "*"}
             )
 
+        def secret_identity(
+            request: web.Request,
+        ) -> Tuple[str, Optional[str], Optional[str], bool]:
+            """Resolve /v1/secret/* identity from proof, not bare x-user-id.
+
+            Mirrors the API server (#3653): a Basic-auth username validated
+            against the configured API key wins over x-user-id, and storage
+            is namespaced by hash(user_id, workspace_secret) in
+            pa_provider.  When an API key is configured, secret routes
+            additionally require the key, a validated Basic login, the
+            workspace secret, or a secret-request creator token — this
+            standalone server otherwise has no auth layer at all.
+            Returns (user_id, workspace_secret, authenticated_user, authorized).
+            """
+            from ..config import AppConfig
+
+            api_key = AppConfig.g4f_api_key
+            authenticated_user: Optional[str] = None
+            authorization = request.headers.get("Authorization", "")
+            scheme, _, credentials = authorization.partition(" ")
+            if api_key and scheme.lower() == "basic" and credentials:
+                try:
+                    decoded = base64.b64decode(credentials, validate=True).decode(
+                        "utf-8"
+                    )
+                except (ValueError, UnicodeDecodeError):
+                    decoded = ""
+                username, _, password = decoded.partition(":")
+                if username and hmac.compare_digest(password, api_key):
+                    authenticated_user = username
+            workspace_secret = request.headers.get("x-workspace-secret", "") or None
+            user_id = authenticated_user or request.headers.get("x-user-id", "")
+            if not api_key or authenticated_user or workspace_secret:
+                authorized = True
+            elif request.headers.get("x-secret-request-token"):
+                authorized = True
+            else:
+                candidate = (
+                    credentials
+                    if scheme.lower() == "bearer"
+                    else request.headers.get("x-api-key")
+                    or request.headers.get("g4f-api-key")
+                    or ""
+                )
+                authorized = bool(candidate) and hmac.compare_digest(
+                    candidate, api_key
+                )
+            return user_id, workspace_secret, authenticated_user, authorized
+
         async def handle_pa_file(request: web.Request) -> web.Response:
             """Securely serve a workspace file for browser rendering.
 
@@ -774,8 +825,7 @@ class MCPServer:
             from .pa_provider import resolve_workspace_path
 
             file_path = request.match_info.get("file_path", "")
-            user_id = request.headers.get("x-user-id", "")
-            workspace_secret = request.headers.get("x-workspace-secret", "")
+            user_id, workspace_secret, _, _ = secret_identity(request)
             try:
                 resolved, workspace = resolve_workspace_path(
                     file_path, user_id=user_id, workspace_secret=workspace_secret, for_write=False
@@ -812,17 +862,26 @@ class MCPServer:
                 body=content, content_type=mime.split(";")[0].strip(), headers=headers
             )
 
+        # Secret routes: identity from proof (see secret_identity), creator
+        # token for polling/cancelling secret requests, workspace-secret
+        # proof for listing/confirming them.  Same rules as g4f/api.
         async def handle_secret_conversations_list(request: web.Request) -> web.Response:
-            """List all secret conversations for the authenticated user."""
+            """List all secret conversations for the proved identity."""
             from .pa_provider import list_secret_conversations
 
-            user_id = request.headers.get("x-user-id", "")
+            user_id, workspace_secret, authenticated_user, authorized = secret_identity(request)
+            if not authorized:
+                return web.json_response({"error": "Unauthorized"}, status=401)
             if not user_id:
                 return web.json_response(
                     {"error": "User ID is required"}, status=401
                 )
             return web.json_response(
-                {"conversations": list_secret_conversations(user_id)},
+                {
+                    "conversations": list_secret_conversations(
+                        user_id, workspace_secret, authenticated_user
+                    )
+                },
                 headers={"access-control-allow-origin": "*"},
             )
 
@@ -830,17 +889,20 @@ class MCPServer:
             """Save a conversation to the user's secret workspace."""
             from .pa_provider import save_secret_conversation
 
-            user_id = request.headers.get("x-user-id", "")
+            user_id, workspace_secret, authenticated_user, authorized = secret_identity(request)
+            if not authorized:
+                return web.json_response({"error": "Unauthorized"}, status=401)
             if not user_id:
                 return web.json_response(
                     {"error": "User ID is required"}, status=401
                 )
-            workspace_secret = request.headers.get("x-workspace-secret", "")
             try:
                 body = await request.json()
             except Exception:
                 return web.json_response({"error": "Invalid JSON body"}, status=400)
-            result = save_secret_conversation(user_id, body, workspace_secret or None)
+            result = save_secret_conversation(
+                user_id, body, workspace_secret, authenticated_user
+            )
             return web.json_response(
                 result, headers={"access-control-allow-origin": "*"}
             )
@@ -849,12 +911,13 @@ class MCPServer:
             """Sync (upload) multiple conversations to the user's secret workspace."""
             from .pa_provider import save_secret_conversation
 
-            user_id = request.headers.get("x-user-id", "")
+            user_id, workspace_secret, authenticated_user, authorized = secret_identity(request)
+            if not authorized:
+                return web.json_response({"error": "Unauthorized"}, status=401)
             if not user_id:
                 return web.json_response(
                     {"error": "User ID is required"}, status=401
                 )
-            workspace_secret = request.headers.get("x-workspace-secret", "")
             try:
                 body = await request.json()
             except Exception:
@@ -863,7 +926,9 @@ class MCPServer:
             saved = 0
             errors = []
             for conv in conversations:
-                res = save_secret_conversation(user_id, conv, workspace_secret or None)
+                res = save_secret_conversation(
+                    user_id, conv, workspace_secret, authenticated_user
+                )
                 if res.get("saved"):
                     saved += 1
                 else:
@@ -877,21 +942,27 @@ class MCPServer:
             """Retrieve a single secret conversation by ID.
 
             End-to-end clients send ``x-raw-blob: true`` to receive the stored
-            ciphertext untouched so they can decrypt it locally.
+            ciphertext untouched so they can decrypt it locally.  The raw
+            blob is namespace-scoped: without the workspace secret (or Basic
+            auth) it is not found.
             """
             from .pa_provider import (
                 get_secret_conversation,
                 get_secret_conversation_blob,
             )
 
-            user_id = request.headers.get("x-user-id", "")
+            user_id, workspace_secret, authenticated_user, authorized = secret_identity(request)
+            if not authorized:
+                return web.json_response({"error": "Unauthorized"}, status=401)
             if not user_id:
                 return web.json_response(
                     {"error": "User ID is required"}, status=401
                 )
             conv_id = request.match_info.get("conversation_id", "")
             if request.headers.get("x-raw-blob", "").lower() == "true":
-                blob = get_secret_conversation_blob(user_id, conv_id)
+                blob = get_secret_conversation_blob(
+                    user_id, conv_id, workspace_secret, authenticated_user
+                )
                 if blob is None:
                     return web.json_response(
                         {"error": f"Conversation '{conv_id}' not found"}, status=404
@@ -904,8 +975,9 @@ class MCPServer:
                         "cache-control": "no-store",
                     },
                 )
-            workspace_secret = request.headers.get("x-workspace-secret", "")
-            conv = get_secret_conversation(user_id, conv_id, workspace_secret or None)
+            conv = get_secret_conversation(
+                user_id, conv_id, workspace_secret, authenticated_user
+            )
             if conv is None:
                 return web.json_response(
                     {"error": f"Conversation '{conv_id}' not found"}, status=404
@@ -913,16 +985,20 @@ class MCPServer:
             return web.json_response(conv, headers={"access-control-allow-origin": "*"})
 
         async def handle_secret_conversation_delete(request: web.Request) -> web.Response:
-            """Delete a secret conversation by ID."""
+            """Delete a secret conversation by ID (namespace-scoped)."""
             from .pa_provider import delete_secret_conversation
 
-            user_id = request.headers.get("x-user-id", "")
+            user_id, workspace_secret, authenticated_user, authorized = secret_identity(request)
+            if not authorized:
+                return web.json_response({"error": "Unauthorized"}, status=401)
             if not user_id:
                 return web.json_response(
                     {"error": "User ID is required"}, status=401
                 )
             conv_id = request.match_info.get("conversation_id", "")
-            deleted = delete_secret_conversation(user_id, conv_id)
+            deleted = delete_secret_conversation(
+                user_id, conv_id, workspace_secret, authenticated_user
+            )
             if not deleted:
                 return web.json_response(
                     {"error": f"Conversation '{conv_id}' not found"}, status=404
@@ -935,10 +1011,15 @@ class MCPServer:
         # ── Cross-device workspace secret sharing ───────────────────────────
 
         async def handle_secret_request_create(request: web.Request) -> web.Response:
-            """Create a pending secret-sharing request from a new device."""
+            """Create a pending secret-sharing request from a new device.
+
+            Returns a one-time creator token; polling requires it.
+            """
             from .pa_provider import create_secret_request
 
-            user_id = request.headers.get("x-user-id", "")
+            user_id, _, _, authorized = secret_identity(request)
+            if not authorized:
+                return web.json_response({"error": "Unauthorized"}, status=401)
             if not user_id:
                 return web.json_response(
                     {"error": "User ID is required"}, status=401
@@ -955,25 +1036,32 @@ class MCPServer:
             )
 
         async def handle_secret_request_list(request: web.Request) -> web.Response:
-            """List pending secret-sharing requests (for the online device to confirm)."""
+            """List pending secret-sharing requests (workspace-secret proof)."""
             from .pa_provider import list_secret_requests
 
-            user_id = request.headers.get("x-user-id", "")
+            user_id, workspace_secret, authenticated_user, authorized = secret_identity(request)
+            if not authorized:
+                return web.json_response({"error": "Unauthorized"}, status=401)
             if not user_id:
                 return web.json_response(
                     {"error": "User ID is required"}, status=401
                 )
-            requests_list = list_secret_requests(user_id)
+            try:
+                requests_list = list_secret_requests(
+                    user_id, workspace_secret, authenticated_user
+                )
+            except PermissionError as exc:
+                return web.json_response({"error": str(exc)}, status=403)
             return web.json_response(
                 {"requests": requests_list},
                 headers={"access-control-allow-origin": "*"},
             )
 
         async def handle_secret_request_confirm(request: web.Request) -> web.Response:
-            """Confirm a secret request by sending the workspace secret to the new device."""
+            """Confirm a secret request by sending the workspace secret."""
             from .pa_provider import confirm_secret_request
 
-            user_id = request.headers.get("x-user-id", "")
+            user_id, _, authenticated_user, authorized = secret_identity(request)
             if not user_id:
                 return web.json_response(
                     {"error": "User ID is required"}, status=401
@@ -988,7 +1076,14 @@ class MCPServer:
                 return web.json_response(
                     {"error": "request_id and workspace_secret are required"}, status=400
                 )
-            result = confirm_secret_request(user_id, request_id, workspace_secret)
+            if not authorized and not workspace_secret:
+                return web.json_response({"error": "Unauthorized"}, status=401)
+            try:
+                result = confirm_secret_request(
+                    user_id, request_id, workspace_secret, authenticated_user
+                )
+            except PermissionError as exc:
+                return web.json_response({"error": str(exc)}, status=403)
             if "error" in result:
                 return web.json_response(result, status=404)
             return web.json_response(
@@ -996,31 +1091,52 @@ class MCPServer:
             )
 
         async def handle_secret_request_poll(request: web.Request) -> web.Response:
-            """Poll a secret request to check if it has been confirmed."""
+            """Poll a secret request; requires the creator token header."""
             from .pa_provider import poll_secret_request
 
-            user_id = request.headers.get("x-user-id", "")
+            user_id, _, _, authorized = secret_identity(request)
+            if not authorized:
+                return web.json_response({"error": "Unauthorized"}, status=401)
             if not user_id:
                 return web.json_response(
                     {"error": "User ID is required"}, status=401
                 )
             request_id = request.match_info.get("request_id", "")
-            result = poll_secret_request(user_id, request_id)
+            result = poll_secret_request(
+                user_id,
+                request_id,
+                request.headers.get("x-secret-request-token") or None,
+            )
+            if result.get("status") == "forbidden":
+                return web.json_response(
+                    {"error": "Secret request token is required"}, status=403
+                )
             return web.json_response(
                 result, headers={"access-control-allow-origin": "*"}
             )
 
         async def handle_secret_request_delete(request: web.Request) -> web.Response:
-            """Cancel / delete a secret-sharing request."""
+            """Cancel a secret-sharing request (creator token or secret proof)."""
             from .pa_provider import delete_secret_request
 
-            user_id = request.headers.get("x-user-id", "")
+            user_id, workspace_secret, authenticated_user, authorized = secret_identity(request)
+            if not authorized:
+                return web.json_response({"error": "Unauthorized"}, status=401)
             if not user_id:
                 return web.json_response(
                     {"error": "User ID is required"}, status=401
                 )
             request_id = request.match_info.get("request_id", "")
-            deleted = delete_secret_request(user_id, request_id)
+            try:
+                deleted = delete_secret_request(
+                    user_id,
+                    request_id,
+                    request.headers.get("x-secret-request-token") or None,
+                    workspace_secret,
+                    authenticated_user,
+                )
+            except PermissionError as exc:
+                return web.json_response({"error": str(exc)}, status=403)
             if not deleted:
                 return web.json_response(
                     {"error": "Request not found"}, status=404
@@ -1036,7 +1152,8 @@ class MCPServer:
                     "access-control-allow-origin": "*",
                     "access-control-allow-methods": "POST, GET, OPTIONS",
                     "access-control-allow-headers": (
-                        "Content-Type, Authorization, Mcp-Protocol-Version, "
+                        "Content-Type, Authorization, x-user-id, x-workspace-secret, "
+                        "x-raw-blob, x-secret-request-token, Mcp-Protocol-Version, "
                         "Mcp-Session-Id, Last-Event-ID"
                     ),
                     "access-control-expose-headers": "Mcp-Session-Id",

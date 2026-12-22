@@ -1022,7 +1022,7 @@ class FileListTool(MCPTool):
         workspace_secret = arguments.get("workspace_secret")
         root = get_workspace_dir().resolve()
         if workspace_secret and user_id:
-            workspace = get_secret_workspace_dir(user_id).resolve()
+            workspace = get_secret_workspace_dir(user_id, workspace_secret).resolve()
         else:
             workspace = root
         try:
@@ -1647,7 +1647,7 @@ class FileSearchGlobTool(MCPTool):
         user_id = arguments.get("user_id")
         workspace_secret = arguments.get("workspace_secret")
         root = get_workspace_dir().resolve()
-        workspace = get_secret_workspace_dir(user_id).resolve() if (workspace_secret and user_id) else root
+        workspace = get_secret_workspace_dir(user_id, workspace_secret).resolve() if (workspace_secret and user_id) else root
         try:
             # Filesystem walking is blocking: keep it off the event loop so the
             # MCP server can still answer other requests while it runs.
@@ -1711,7 +1711,7 @@ class GrepSearchTool(MCPTool):
         user_id = arguments.get("user_id")
         workspace_secret = arguments.get("workspace_secret")
         root = get_workspace_dir().resolve()
-        workspace = get_secret_workspace_dir(user_id).resolve() if (workspace_secret and user_id) else root
+        workspace = get_secret_workspace_dir(user_id, workspace_secret).resolve() if (workspace_secret and user_id) else root
         try:
             if is_regexp:
                 try:
