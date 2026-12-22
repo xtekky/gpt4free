@@ -82,7 +82,7 @@ from .test_browser_window import *
 from .test_har import *
 from .test_langfuse_tracing import *
 from .test_google_search import *
-from .test_browsing import TestSpecStream
+from .test_browsing import TestSpecStream, TestSearchApi
 from .test_create_images_provider import *
 from .test_web_search_skip import *
 from .test_locals_provider import *
