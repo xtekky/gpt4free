@@ -274,7 +274,97 @@ _SENSITIVE_HEADERS = {
     "cookie",
     "set-cookie",
     "x-api-key",
+    "x-goog-api-key",
+    "x-secret",
+    "x-workspace-secret",
 }
+# Exact-name lists miss custom secret-bearing headers (x-workspace-secret,
+# x-secret, x-goog-api-key, provider-specific tokens, ...), so any header
+# whose name contains one of these fragments is redacted as well.
+_SENSITIVE_HEADER_FRAGMENTS = (
+    "secret",
+    "token",
+    "api-key",
+    "apikey",
+    "authorization",
+    "auth",
+    "cookie",
+    "credential",
+    "password",
+    "passwd",
+    "session",
+)
+_SENSITIVE_BODY_KEY_FRAGMENTS = (
+    "secret",
+    "token",
+    "api_key",
+    "apikey",
+    "api-key",
+    "authorization",
+    "credential",
+    "password",
+    "passwd",
+)
+_SENSITIVE_QUERY_PARAMS = {"key", "api_key", "apikey", "api-key", "token",
+                           "secret", "access_token", "auth"}
+
+
+def _is_sensitive_header(name: str) -> bool:
+    lowered = name.lower()
+    return lowered in _SENSITIVE_HEADERS or any(
+        fragment in lowered for fragment in _SENSITIVE_HEADER_FRAGMENTS
+    )
+
+
+def _redact_sensitive_body(body: Any) -> Any:
+    """Copy a parsed JSON body with secret-bearing fields redacted."""
+    if isinstance(body, dict):
+        return {
+            key: (
+                "***"
+                if any(
+                    fragment in str(key).lower()
+                    for fragment in _SENSITIVE_BODY_KEY_FRAGMENTS
+                )
+                else _redact_sensitive_body(value)
+            )
+            for key, value in body.items()
+        }
+    if isinstance(body, list):
+        return [_redact_sensitive_body(item) for item in body]
+    return body
+
+
+def _redact_query_string(query: str) -> str:
+    """Redact secret-bearing query parameters (e.g. Gemini's ?key=)."""
+    if not query:
+        return query
+    parts = []
+    for part in query.split("&"):
+        name, sep, _value = part.partition("=")
+        if sep and (
+            name.lower() in _SENSITIVE_QUERY_PARAMS
+            or any(
+                fragment in name.lower()
+                for fragment in ("secret", "token", "credential", "password")
+            )
+        ):
+            parts.append(f"{name}=***")
+        else:
+            parts.append(part)
+    return "&".join(parts)
+
+
+def _redact_url_query(url: str) -> str:
+    if "?" not in url:
+        return url
+    base, _, query = url.partition("?")
+    fragment = ""
+    if "#" in query:
+        query, _, fragment = query.partition("#")
+        fragment = "#" + fragment
+    return f"{base}?{_redact_query_string(query)}{fragment}"
+
 
 _request_log: deque[dict[str, Any]] = deque(maxlen=_MAX_LOG_ENTRIES)
 _log_id_counter: int = 0
@@ -306,7 +396,7 @@ def _request_credits(request: Request) -> Optional[dict[str, Any]]:
 
 def _sanitize_headers(headers: dict[str, Any]) -> dict[str, Any]:
     return {
-        k: ("***" if k.lower() in _SENSITIVE_HEADERS else v) for k, v in headers.items()
+        k: ("***" if _is_sensitive_header(k) else v) for k, v in headers.items()
     }
 
 
@@ -326,9 +416,9 @@ def _record_outgoing_request(entry: dict[str, Any]) -> None:
         or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "method": str(entry.get("method") or "GET").upper(),
         "path": parsed.path or "/",
-        "url": url or None,
+        "url": _redact_url_query(url) or None,
         "host": parsed.netloc or None,
-        "query": parsed.query or None,
+        "query": _redact_query_string(parsed.query) or None,
         "status": entry.get("status") if entry.get("status") is not None else 0,
         "duration_ms": entry.get("duration_ms", 0),
         "user": None,
@@ -502,17 +592,17 @@ def _save_har_entry(
             path = os.path.join(day_dir, f"{base}_{suffix}.har")
             suffix += 1
 
-        req_headers = entry.get("request_headers") or {}
-        resp_headers = entry.get("response_headers") or {}
-        req_text = _body_to_text(request_body)
-        resp_text = _body_to_text(response_body)
+        req_headers = _sanitize_headers(entry.get("request_headers") or {})
+        resp_headers = _sanitize_headers(entry.get("response_headers") or {})
+        req_text = _body_to_text(_redact_sensitive_body(request_body))
+        resp_text = _body_to_text(_redact_sensitive_body(response_body))
         try:
             version = g4f.version.utils.current_version
         except Exception:
             version = ""
         request_entry = {
             "method": entry.get("method"),
-            "url": url,
+            "url": _redact_url_query(url),
             "headers": _headers_to_har(req_headers),
             "cookies": [],
         }
@@ -552,13 +642,18 @@ def _save_har_entry(
         debug.log("Failed to save HAR request log:", e)
         return None
 
-def _save_request_har(request: Request, entry: dict[str, Any]) -> Optional[str]:
+def _save_request_har(
+    request: Request,
+    entry: dict[str, Any],
+    request_body: Any = None,
+    response_body: Any = None,
+) -> Optional[str]:
     """Save an incoming API request/response pair as a HAR file."""
     return _save_har_entry(
         entry,
         str(request.url),
-        entry.get("request_body"),
-        entry.get("response_body"),
+        entry.get("request_body") if request_body is None else request_body,
+        entry.get("response_body") if response_body is None else response_body,
     )
 
 def _read_har_request_body(path: str) -> Any:
@@ -767,6 +862,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 _LOG_SKIP_PREFIXES = ("/api/logs/", "/images/", "/media/", "/thumbnail/", "/dist/", "/.well-known/")
 _LOG_SKIP_EXACT = {"/api/logs", "/logs", "/favicon.ico"}
+# Secret-conversation routes carry workspace secrets and encrypted/private
+# payloads: keep only metadata in the log, never bodies (audit or HAR).
+_SECRET_PATH_PREFIX = "/v1/secret/"
+
+
+def _is_secret_path(path: str) -> bool:
+    return path == "/v1/secret" or path.startswith(_SECRET_PATH_PREFIX)
+
+
 # POST requests that stay in the in-memory request log but are never written
 # to HAR files: MCP tool calls and the GUI's usage reports are frequent,
 # carry workspace/tool payloads, and are not useful for debugging providers.
@@ -899,24 +1003,28 @@ def create_app() -> FastAPI:
         ):
             return await call_next(request)
 
-        qs = f"?{request.url.query}" if request.url.query else ""
+        qs = f"?{_redact_query_string(request.url.query)}" if request.url.query else ""
         user = request.headers.get("x-user", "")
         user_info = f" user={user}" if user else ""
         logger.debug("→ %s %s%s%s", request.method, path, qs, user_info)
 
+        # Bodies enter the in-memory log only on explicit audit opt-in.
         audit_body = os.environ.get("G4F_ENABLE_AUDIT_LOG", "").lower() in ("1", "true", "yes")
+        secret_path = _is_secret_path(path)
         # In debug mode, request/response pairs are saved as HAR files
         # (see _save_request_har) so they can be inspected later.
-        har_log_enabled = g4f.debug.logging and not _skip_file_log(request)
+        har_log_enabled = (
+            g4f.debug.logging and not secret_path and not _skip_file_log(request)
+        )
         har_min_status = _har_log_min_status()
-        capture_body = audit_body or har_log_enabled
+        capture_body = (audit_body or har_log_enabled) and not secret_path
         req_body = None
         if capture_body:
             req_body_bytes = await request.body()
-            req_body = _try_parse_body(
+            req_body = _redact_sensitive_body(_try_parse_body(
                 req_body_bytes, request.headers.get("content-type", ""),
                 request.headers.get("content-encoding", ""),
-            )
+            ))
 
         start = time.monotonic()
         response = await call_next(request)
@@ -934,10 +1042,10 @@ def create_app() -> FastAPI:
                 async for chunk in response.body_iterator:
                     chunks.append(chunk)
                 resp_body_bytes = b"".join(chunks)
-                resp_body = _try_parse_body(
+                resp_body = _redact_sensitive_body(_try_parse_body(
                     resp_body_bytes, resp_content_type,
                     response.headers.get("content-encoding", ""),
-                )
+                ))
                 # Reconstruct response so it can still be sent to the client
                 resp_headers = {
                     k: v
@@ -964,10 +1072,11 @@ def create_app() -> FastAPI:
                         yield chunk
                     # After iteration completes, parse and store the full SSE body
                     raw = b"".join(sse_chunks)
-                    parsed = _try_parse_body(
+                    parsed = _redact_sensitive_body(_try_parse_body(
                         raw, "text/plain", response.headers.get("content-encoding", "")
-                    )
-                    log_entry["response_body"] = parsed
+                    ))
+                    if audit_body:
+                        log_entry["response_body"] = parsed
                     # Streaming errors arrive as 200 responses with error
                     # chunks inside the SSE body – save those HARs too.
                     has_stream_error = _sse_body_has_error(raw)
@@ -976,7 +1085,10 @@ def create_app() -> FastAPI:
                     if har_log_enabled and (
                         response.status_code >= har_min_status or has_stream_error
                     ):
-                        _save_request_har(request, log_entry)
+                        _save_request_har(
+                            request, log_entry,
+                            request_body=req_body, response_body=parsed,
+                        )
 
                 response.body_iterator = tee_iterator()
 
@@ -999,7 +1111,7 @@ def create_app() -> FastAPI:
                 "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                 "method": request.method,
                 "path": path,
-                "query": request.url.query or None,
+                "query": _redact_query_string(request.url.query) or None,
                 "status": response.status_code,
                 "duration_ms": duration_ms,
                 "user": user or None,
@@ -1007,9 +1119,11 @@ def create_app() -> FastAPI:
                 "direction": "incoming",
                 "streaming": is_streaming,
                 "request_headers": _sanitize_headers(dict(request.headers)),
-                "request_body": req_body,
+                # HAR/debug capture alone must not expose bodies via
+                # /api/logs; that requires explicit audit opt-in.
+                "request_body": req_body if audit_body else None,
                 "response_headers": resp_headers_log,
-                "response_body": resp_body,  # None for SSE until iterator completes
+                "response_body": resp_body if audit_body else None,
             }
         )
         _request_log.append(log_entry)
@@ -1019,7 +1133,10 @@ def create_app() -> FastAPI:
         if har_log_enabled and not is_streaming and (
             response.status_code >= har_min_status or body_has_error
         ):
-            _save_request_har(request, log_entry)
+            _save_request_har(
+                request, log_entry,
+                request_body=req_body, response_body=resp_body,
+            )
 
         return response
 
@@ -1108,7 +1225,8 @@ def create_app_with_gui_and_debug() -> FastAPI:
     g4f.debug.logging = True
     AppConfig.dev = True
     AppConfig.gui = True
-    os.environ["G4F_ENABLE_AUDIT_LOG"] = os.environ.get("G4F_ENABLE_AUDIT_LOG", "1")
+    # Audit body logging stays explicit opt-in (G4F_ENABLE_AUDIT_LOG);
+    # GUI+debug (the Docker default) must not enable it implicitly.
     return create_app()
 
 
@@ -1215,6 +1333,51 @@ def _api_key_matches(candidate: Optional[str], expected: str) -> bool:
     )
 
 
+def _is_loopback_client(request: Request) -> bool:
+    host = request.client.host if request.client else ""
+    return host == "::1" or host.startswith("127.")
+
+
+def _logs_access_error(request: Request) -> Optional[JSONResponse]:
+    """Gate /logs and /api/logs*: they expose other requests' metadata
+    (and, with audit opt-in, bodies), so they are admin-only.
+
+    With G4F_API_KEY configured the key is required (the authorization
+    middleware normally enforces it first; this is defense in depth).
+    Without a key, only loopback clients may read or clear logs, matching
+    the /v1/upload_cookies rule. Note a reverse proxy on loopback makes
+    remote clients look local; set G4F_API_KEY in that deployment.
+    """
+    if is_internal_trusted(request.headers):
+        return None
+    api_key = AppConfig.g4f_api_key
+    if api_key:
+        candidate = (
+            request.headers.get("x-api-key")
+            or request.headers.get("x-goog-api-key")
+            or _api_key_from_headers(request.headers)
+        )
+        if getattr(request.state, "g4f_authenticated", False) or _api_key_matches(
+            candidate, api_key
+        ):
+            return None
+        return JSONResponse(
+            {"error": "API key required to access logs"},
+            status_code=HTTP_401_UNAUTHORIZED,
+            headers={"Cache-Control": "no-store"},
+        )
+    if _is_loopback_client(request):
+        return None
+    return JSONResponse(
+        {
+            "error": "Logs require an API key when accessed remotely; "
+            "set G4F_API_KEY or access from localhost"
+        },
+        status_code=HTTP_403_FORBIDDEN,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 class ApiKeyWebSocketMiddleware:
     """Enforce G4F_API_KEY for WebSocket handshakes.
 
@@ -1304,6 +1467,8 @@ class Api:
             api_key = AppConfig.g4f_api_key
             # Requests the backend WebSocket dispatches in-process were
             # authorized at its handshake (ApiKeyWebSocketMiddleware).
+            if is_internal_trusted(request.headers):
+                request.state.g4f_authenticated = True
             if request.method != "OPTIONS" and api_key and not is_internal_trusted(request.headers):
                 try:
                     user_g4f_api_key = await self.get_g4f_api_key(request)
@@ -1332,6 +1497,7 @@ class Api:
                         return ErrorResponse.from_message(
                             e.detail, e.status_code, e.headers
                         )
+                request.state.g4f_authenticated = True
                 request = update_headers(request, user, remove_authorization_header)
             response = await call_next(request)
             return response
@@ -2940,11 +3106,17 @@ class Api:
             return await get_media(filename, request, True)
 
         @self.app.get("/logs", response_class=HTMLResponse)
-        async def logs_inspector() -> RouteResult:
+        async def logs_inspector(request: Request) -> RouteResult:
+            denied = _logs_access_error(request)
+            if denied is not None:
+                return denied
             return HTMLResponse(_LOGS_HTML)
 
         @self.app.get("/api/logs")
-        async def get_logs(limit: int = 500, offset: int = 0) -> RouteResult:
+        async def get_logs(request: Request, limit: int = 500, offset: int = 0) -> RouteResult:
+            denied = _logs_access_error(request)
+            if denied is not None:
+                return denied
             entries = list(_request_log)
             total = len(entries)
             start = max(0, total - limit - offset)
@@ -2961,7 +3133,10 @@ class Api:
             )
 
         @self.app.get("/api/logs/{entry_id}/request-body")
-        async def get_log_request_body(entry_id: int) -> RouteResult:
+        async def get_log_request_body(entry_id: int, request: Request) -> RouteResult:
+            denied = _logs_access_error(request)
+            if denied is not None:
+                return denied
             entry = next(
                 (e for e in reversed(_request_log) if e.get("id") == entry_id),
                 None,
@@ -2978,7 +3153,10 @@ class Api:
             )
 
         @self.app.delete("/api/logs")
-        async def clear_logs() -> RouteResult:
+        async def clear_logs(request: Request) -> RouteResult:
+            denied = _logs_access_error(request)
+            if denied is not None:
+                return denied
             _request_log.clear()
             return JSONResponse({"status": "cleared"})
 
