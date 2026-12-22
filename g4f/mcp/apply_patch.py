@@ -221,6 +221,14 @@ def _apply_patch_python(
         )
 
 
+def _lines_match(lines: list[str], start: int, expected: list[str]) -> bool:
+    """Whether *expected* is found in *lines* at *start*, ignoring line endings."""
+    found = lines[start : start + len(expected)]
+    return [line.rstrip("\r\n") for line in found] == [
+        line.rstrip("\r\n") for line in expected
+    ]
+
+
 def _parse_and_apply_unified_diff(
     original_lines: list[str], diff_text: str
 ) -> Optional[list[str]]:
@@ -228,45 +236,71 @@ def _parse_and_apply_unified_diff(
     Minimal unified diff parser and applier.
     Returns patched lines or None on failure.
     """
-    # Parse hunks from unified diff
-    hunks = re.findall(
-        r"@@ -(\d+),?(\d*) \+(\d+),?(\d*) @@(.*?)(?=@@|\Z)", diff_text, re.DOTALL
-    )
+    # Split the diff into hunks. Only a line that starts with "@@" is a header:
+    # the lines of a hunk are prefixed and may contain "@@" themselves.
+    hunks: list[tuple[re.Match[str], list[str]]] = []
+    for line in diff_text.split("\n"):
+        header = re.match(r"@@ -(\d+),?(\d*) \+(\d+),?(\d*) @@", line)
+        if header:
+            hunks.append((header, []))
+        elif hunks:
+            hunks[-1][1].append(line)
 
     if not hunks:
         return None
 
     result_lines = original_lines.copy()
 
-    for hunk in reversed(hunks):  # Apply in reverse to maintain positions
-        old_start, old_count, new_start, new_count, body = hunk
+    # Apply in reverse to maintain positions
+    for header, body_lines in reversed(hunks):
+        old_start, old_count, new_start, new_count = header.groups()
         old_start = int(old_start) - 1  # Convert to 0-based
         old_count = int(old_count) if old_count else 1
+        new_count = int(new_count) if new_count else 1
+        if old_count == 0:
+            old_start += 1  # A pure insertion goes after the given line
 
         # Parse hunk body
-        body_lines = body.split("\n")[1:]  # Skip first empty line
+        old_lines: list[str] = []
+        new_lines: list[str] = []
         hunk_result = []
 
-        old_pos = old_start
-        for line in body_lines:
-            if not line:
-                continue
-
+        for index, line in enumerate(body_lines):
+            if len(old_lines) >= old_count and len(new_lines) >= new_count:
+                # The hunk is complete, so these are not removed lines but the
+                # signature of `git format-patch` or the header of the next file.
+                if line.rstrip() == "--" or (
+                    line.startswith("--- ")
+                    and "".join(body_lines[index + 1 : index + 2]).startswith("+++ ")
+                ):
+                    break
+            if not line and len(old_lines) < old_count:
+                # Blank context line without its leading space
+                line = " "
             if line.startswith("+"):
+                new_lines.append(line[1:])
                 hunk_result.append(line[1:] + "\n")
             elif line.startswith("-"):
-                old_pos += 1
+                old_lines.append(line[1:])
             elif line.startswith(" "):
+                old_pos = old_start + len(old_lines)
                 if old_pos < len(result_lines):
                     hunk_result.append(result_lines[old_pos])
-                old_pos += 1
-            else:
-                # Context line
-                pass
+                old_lines.append(line[1:])
+                new_lines.append(line[1:])
 
-        # Replace the hunk region
-        end_index = min(old_start + old_count, len(result_lines))
-        result_lines[old_start:end_index] = hunk_result
+        if len(old_lines) != old_count or len(new_lines) != new_count:
+            # The hunk doesn't have the size its header says: the patch was cut
+            # off or is malformed.
+            return None
+
+        if _lines_match(result_lines, old_start, old_lines):
+            result_lines[old_start : old_start + len(old_lines)] = hunk_result
+        elif not new_lines or not _lines_match(
+            result_lines, int(new_start) - 1, new_lines
+        ):
+            # Neither applicable nor already applied: don't guess.
+            return None
 
     return result_lines
 
