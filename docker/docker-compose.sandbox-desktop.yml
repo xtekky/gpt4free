@@ -57,6 +57,11 @@ services:
       # local apps through the API port.
       - G4F_DOMAIN_SUFFIX=${G4F_DOMAIN_SUFFIX:-g4f.local}
       - G4F_DOMAIN_ROUTER=${G4F_DOMAIN_ROUTER:-1}
+      # This image is an agent sandbox, so it explicitly opts in to the
+      # MCP shell tool (container detection alone never enables it).
+      # Over HTTP it still requires G4F_API_KEY or a loopback caller;
+      # set G4F_MCP_SHELL=0 to disable it entirely.
+      - G4F_MCP_SHELL=${G4F_MCP_SHELL:-1}
       # Optional password for the API, noVNC desktop and routed apps. The
       # browser login accepts any username; the password is this key.
       - G4F_API_KEY=${G4F_API_KEY:-}

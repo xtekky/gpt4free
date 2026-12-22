@@ -271,11 +271,24 @@ class Backend_Api(Api):
         async def handle_webmcp_tools() -> Any:
             """WebMCP API endpoint for listing and executing backend tools."""
             try:
-                from g4f.mcp.server import MCPRequest
+                from g4f.config import AppConfig
+                from g4f.mcp.server import (
+                    MCPRequest,
+                    UNAUTHORIZED_ERROR_CODE,
+                    caller_authorized,
+                )
 
+                # Same gate as POST /mcp: privileged exec/write tools need
+                # a valid G4F_API_KEY or a loopback peer, so a keyless
+                # network-exposed GUI does not hand them to remote callers.
+                authorized = caller_authorized(
+                    request.remote_addr,
+                    {key.lower(): value for key, value in request.headers.items()},
+                    AppConfig.g4f_api_key,
+                )
                 mcp_server = _get_webmcp_server()
                 if request.method == "GET":
-                    tool_list = mcp_server.get_tool_list()
+                    tool_list = mcp_server.get_tool_list(authorized=authorized)
                     return jsonify({
                         "protocol": "WebMCP/1.0",
                         "status": "ok",
@@ -294,12 +307,18 @@ class Backend_Api(Api):
                     params=params,
                     origin=request.headers.get("origin", ""),
                     legacy_result=True,
+                    authorized=authorized,
                 )
                 resp = await mcp_server.handle_request(mcp_req)
                 if resp is None:
                     return "", 202
                 if resp.error:
-                    return jsonify({"jsonrpc": "2.0", "id": req_id, "error": resp.error}), 400
+                    status = (
+                        401
+                        if resp.error.get("code") == UNAUTHORIZED_ERROR_CODE
+                        else 400
+                    )
+                    return jsonify({"jsonrpc": "2.0", "id": req_id, "error": resp.error}), status
                 return jsonify({"jsonrpc": "2.0", "id": req_id, "result": resp.result})
             except Exception as e:
                 _log_exception(e)

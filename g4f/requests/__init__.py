@@ -22,6 +22,7 @@ from urllib.parse import urlparse
 
 from .. import debug
 from ..errors import MissingRequirementsError
+from .cleanup import await_cleanup
 # Eager, unlike the names below: this leaf module is cheap, and the
 # package attribute must be the function -- if it were lazy, importing
 # the ``raise_for_status`` submodule (which base_provider does) would
@@ -321,7 +322,9 @@ async def get_args_from_nodriver(
             )
         page = await browser.get(url)
     except:
-        await stop_browser()
+        # Shielded: cancelling the caller (client disconnect) must not
+        # interrupt releasing the shared-browser reference (#3604).
+        await await_cleanup(stop_browser())
         raise
     try:
         user_agent = await page.evaluate(
@@ -349,8 +352,13 @@ async def get_args_from_nodriver(
             "proxy": proxy,
         }
     finally:
-        await page.close()
-        await stop_browser()
+        # Shielded, and stop_browser runs even if closing the page fails
+        # or the caller is cancelled mid-close: otherwise the shared
+        # refcount leaks and the idle timer never starts (#3604).
+        try:
+            await await_cleanup(page.close())
+        finally:
+            await await_cleanup(stop_browser())
 
 async def get_args_from_cdp(
     url: str,
@@ -397,7 +405,7 @@ async def get_args_from_cdp(
             "proxy": proxy,
         }
     finally:
-        await session.close()
+        await await_cleanup(session.close())
 
 
 def merge_cookies(cookies: Optional[Cookies], response: Any) -> Cookies:
@@ -429,30 +437,52 @@ def _make_cdp_on_stop(
     close their page, and an unclosed tab keeps the CDPSession refcount
     above zero so the idle timer (G4F_BROWSER_IDLE_TIMEOUT) never starts
     and the Chrome window stays open forever (#3604).
+
+    The cleanup is shielded from cancellation and ``stopped`` is only set
+    after it succeeds: previously ``stopped`` was set before awaiting, so
+    a cancellation while waiting for the lock or closing tabs (client
+    disconnect during a login wait) leaked the reference and every retry
+    was a no-op — the intermittent form of #3604.
     """
     stopped = False
+    released = False
+    last_browser = None
+    cleanup_task: Optional[asyncio.Task[None]] = None
 
-    async def on_stop() -> None:
-        nonlocal stopped
-        if stopped:
-            return
-        stopped = True
-        last_browser = None
-        async with _shared_cdp_lock:
-            current = _shared_cdp_browsers.get(user_data_dir)
-            if current is not None and current[0] is browser:
-                refcount = current[1] - 1
-                if refcount <= 0:
-                    del _shared_cdp_browsers[user_data_dir]
-                    last_browser = browser
-                    debug.log(f"CDP: Released last browser ref for {user_data_dir}")
-                else:
-                    _shared_cdp_browsers[user_data_dir] = (browser, refcount)
-                    debug.log(f"CDP: Released browser ref (#{refcount} remaining for {user_data_dir})")
+    async def _release() -> None:
+        nonlocal stopped, released, last_browser
+        if not released:
+            async with _shared_cdp_lock:
+                current = _shared_cdp_browsers.get(user_data_dir)
+                if current is not None and current[0] is browser:
+                    refcount = current[1] - 1
+                    if refcount <= 0:
+                        del _shared_cdp_browsers[user_data_dir]
+                        last_browser = browser
+                        debug.log(f"CDP: Released last browser ref for {user_data_dir}")
+                    else:
+                        _shared_cdp_browsers[user_data_dir] = (browser, refcount)
+                        debug.log(f"CDP: Released browser ref (#{refcount} remaining for {user_data_dir})")
+            # The reference is released exactly once; a retry after a
+            # failed browser.stop() resumes closing tabs below without
+            # decrementing again (and stealing another holder's ref).
+            released = True
         if last_browser is not None:
             # Outside the lock: closing tabs releases their CDPSession
             # references, which schedules the idle shutdown.
             await last_browser.stop()
+            last_browser = None
+        stopped = True
+
+    async def on_stop() -> None:
+        nonlocal cleanup_task
+        if stopped:
+            return
+        if cleanup_task is None or cleanup_task.done():
+            # Fresh attempt, or retry after a failed cleanup. A cleanup
+            # still in flight is joined, not duplicated.
+            cleanup_task = asyncio.ensure_future(_release())
+        await await_cleanup(cleanup_task)
 
     return on_stop
 

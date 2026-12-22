@@ -44,7 +44,8 @@ def _app_with_probe() -> TestClient:
         # What a provider call to g4f.space would send from inside a request.
         return {"headers": add_pass_hop("https://g4f.space/api/groq", {})}
 
-    return TestClient(app)
+    # /api/logs is loopback-only without an API key (issue #3654).
+    return TestClient(app, client=("127.0.0.1", 50000))
 
 
 class TestPassServerRequest(unittest.TestCase):

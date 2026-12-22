@@ -49,7 +49,7 @@ default-on feature. The tables note which is which.
 | `G4F_CORS_ORIGINS` | Comma-separated CORS origins, replacing the built-in list (`https://g4f.dev`, `https://g4f.space`, sandbox `*.g4f.local`) | built-in list | `g4f/api/__init__.py` |
 | `G4F_BACKEND_URL` | Fallback backend that missing media files are fetched from (`<url>/media/<file>`) | — | `g4f/api/__init__.py` |
 | `G4F_PROXY_ALLOWED_HOSTS` | Extra hosts (comma-separated) the API's media proxy may fetch from, on top of the built-in allowlist | — | `g4f/api/__init__.py` |
-| `G4F_ENABLE_AUDIT_LOG` | `1`/`true`/`yes`: log request/response bodies. Set to `1` automatically in GUI+debug mode | off | `g4f/api/__init__.py` |
+| `G4F_ENABLE_AUDIT_LOG` | `1`/`true`/`yes`: log request/response bodies in `/api/logs` (secret fields redacted, `/v1/secret/*` bodies never logged). Explicit opt-in only; GUI+debug/Docker do not enable it | off | `g4f/api/__init__.py` |
 | `G4F_HAR_LOG_DIR` | Directory for HAR request logs (debug mode) | `<cache>/request_logs` | `g4f/api/__init__.py` |
 | `G4F_HAR_LOG_MIN_STATUS` | Minimum response status saved as HAR; overrides the debug default | `400`, or `0` (all) in debug mode | `g4f/api/__init__.py` |
 | `G4F_STORE_REQUESTS` | `1`/`true`/`yes`/`on`: store every finished request+response as JSONL under `<cookies>/.requests/` (credentials are never written) | off | `g4f/tools/request_store.py` |
@@ -105,8 +105,8 @@ default-on feature. The tables note which is which.
 | --- | --- | --- | --- |
 | `G4F_DIR` | Workspace directory of the MCP tools and the PA provider loader | `~/.g4f/workspace` | `g4f/mcp/pa_provider.py` |
 | `G4F_SANDBOX` | `1`/`0` (also `true`/`yes`/`on`, `false`/`no`/`off`): force the sandbox/container detection result | auto-detected | `g4f/mcp/sandbox.py` |
-| `G4F_MCP_SAFE_MODE` | Force MCP safe mode on/off with the same boolean values | auto (off in a sandbox, on on a host) | `g4f/mcp/sandbox.py` |
-| `G4F_MCP_SHELL` | Force the MCP `shell_execute` tool on/off | auto (on in a sandbox) | `g4f/mcp/sandbox.py` |
+| `G4F_MCP_SAFE_MODE` | Force MCP safe mode on/off with the same boolean values; `1` also disables `shell_execute` | on (everywhere; container detection never disables it) | `g4f/mcp/sandbox.py` |
+| `G4F_MCP_SHELL` | Explicit opt-in to the MCP `shell_execute` tool (`1` registers it; container detection alone never does). Over HTTP, privileged exec/write tools also require a valid `G4F_API_KEY` or a loopback connection — set `G4F_API_KEY` before exposing the server on a network | off | `g4f/mcp/sandbox.py`, `g4f/mcp/server.py` |
 | `G4F_MCP_BROWSER_IDLE_TIMEOUT` | Seconds the MCP browser tools keep their shared CDP tab open (`0` disables auto-close; invalid/negative/`nan`/`inf` fall back to the default) | `300` | `g4f/mcp/tools.py` |
 | `G4F_MOBILE_MCP` | `1`/`true`/`yes`/`on`: bridge the Android app's native MobileActions MCP server (set by the app) | off | `g4f/mcp/mobile.py`, `g4f/gui/server/mobile_bootstrap.py` |
 | `G4F_MOBILE_MCP_URL` | Endpoint of that native MCP server | `http://127.0.0.1:1338/mcp` | `g4f/mcp/mobile.py`, `g4f/gui/server/mobile_bootstrap.py` |

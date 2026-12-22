@@ -62,7 +62,7 @@ server's (`g4f_*` tools: `file_read`, `file_write`, `replace_string_in_file`,
 
 | `--tools` | MCP server | Shell |
 |-----------|------------|-------|
-| `g4f` (default) | `g4f mcp` over stdio, working in the directory OpenCode was opened in (`G4F_DIR={env:PWD}`) | OpenCode's own on a normal host; g4f `shell_execute` when the MCP server detects a sandbox (container, or `G4F_SANDBOX=1`) |
+| `g4f` (default) | `g4f mcp` over stdio, working in the directory OpenCode was opened in (`G4F_DIR={env:PWD}`) | OpenCode's own on a normal host; g4f `shell_execute` in a sandbox (the harness writes the explicit `G4F_MCP_SHELL=1` opt-in into the local MCP server's environment) or when `G4F_MCP_SHELL=1` is set |
 | `sandbox` | The server's `/mcp` (`--server`), e.g. the sandbox container: tools run there, in its workspace | g4f `shell_execute` when that server offers it (`GET /mcp`), else OpenCode's own |
 | `native` | none | OpenCode's own tools, unchanged |
 

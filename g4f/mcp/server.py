@@ -9,19 +9,26 @@ The server exposes tools for:
 - Image generation
 - Shell / terminal command execution
 
-Sandbox detection (see :mod:`g4f.mcp.sandbox`) decides safe mode: inside a
-detected container/sandbox safe mode is disabled and the shell/terminal
-execution tool is activated; on a normal host install safe mode is enabled.
+Safe mode is on by default and the shell/terminal execution tool requires
+an explicit ``G4F_MCP_SHELL=1`` opt-in; container detection alone never
+enables it (see :mod:`g4f.mcp.sandbox`, issue #3652).  Over HTTP, the
+privileged exec/write tools additionally require an authorized caller:
+a valid ``G4F_API_KEY`` or a loopback connection.
 """
 
 from __future__ import annotations
 
+import base64
+import ipaddress
 import os
 import re
+import secrets
 import sys
 import json
 import asyncio
+import base64
 import hashlib
+import hmac
 from email.utils import formatdate
 from typing import Any, AsyncIterator, Dict, List, Optional, Tuple, Union
 from dataclasses import dataclass
@@ -141,6 +148,12 @@ class MCPRequest:
     origin: Optional[str] = None
     user_id: Optional[str] = None
     workspace_secret: Optional[str] = None
+    #: Whether the caller may use the privileged exec/write tools (see
+    #: ``PRIVILEGED_TOOLS``).  In-process and stdio callers are the local
+    #: user who launched the server, so they default to authorized; HTTP
+    #: transports must set this from :func:`caller_authorized` so an
+    #: unauthenticated remote caller cannot reach those tools.
+    authorized: bool = True
     #: Return the raw tool payload instead of a spec compliant CallToolResult.
     #: Only used by the legacy WebMCP endpoint, which forwards results verbatim.
     legacy_result: bool = False
@@ -195,6 +208,116 @@ def resolve_tool_alias(name: str, arguments: Dict[str, Any]) -> Tuple[str, Dict[
     return target, mapped
 
 
+#: Tools that execute code, write/delete workspace files, drive the
+#: logged-in browser, publish, or act on the paired phone.  Over HTTP they
+#: require an authorized caller (valid ``G4F_API_KEY`` or loopback); an
+#: unauthenticated remote caller neither sees them in ``tools/list`` nor
+#: can call them.  Read/search tools stay available so a keyless local
+#: deployment keeps working as a read-only MCP server.
+PRIVILEGED_TOOLS = frozenset({
+    "shell_execute",
+    "python_execute",
+    "file_write",
+    "file_delete",
+    "apply_patch",
+    "replace_string_in_file",
+    "notebook_create",
+    "polli_publish_app",
+    "browser_evaluate",
+    "browser_navigate",
+    "browser_click_selector",
+    "browser_type_selector",
+    "browser_select_selector",
+    "browser_close",
+    "browsing_execute",
+    # Android on-device actions (g4f.mcp.mobile).
+    "turnOnFlashlight",
+    "turnOffFlashlight",
+    "createContact",
+    "sendEmail",
+    "showLocationOnMap",
+    "openWifiSettings",
+    "createCalendarEvent",
+})
+
+#: JSON-RPC error code for a privileged tool call by an unauthorized
+#: caller; HTTP transports map it to 401.
+UNAUTHORIZED_ERROR_CODE = -32001
+
+
+def is_loopback_peer(peer: Optional[str]) -> bool:
+    """True when ``peer`` (the direct TCP peer, never a forwarded header)
+    is a loopback address."""
+    if not peer:
+        return False
+    try:
+        return ipaddress.ip_address(str(peer).strip()).is_loopback
+    except ValueError:
+        return False
+
+
+def _api_key_candidate(headers: Any) -> Optional[str]:
+    """Extract a candidate G4F API key from request headers."""
+    if headers is None:
+        return None
+    get = headers.get
+    for name in ("g4f-api-key", "x-api-key", "x-goog-api-key"):
+        value = get(name)
+        if value:
+            return str(value)
+    authorization = str(get("authorization") or "")
+    scheme, _, credentials = authorization.partition(" ")
+    credentials = credentials.strip()
+    if not credentials:
+        return None
+    if scheme.lower() == "bearer":
+        return credentials
+    if scheme.lower() == "basic":
+        try:
+            decoded = base64.b64decode(credentials, validate=True).decode("utf-8")
+        except (ValueError, UnicodeDecodeError):
+            return None
+        _, _, password = decoded.partition(":")
+        return password or None
+    return None
+
+
+def caller_authorized(
+    peer: Optional[str], headers: Any, api_key: Optional[str]
+) -> bool:
+    """Whether an HTTP caller may use the privileged MCP tools.
+
+    - Requests the API dispatched in-process (internal trust token) were
+      already authorized at their entry point.
+    - When ``G4F_API_KEY`` is configured, the caller must present it
+      (``Authorization: Bearer …``, Basic password, or ``g4f-api-key`` /
+      ``x-api-key`` header), loopback or not.
+    - Without an API key, only a direct loopback connection is trusted.
+      A published Docker port is *not* loopback from inside the
+      container (the peer is the bridge gateway), so the default
+      keyless Docker deployment denies privileged tools to the network
+      while local single-user use keeps working.  Forwarded headers are
+      never trusted for this decision; behind a reverse proxy, set
+      ``G4F_API_KEY``.
+    """
+    from ..config import is_authenticated, is_internal_trusted
+
+    if headers is not None and (
+        is_internal_trusted(headers) or is_authenticated(headers)
+    ):
+        # Internal dispatch, or the API middleware already validated the
+        # key (it strips the Authorization header, so it stamps a
+        # per-process marker instead).
+        return True
+    expected = str(api_key).strip() if api_key else ""
+    if expected:
+        candidate = _api_key_candidate(headers)
+        return candidate is not None and secrets.compare_digest(
+            str(candidate), expected
+        )
+    return is_loopback_peer(peer)
+
+
 class MCPServer:
     """Model Context Protocol server for gpt4free
 
@@ -208,11 +331,13 @@ class MCPServer:
         Args:
             safe_mode: When ``True`` the server starts in safe mode, where
                 callers cannot expand the Python sandbox module allowlist and
-                listing the workspace root directory is blocked.  When
-                ``None`` (default) safe mode is auto-disabled when the process
-                runs inside a detected sandbox/container.
+                listing the workspace root directory is blocked, and the
+                shell tool is never registered.  When ``None`` (default)
+                safe mode is on unless ``G4F_MCP_SAFE_MODE=0`` opts out;
+                container detection alone never disables it.
         """
         self.sandboxed = detect_sandbox()
+        explicit_safe_mode = safe_mode is True
         if safe_mode is None:
             safe_mode = safe_mode_enabled()
         self.safe_mode = safe_mode
@@ -256,17 +381,22 @@ class MCPServer:
         # Android on-device actions are provided by the app's native MCP
         # server. They stay absent on hosts that do not enable the bridge.
         self.tools.update(get_mobile_tools())
-        # Safe mode (explicit or auto-detected) keeps shell execution disabled.
-        self.shell_enabled = not safe_mode and shell_tool_enabled()
+        # Shell execution requires the explicit G4F_MCP_SHELL=1 opt-in
+        # (shell_tool_enabled); container detection never enables it.
+        # An explicit safe mode (argument, demo mode, --safe) always wins
+        # over the opt-in.  The default safe mode only restricts the
+        # Python allowlist / workspace listing, so the opt-in alone is
+        # enough for local single-user shell use.
+        self.shell_enabled = shell_tool_enabled() and not explicit_safe_mode
         if self.shell_enabled:
-            self.tools["shell_execute"] = ShellExecuteTool()
+            self.tools["shell_execute"] = ShellExecuteTool(safe_mode=False)
         description = (
             "MCP server providing web search, scraping, image generation, "
             "safe Python execution, workspace file management, and "
             "Pollinations app publishing capabilities"
         )
         if self.shell_enabled:
-            description += ", plus shell/terminal command execution (sandbox mode)"
+            description += ", plus shell/terminal command execution (G4F_MCP_SHELL opt-in)"
         self.server_info = {
             "name": "gpt4free-mcp-server",
             "version": "1.0.0",
@@ -276,13 +406,14 @@ class MCPServer:
         }
         self._tool_list_cache: Optional[List[Dict[str, Any]]] = None
 
-    def get_tool_list(self) -> List[Dict[str, Any]]:
+    def get_tool_list(self, authorized: bool = True) -> List[Dict[str, Any]]:
         """Get list of available tools with their schemas.
 
         The registry is immutable for the lifetime of the server, so build the
         schemas once and reuse them. Rebuilding several dozen dictionaries on
         every ``tools/list`` request adds avoidable latency to the MCP tools
-        panel (and to clients that poll it).
+        panel (and to clients that poll it).  Unauthorized callers do not
+        see the privileged exec/write tools at all.
         """
         if self._tool_list_cache is None:
             self._tool_list_cache = [
@@ -293,7 +424,12 @@ class MCPServer:
                 }
                 for name, tool in self.tools.items()
             ]
-        return self._tool_list_cache
+        if authorized:
+            return self._tool_list_cache
+        return [
+            tool for tool in self._tool_list_cache
+            if tool["name"] not in PRIVILEGED_TOOLS
+        ]
 
     async def handle_request(self, request: MCPRequest) -> Optional[MCPResponse]:
         """Handle incoming MCP request.
@@ -324,7 +460,7 @@ class MCPServer:
                 return MCPResponse(jsonrpc="2.0", id=request.id, result=result)
 
             elif method == "tools/list":
-                result = {"tools": self.get_tool_list()}
+                result = {"tools": self.get_tool_list(authorized=request.authorized)}
                 return MCPResponse(jsonrpc="2.0", id=request.id, result=result)
 
             elif method == "tools/call":
@@ -341,12 +477,27 @@ class MCPServer:
                 if tool_name not in self.tools and tool_name in TOOL_ALIASES:
                     tool_name, tool_arguments = resolve_tool_alias(tool_name, tool_arguments)
 
+                if tool_name in PRIVILEGED_TOOLS and not request.authorized:
+                    return MCPResponse(
+                        jsonrpc="2.0",
+                        id=request.id,
+                        error={
+                            "code": UNAUTHORIZED_ERROR_CODE,
+                            "message": (
+                                f"Tool '{tool_name}' requires authorization: "
+                                "present the server's G4F_API_KEY or connect "
+                                "from loopback"
+                            ),
+                        },
+                    )
+
                 if tool_name not in self.tools:
                     message = f"Tool not found: {tool_name}"
-                    if tool_name == "shell_execute" and self.safe_mode:
+                    if tool_name == "shell_execute":
                         message = (
-                            "Tool 'shell_execute' is disabled: the server runs in "
-                            "safe mode"
+                            "Tool 'shell_execute' is disabled: set "
+                            "G4F_MCP_SHELL=1 to opt in (and G4F_API_KEY "
+                            "before exposing it on a network)"
                         )
                     return MCPResponse(
                         jsonrpc="2.0",
@@ -499,6 +650,13 @@ class MCPServer:
                 origin=request_origin(request),
                 user_id=request.headers.get("x-user-id"),
                 workspace_secret=request.headers.get("x-workspace-secret"),
+                # Privileged tools need a valid G4F_API_KEY or a loopback
+                # peer; see caller_authorized.
+                authorized=caller_authorized(
+                    request.remote,
+                    {key.lower(): value for key, value in request.headers.items()},
+                    os.environ.get("G4F_API_KEY"),
+                ),
             )
 
         async def handle_mcp_request(request: web.Request) -> web.Response:
@@ -522,8 +680,15 @@ class MCPServer:
                 if response is None:
                     return web.Response(status=202)
 
+                status = (
+                    401
+                    if response.error
+                    and response.error.get("code") == UNAUTHORIZED_ERROR_CODE
+                    else 200
+                )
                 return web.json_response(
                     response_to_dict(response),
+                    status=status,
                     headers={"access-control-allow-origin": "*"},
                 )
 
@@ -757,6 +922,55 @@ class MCPServer:
                 providers, headers={"access-control-allow-origin": "*"}
             )
 
+        def secret_identity(
+            request: web.Request,
+        ) -> Tuple[str, Optional[str], Optional[str], bool]:
+            """Resolve /v1/secret/* identity from proof, not bare x-user-id.
+
+            Mirrors the API server (#3653): a Basic-auth username validated
+            against the configured API key wins over x-user-id, and storage
+            is namespaced by hash(user_id, workspace_secret) in
+            pa_provider.  When an API key is configured, secret routes
+            additionally require the key, a validated Basic login, the
+            workspace secret, or a secret-request creator token — this
+            standalone server otherwise has no auth layer at all.
+            Returns (user_id, workspace_secret, authenticated_user, authorized).
+            """
+            from ..config import AppConfig
+
+            api_key = AppConfig.g4f_api_key
+            authenticated_user: Optional[str] = None
+            authorization = request.headers.get("Authorization", "")
+            scheme, _, credentials = authorization.partition(" ")
+            if api_key and scheme.lower() == "basic" and credentials:
+                try:
+                    decoded = base64.b64decode(credentials, validate=True).decode(
+                        "utf-8"
+                    )
+                except (ValueError, UnicodeDecodeError):
+                    decoded = ""
+                username, _, password = decoded.partition(":")
+                if username and hmac.compare_digest(password, api_key):
+                    authenticated_user = username
+            workspace_secret = request.headers.get("x-workspace-secret", "") or None
+            user_id = authenticated_user or request.headers.get("x-user-id", "")
+            if not api_key or authenticated_user or workspace_secret:
+                authorized = True
+            elif request.headers.get("x-secret-request-token"):
+                authorized = True
+            else:
+                candidate = (
+                    credentials
+                    if scheme.lower() == "bearer"
+                    else request.headers.get("x-api-key")
+                    or request.headers.get("g4f-api-key")
+                    or ""
+                )
+                authorized = bool(candidate) and hmac.compare_digest(
+                    candidate, api_key
+                )
+            return user_id, workspace_secret, authenticated_user, authorized
+
         async def handle_pa_file(request: web.Request) -> web.Response:
             """Securely serve a workspace file for browser rendering.
 
@@ -774,8 +988,7 @@ class MCPServer:
             from .pa_provider import resolve_workspace_path
 
             file_path = request.match_info.get("file_path", "")
-            user_id = request.headers.get("x-user-id", "")
-            workspace_secret = request.headers.get("x-workspace-secret", "")
+            user_id, workspace_secret, _, _ = secret_identity(request)
             try:
                 resolved, workspace = resolve_workspace_path(
                     file_path, user_id=user_id, workspace_secret=workspace_secret, for_write=False
@@ -812,17 +1025,26 @@ class MCPServer:
                 body=content, content_type=mime.split(";")[0].strip(), headers=headers
             )
 
+        # Secret routes: identity from proof (see secret_identity), creator
+        # token for polling/cancelling secret requests, workspace-secret
+        # proof for listing/confirming them.  Same rules as g4f/api.
         async def handle_secret_conversations_list(request: web.Request) -> web.Response:
-            """List all secret conversations for the authenticated user."""
+            """List all secret conversations for the proved identity."""
             from .pa_provider import list_secret_conversations
 
-            user_id = request.headers.get("x-user-id", "")
+            user_id, workspace_secret, authenticated_user, authorized = secret_identity(request)
+            if not authorized:
+                return web.json_response({"error": "Unauthorized"}, status=401)
             if not user_id:
                 return web.json_response(
                     {"error": "User ID is required"}, status=401
                 )
             return web.json_response(
-                {"conversations": list_secret_conversations(user_id)},
+                {
+                    "conversations": list_secret_conversations(
+                        user_id, workspace_secret, authenticated_user
+                    )
+                },
                 headers={"access-control-allow-origin": "*"},
             )
 
@@ -830,17 +1052,20 @@ class MCPServer:
             """Save a conversation to the user's secret workspace."""
             from .pa_provider import save_secret_conversation
 
-            user_id = request.headers.get("x-user-id", "")
+            user_id, workspace_secret, authenticated_user, authorized = secret_identity(request)
+            if not authorized:
+                return web.json_response({"error": "Unauthorized"}, status=401)
             if not user_id:
                 return web.json_response(
                     {"error": "User ID is required"}, status=401
                 )
-            workspace_secret = request.headers.get("x-workspace-secret", "")
             try:
                 body = await request.json()
             except Exception:
                 return web.json_response({"error": "Invalid JSON body"}, status=400)
-            result = save_secret_conversation(user_id, body, workspace_secret or None)
+            result = save_secret_conversation(
+                user_id, body, workspace_secret, authenticated_user
+            )
             return web.json_response(
                 result, headers={"access-control-allow-origin": "*"}
             )
@@ -849,12 +1074,13 @@ class MCPServer:
             """Sync (upload) multiple conversations to the user's secret workspace."""
             from .pa_provider import save_secret_conversation
 
-            user_id = request.headers.get("x-user-id", "")
+            user_id, workspace_secret, authenticated_user, authorized = secret_identity(request)
+            if not authorized:
+                return web.json_response({"error": "Unauthorized"}, status=401)
             if not user_id:
                 return web.json_response(
                     {"error": "User ID is required"}, status=401
                 )
-            workspace_secret = request.headers.get("x-workspace-secret", "")
             try:
                 body = await request.json()
             except Exception:
@@ -863,7 +1089,9 @@ class MCPServer:
             saved = 0
             errors = []
             for conv in conversations:
-                res = save_secret_conversation(user_id, conv, workspace_secret or None)
+                res = save_secret_conversation(
+                    user_id, conv, workspace_secret, authenticated_user
+                )
                 if res.get("saved"):
                     saved += 1
                 else:
@@ -877,21 +1105,27 @@ class MCPServer:
             """Retrieve a single secret conversation by ID.
 
             End-to-end clients send ``x-raw-blob: true`` to receive the stored
-            ciphertext untouched so they can decrypt it locally.
+            ciphertext untouched so they can decrypt it locally.  The raw
+            blob is namespace-scoped: without the workspace secret (or Basic
+            auth) it is not found.
             """
             from .pa_provider import (
                 get_secret_conversation,
                 get_secret_conversation_blob,
             )
 
-            user_id = request.headers.get("x-user-id", "")
+            user_id, workspace_secret, authenticated_user, authorized = secret_identity(request)
+            if not authorized:
+                return web.json_response({"error": "Unauthorized"}, status=401)
             if not user_id:
                 return web.json_response(
                     {"error": "User ID is required"}, status=401
                 )
             conv_id = request.match_info.get("conversation_id", "")
             if request.headers.get("x-raw-blob", "").lower() == "true":
-                blob = get_secret_conversation_blob(user_id, conv_id)
+                blob = get_secret_conversation_blob(
+                    user_id, conv_id, workspace_secret, authenticated_user
+                )
                 if blob is None:
                     return web.json_response(
                         {"error": f"Conversation '{conv_id}' not found"}, status=404
@@ -904,8 +1138,9 @@ class MCPServer:
                         "cache-control": "no-store",
                     },
                 )
-            workspace_secret = request.headers.get("x-workspace-secret", "")
-            conv = get_secret_conversation(user_id, conv_id, workspace_secret or None)
+            conv = get_secret_conversation(
+                user_id, conv_id, workspace_secret, authenticated_user
+            )
             if conv is None:
                 return web.json_response(
                     {"error": f"Conversation '{conv_id}' not found"}, status=404
@@ -913,16 +1148,20 @@ class MCPServer:
             return web.json_response(conv, headers={"access-control-allow-origin": "*"})
 
         async def handle_secret_conversation_delete(request: web.Request) -> web.Response:
-            """Delete a secret conversation by ID."""
+            """Delete a secret conversation by ID (namespace-scoped)."""
             from .pa_provider import delete_secret_conversation
 
-            user_id = request.headers.get("x-user-id", "")
+            user_id, workspace_secret, authenticated_user, authorized = secret_identity(request)
+            if not authorized:
+                return web.json_response({"error": "Unauthorized"}, status=401)
             if not user_id:
                 return web.json_response(
                     {"error": "User ID is required"}, status=401
                 )
             conv_id = request.match_info.get("conversation_id", "")
-            deleted = delete_secret_conversation(user_id, conv_id)
+            deleted = delete_secret_conversation(
+                user_id, conv_id, workspace_secret, authenticated_user
+            )
             if not deleted:
                 return web.json_response(
                     {"error": f"Conversation '{conv_id}' not found"}, status=404
@@ -935,10 +1174,15 @@ class MCPServer:
         # ── Cross-device workspace secret sharing ───────────────────────────
 
         async def handle_secret_request_create(request: web.Request) -> web.Response:
-            """Create a pending secret-sharing request from a new device."""
+            """Create a pending secret-sharing request from a new device.
+
+            Returns a one-time creator token; polling requires it.
+            """
             from .pa_provider import create_secret_request
 
-            user_id = request.headers.get("x-user-id", "")
+            user_id, _, _, authorized = secret_identity(request)
+            if not authorized:
+                return web.json_response({"error": "Unauthorized"}, status=401)
             if not user_id:
                 return web.json_response(
                     {"error": "User ID is required"}, status=401
@@ -955,25 +1199,32 @@ class MCPServer:
             )
 
         async def handle_secret_request_list(request: web.Request) -> web.Response:
-            """List pending secret-sharing requests (for the online device to confirm)."""
+            """List pending secret-sharing requests (workspace-secret proof)."""
             from .pa_provider import list_secret_requests
 
-            user_id = request.headers.get("x-user-id", "")
+            user_id, workspace_secret, authenticated_user, authorized = secret_identity(request)
+            if not authorized:
+                return web.json_response({"error": "Unauthorized"}, status=401)
             if not user_id:
                 return web.json_response(
                     {"error": "User ID is required"}, status=401
                 )
-            requests_list = list_secret_requests(user_id)
+            try:
+                requests_list = list_secret_requests(
+                    user_id, workspace_secret, authenticated_user
+                )
+            except PermissionError as exc:
+                return web.json_response({"error": str(exc)}, status=403)
             return web.json_response(
                 {"requests": requests_list},
                 headers={"access-control-allow-origin": "*"},
             )
 
         async def handle_secret_request_confirm(request: web.Request) -> web.Response:
-            """Confirm a secret request by sending the workspace secret to the new device."""
+            """Confirm a secret request by sending the workspace secret."""
             from .pa_provider import confirm_secret_request
 
-            user_id = request.headers.get("x-user-id", "")
+            user_id, _, authenticated_user, authorized = secret_identity(request)
             if not user_id:
                 return web.json_response(
                     {"error": "User ID is required"}, status=401
@@ -988,7 +1239,14 @@ class MCPServer:
                 return web.json_response(
                     {"error": "request_id and workspace_secret are required"}, status=400
                 )
-            result = confirm_secret_request(user_id, request_id, workspace_secret)
+            if not authorized and not workspace_secret:
+                return web.json_response({"error": "Unauthorized"}, status=401)
+            try:
+                result = confirm_secret_request(
+                    user_id, request_id, workspace_secret, authenticated_user
+                )
+            except PermissionError as exc:
+                return web.json_response({"error": str(exc)}, status=403)
             if "error" in result:
                 return web.json_response(result, status=404)
             return web.json_response(
@@ -996,31 +1254,52 @@ class MCPServer:
             )
 
         async def handle_secret_request_poll(request: web.Request) -> web.Response:
-            """Poll a secret request to check if it has been confirmed."""
+            """Poll a secret request; requires the creator token header."""
             from .pa_provider import poll_secret_request
 
-            user_id = request.headers.get("x-user-id", "")
+            user_id, _, _, authorized = secret_identity(request)
+            if not authorized:
+                return web.json_response({"error": "Unauthorized"}, status=401)
             if not user_id:
                 return web.json_response(
                     {"error": "User ID is required"}, status=401
                 )
             request_id = request.match_info.get("request_id", "")
-            result = poll_secret_request(user_id, request_id)
+            result = poll_secret_request(
+                user_id,
+                request_id,
+                request.headers.get("x-secret-request-token") or None,
+            )
+            if result.get("status") == "forbidden":
+                return web.json_response(
+                    {"error": "Secret request token is required"}, status=403
+                )
             return web.json_response(
                 result, headers={"access-control-allow-origin": "*"}
             )
 
         async def handle_secret_request_delete(request: web.Request) -> web.Response:
-            """Cancel / delete a secret-sharing request."""
+            """Cancel a secret-sharing request (creator token or secret proof)."""
             from .pa_provider import delete_secret_request
 
-            user_id = request.headers.get("x-user-id", "")
+            user_id, workspace_secret, authenticated_user, authorized = secret_identity(request)
+            if not authorized:
+                return web.json_response({"error": "Unauthorized"}, status=401)
             if not user_id:
                 return web.json_response(
                     {"error": "User ID is required"}, status=401
                 )
             request_id = request.match_info.get("request_id", "")
-            deleted = delete_secret_request(user_id, request_id)
+            try:
+                deleted = delete_secret_request(
+                    user_id,
+                    request_id,
+                    request.headers.get("x-secret-request-token") or None,
+                    workspace_secret,
+                    authenticated_user,
+                )
+            except PermissionError as exc:
+                return web.json_response({"error": str(exc)}, status=403)
             if not deleted:
                 return web.json_response(
                     {"error": "Request not found"}, status=404
@@ -1036,7 +1315,8 @@ class MCPServer:
                     "access-control-allow-origin": "*",
                     "access-control-allow-methods": "POST, GET, OPTIONS",
                     "access-control-allow-headers": (
-                        "Content-Type, Authorization, Mcp-Protocol-Version, "
+                        "Content-Type, Authorization, x-user-id, x-workspace-secret, "
+                        "x-raw-blob, x-secret-request-token, Mcp-Protocol-Version, "
                         "Mcp-Session-Id, Last-Event-ID"
                     ),
                     "access-control-expose-headers": "Mcp-Session-Id",
@@ -1106,10 +1386,10 @@ def main(
         http: If True, use HTTP transport instead of stdio
         host: Host to bind HTTP server to (only used when http=True)
         port: Port to bind HTTP server to (only used when http=True)
-        safe: True forces safe mode, False forces it off; ``None`` (default)
-            auto-detects sandboxing — inside a container/sandbox safe mode is
-            disabled automatically and the shell/terminal execution tool is
-            activated, while a normal host install uses safe mode.
+        safe: True forces safe mode (and disables the shell tool), False
+            forces it off; ``None`` (default) keeps safe mode on unless
+            ``G4F_MCP_SAFE_MODE=0``.  The shell tool additionally requires
+            the ``G4F_MCP_SHELL=1`` opt-in in every environment.
     """
     server = MCPServer(safe_mode=safe, github_token=os.environ.get("GITHUB_TOKEN"))
     sys.stderr.write(

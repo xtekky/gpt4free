@@ -33,6 +33,7 @@ from ...requests.cdp_browser import cdp
 from ..base_provider import AsyncAuthedProvider, ProviderModelMixin
 from ...typing import AsyncResult, Messages, Cookies, MediaListType
 from ...requests.raise_for_status import raise_for_status
+from ...requests.cleanup import await_cleanup
 from ...requests import StreamSession
 from ...requests import get_nodriver_session
 from ...image import ImageRequest, to_image, to_bytes, detect_file_type
@@ -1635,7 +1636,10 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
             try:
                 await cls._nodriver_auth_page(page)
             finally:
-                await page.close()
+                # Shielded: a client disconnect cancelling the login wait
+                # must not interrupt closing the page, or its reference
+                # leaks and Chrome stays open (#3604).
+                await await_cleanup(page.close())
 
     @classmethod
     async def _session_access_token(cls, page: Any) -> str | None:
