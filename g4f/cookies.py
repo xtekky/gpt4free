@@ -19,6 +19,7 @@ BROWSERS: List[Any]
 has_browser_cookie3: bool
 has_platformdirs: bool
 BrowserCookieError: type[Exception]
+user_config_dir: Any
 
 _LAZY_BROWSER_NAMES = frozenset(
     {"BROWSERS", "has_browser_cookie3", "has_platformdirs", "BrowserCookieError"}
@@ -31,14 +32,14 @@ def _load_browsers() -> None:
     if _browsers_loaded:
         return
     _browsers_loaded = True
-    user_config_dir: Any = None
     try:
-        from platformdirs import user_config_dir
+        from platformdirs import user_config_dir as _user_config_dir
 
         has_platformdirs = True
     except ImportError:
-        user_config_dir = None
+        _user_config_dir = None  # type: ignore[assignment]
         has_platformdirs = False
+    globals()["user_config_dir"] = _user_config_dir
     globals()["has_platformdirs"] = has_platformdirs
     try:
         from browser_cookie3 import (
