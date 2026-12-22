@@ -1,0 +1,210 @@
+[build-system]
+requires = ["setuptools>=64", "setuptools-scm>=8", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "g4f"
+dynamic = ["version"]
+description = "The official gpt4free repository | various collection of powerful language models"
+readme = { file = "README.md", content-type = "text/markdown" }
+authors = [
+    { name = "Tekky", email = "support@g4f.ai" }
+]
+urls = { "Source Code" = "https://github.com/xtekky/gpt4free", "Bug Tracker" = "https://github.com/xtekky/gpt4free/issues" }
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Operating System :: Unix",
+    "Operating System :: MacOS :: MacOS X",
+    "Operating System :: Microsoft :: Windows",
+]
+keywords = [
+    "gpt4free",
+    "gpt4free.js",
+    "javascript",
+    "npm",
+    "browser",
+    "gpt",
+    "chatgpt",
+    "deepseek",
+    "openai",
+    "ai",
+    "client",
+    "sdk",
+    "free",
+    "gpt-4",
+    "gpt-4o",
+    "chat",
+    "api",
+    "text",
+    "generation",
+    "image",
+    "in-browser",
+    "frontend",
+    "alternative",
+    "library",
+    "nodejs",
+    "prompt",
+    "engineering",
+    "chatbot",
+    "integration",
+]
+dependencies = [
+    "requests",
+    "aiohttp>=3.14.4",
+    "brotli>=1.2.1",
+    "pycryptodome",
+    "nest-asyncio2",
+]
+
+[project.optional-dependencies]
+all = [
+    "requests",
+    "pycryptodome",
+    "curl_cffi>=0.6.2",
+    "aiohttp>=3.14.4",
+    "certifi",
+    "nest-asyncio2",
+    "werkzeug",
+    "pillow",
+    "platformdirs",
+    "fastapi",
+    "uvicorn",
+    "websockets",
+    "flask[async]",
+    "brotli",
+    "beautifulsoup4",
+    "setuptools",
+    "python-multipart",
+    "a2wsgi",
+    "python-dotenv",
+    "ddgs",
+    "numpy",
+    "cryptography",
+    "wasmtime",
+    "pystray",
+    "aiohttp_socks",
+    "markitdown[all]",
+    "lxml==6.2.0",
+]
+min = [
+    "requests",
+    "aiohttp>=3.14.4",
+    "brotli>=1.2.1",
+    "pycryptodome",
+    "nest-asyncio2",
+]
+slim = [
+    "requests",
+    "pycryptodome",
+    "curl_cffi>=0.6.2",
+    "aiohttp>=3.14.4",
+    "certifi",
+    "nest-asyncio2",
+    "werkzeug",
+    "pillow",
+    "fastapi",
+    "uvicorn",
+    "websockets",
+    "flask[async]",
+    "brotli",
+    "beautifulsoup4",
+    "aiohttp_socks",
+    "cryptography",
+    "python-multipart",
+    "a2wsgi",
+    "pypdf2",
+    "python-docx",
+    "python-dotenv",
+    "ddgs",
+    "pystray",
+]
+image = [
+    "pillow",
+    "cairosvg",
+    "beautifulsoup4",
+]
+api = [
+    "loguru",
+    "fastapi",
+    "uvicorn",
+    "websockets",
+    "python-multipart",
+    "a2wsgi",
+]
+gui = [
+    "werkzeug",
+    "flask[async]",
+    "beautifulsoup4",
+    "pillow",
+]
+search = [
+    "beautifulsoup4",
+    "pillow",
+    "ddgs",
+]
+local = [
+    "gpt4all",
+]
+files = [
+    "beautifulsoup4",
+    "markitdown[all]",
+]
+tray = [
+    "pystray",
+    "pillow",
+    "cairosvg",
+    "python-xlib; sys_platform == 'linux'",
+]
+tracing = [
+    "langfuse",
+]
+wasmtime = [
+    "wasmtime",
+    "numpy",
+]
+# DuckDuckGo's JavaScript challenge, solved in-process. Optional: g4f falls
+# back to Node.js on PATH. Kept out of "all" because pythonmonkey depends on
+# pminit, an sdist whose build runs npm, so without Node.js installed (most
+# Windows machines, the g4f.exe launcher) the whole "g4f[all]" install fails.
+duckduckgo = [
+    "pythonmonkey",
+]
+
+[project.scripts]
+g4f = "g4f.cli:main"
+g4f-mcp = "g4f.mcp.server:main"
+g4f-tray = "g4f.tray:_tray_main"
+anondrop = "tools.anondrop:main"
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.packages.find]
+include = ["g4f*", "tools*"]
+
+[tool.setuptools.package-data]
+g4f = ["providers.json", "py.typed"]
+
+# The version comes from the git tag (v9.2.6 -> 9.2.6). Release builds set
+# SETUPTOOLS_SCM_PRETEND_VERSION; trees without .git (Docker, Android)
+# fall back to 0.0.0 (g4f.version still prefers G4F_VERSION at runtime).
+[tool.setuptools_scm]
+fallback_version = "0.0.0"
+
+# Strict typing: `mypy` (config below) checks the whole package in strict
+# mode, with no per-module exemptions. Keep it that way: fix new errors
+# rather than adding [[tool.mypy.overrides]] with ignore_errors.
+[tool.mypy]
+python_version = "3.10"
+files = ["g4f"]
+strict = true
+ignore_missing_imports = true
+warn_unused_configs = true
+# The check installs only mypy, so third-party classes and decorators
+# (FastAPI, markitdown, langchain, ...) are Any: subclassing or decorating
+# with them says nothing about g4f's own code.
+disallow_subclassing_any = false
+disallow_untyped_decorators = false
+

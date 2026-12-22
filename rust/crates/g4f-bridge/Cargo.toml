@@ -1,0 +1,14 @@
+[package]
+name = "g4f-bridge"
+description = "Runs the untouched Python providers of gpt4free behind an async Rust API"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+g4f-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+thiserror.workspace = true

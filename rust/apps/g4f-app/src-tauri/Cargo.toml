@@ -1,0 +1,27 @@
+[package]
+name = "g4f-app"
+version = "0.1.0"
+description = "gpt4free app for Android and desktop (Tauri 2, Rust core)"
+edition = "2021"
+license = "GPL-3.0"
+
+[lib]
+name = "g4f_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+futures = "0.3"
+g4f-client = { path = "../../../crates/g4f-client" }
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "s"
+strip = true
+panic = "abort"
