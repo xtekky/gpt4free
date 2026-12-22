@@ -3,6 +3,7 @@
 import unittest
 
 from g4f.files import secure_filename
+from g4f.tools.files import get_filename_from_url
 
 
 class SecureFilenameTests(unittest.TestCase):
@@ -32,6 +33,34 @@ class SecureFilenameTests(unittest.TestCase):
 
     def test_max_length_is_respected_for_reserved_names(self):
         self.assertLessEqual(len(secure_filename("CON", max_length=8)), 8)
+
+
+class UrlFilenameTests(unittest.TestCase):
+    INVALID_ON_WINDOWS = '<>:"/\\|?*'
+
+    def test_name_has_no_character_windows_rejects(self):
+        for url in (
+            "https://en.wikipedia.org/wiki/Help:Contents",
+            "http://localhost:8080/docs/index.html",
+            "https://example.com/a*b/c|d",
+        ):
+            with self.subTest(url=url):
+                name = get_filename_from_url(url)
+                self.assertFalse(set(name) & set(self.INVALID_ON_WINDOWS), name)
+                self.assertTrue(name.endswith(".md"))
+
+    def test_plain_urls_keep_their_name(self):
+        self.assertTrue(
+            get_filename_from_url("https://example.com/docs/index.html").startswith(
+                "example.com+docs_index.html+"
+            )
+        )
+
+    def test_urls_that_differ_only_in_invalid_characters_keep_distinct_names(self):
+        self.assertNotEqual(
+            get_filename_from_url("https://example.com/a:b"),
+            get_filename_from_url("https://example.com/a?b"),
+        )
 
 
 if __name__ == "__main__":
