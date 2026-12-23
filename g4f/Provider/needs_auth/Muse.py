@@ -19,13 +19,13 @@ from ... import debug
 def _zstd_decompressor() -> Any:
     """Streaming zstd decoder: stdlib on 3.14+, else ``zstandard``."""
     try:
-        from compression import zstd  # type: ignore[import-not-found]
+        from compression import zstd
 
         return zstd.ZstdDecompressor()
     except ImportError:
         pass
     try:
-        import zstandard  # type: ignore[import-not-found]
+        import zstandard
 
         return zstandard.ZstdDecompressor().decompressobj()
     except ImportError:
@@ -74,6 +74,7 @@ def parse_protobuf(data: bytes) -> list[tuple[int, Any]]:
     while pos < len(data):
         key, pos = _read_varint(data, pos)
         number, wire = key >> 3, key & 7
+        value: Any
         if wire == 0:
             value, pos = _read_varint(data, pos)
         elif wire == 2:
