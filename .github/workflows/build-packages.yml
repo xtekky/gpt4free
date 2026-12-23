@@ -18,7 +18,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       is_release: ${{ steps.version.outputs.is_release }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Determine version
         id: version
         run: |
@@ -44,9 +44,9 @@ jobs:
     runs-on: ubuntu-latest
     needs: prepare
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.x"
       - name: Install build tools
@@ -63,7 +63,7 @@ jobs:
           python -m twine check dist/*
           ls -la dist/
       - name: Upload PyPI package artifact (combined)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: pypi-package
           path: dist/
@@ -74,12 +74,12 @@ jobs:
           done
         shell: bash
       - name: Upload wheel artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: pypi-wheel
           path: dist/*.whl
       - name: Upload sdist artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: pypi-sdist
           path: dist/*.tar.gz
@@ -90,7 +90,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: prepare
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-unknown-linux-gnu,aarch64-unknown-linux-gnu,x86_64-apple-darwin,aarch64-apple-darwin,x86_64-pc-windows-gnu
@@ -141,7 +141,7 @@ jobs:
           package x86_64-pc-windows-gnu ".exe" zip
           ls -la dist-g4f-rs/
       - name: Upload g4f-rs artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: g4f-rs
           path: dist-g4f-rs/*
@@ -155,7 +155,7 @@ jobs:
     env:
       NDK_VERSION: "27.2.12479018"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -230,7 +230,7 @@ jobs:
           "$BT/apksigner" sign --ks release.jks --ks-pass "pass:$KEYSTORE_PASSWORD" --ks-key-alias "$KEY_ALIAS" --key-pass "pass:$KEY_PASSWORD" --out g4f-app.apk aligned.apk
           "$BT/apksigner" verify g4f-app.apk
       - name: Upload g4f-app Android APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: g4f-app-android-apk
           path: g4f-app.apk
@@ -244,18 +244,18 @@ jobs:
     runs-on: ubuntu-latest
     needs: prepare
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
           # The android-arm64 cross-build needs -checklinkname=0 for anet,
           # which is only available in Go 1.23+.
-          go-version: "1.23"
+          go-version: "1.26"
           cache-dependency-path: g4f-go/go.mod
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
-          python-version: "3.11"
+          python-version: "3.15.3"
       - name: Install tooling
         run: |
           python -m pip install --upgrade pip
@@ -282,7 +282,7 @@ jobs:
           G4F_VERSION: ${{ needs.prepare.outputs.version }}
         run: ./build-all.sh
       - name: Upload g4f-go executables (combined)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: g4f-go
           path: g4f-go/dist/*
@@ -294,37 +294,37 @@ jobs:
           done
         shell: bash
       - name: Upload g4f-go windows-amd64
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: g4f-go-windows-amd64
           path: g4f-go/dist/g4f-go-*-windows-amd64.zip
           if-no-files-found: error
       - name: Upload g4f-go linux-amd64
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: g4f-go-linux-amd64
           path: g4f-go/dist/g4f-go-*-linux-amd64.zip
           if-no-files-found: error
       - name: Upload g4f-go linux-arm64
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: g4f-go-linux-arm64
           path: g4f-go/dist/g4f-go-*-linux-arm64.zip
           if-no-files-found: error
       - name: Upload g4f-go darwin-arm64
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: g4f-go-darwin-arm64
           path: g4f-go/dist/g4f-go-*-darwin-arm64.zip
           if-no-files-found: error
       - name: Upload g4f-go darwin-amd64
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: g4f-go-darwin-amd64
           path: g4f-go/dist/g4f-go-*-darwin-amd64.zip
           if-no-files-found: error
       - name: Upload g4f-go android-arm64
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: g4f-go-android-arm64
           path: g4f-go/dist/g4f-go-*-android-arm64.zip
@@ -340,18 +340,18 @@ jobs:
     runs-on: ubuntu-24.04-arm
     needs: build-g4f-go
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
-          python-version: '3.12'
+          python-version: '3.15.3'
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Download g4f-go executables
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: g4f-go
           path: g4f-go/dist
@@ -372,7 +372,7 @@ jobs:
           python3 -c 'import json; print(json.load(open("app/src/main/assets/container/catalog.json"))["g4f"]["prebuilt"])'
 
       - name: Upload container prebundle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: android-container-prebundle
           # Common root app/src/main/assets/container is stripped, so the
@@ -402,7 +402,7 @@ jobs:
     env:
       G4F_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -411,7 +411,7 @@ jobs:
           distribution: 'temurin'
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.11'  # Chaquopy builds with the app's Python (3.11)
 
@@ -443,7 +443,7 @@ jobs:
           echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/26.3.11579264" >> "$GITHUB_ENV"
 
       - name: Download g4f-go executables
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: g4f-go
           path: g4f-go/dist
@@ -504,7 +504,7 @@ jobs:
       # refuses to install without it. Build and copy the prebundle first so
       # the assets are merged into the APK with a matching checksum.
       - name: Download container prebundle for the APK
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: android-container-prebundle
           path: projects/android/app/src/main/assets/container
@@ -593,7 +593,7 @@ jobs:
           ls -la ../../dist-android/
 
       - name: Upload Android APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: g4f-android-apk
           path: dist-android/*.apk
@@ -604,7 +604,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: prepare
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Package browser extension
         env:
@@ -618,7 +618,7 @@ jobs:
           unzip -l "dist-extension/g4f-browser-extension-${G4F_VERSION}.zip" | head -20
 
       - name: Upload browser extension artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: g4f-browser-extension
           path: dist-extension/*.zip
@@ -631,7 +631,7 @@ jobs:
     if: needs.prepare.outputs.is_release == 'true'
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
       - name: Set up QEMU
         uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
       - name: Set up Docker Buildx
@@ -699,40 +699,40 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Download PyPI artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: pypi-package
           path: ./release/pypi
       - name: Download g4f-go artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: g4f-go
           path: ./release/g4f-go
       - name: Download individual g4f-go platform artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           path: ./release/g4f-go/individual
           pattern: g4f-go-*
           merge-multiple: true
       - name: Download g4f-rs artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: g4f-rs
           path: ./release/g4f-rs
       - name: Download Android APK artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: g4f-android-apk
           path: ./release/android
       - name: Download g4f-app Android APK artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: g4f-app-android-apk
           path: ./release/g4f-app-android
       - name: Download browser extension artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: g4f-browser-extension
           path: ./release/extension
@@ -831,7 +831,7 @@ jobs:
   #     id-token: write
   #   steps:
   #     - name: Download PyPI artifacts
-  #       uses: actions/download-artifact@v4
+  #       uses: actions/download-artifact@v7
   #       with:
   #         name: pypi-package
   #         path: dist/

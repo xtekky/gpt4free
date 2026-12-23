@@ -18,60 +18,60 @@
   },
   "runtime": {
     "curl": {
-      "version": "8.23.0",
+      "version": "8.24.0",
       "source": "stunnel/static-curl (musl, embedded CA bundle)",
       "license": "MIT",
       "packages": {
         "arm64-v8a": {
-          "url": "https://github.com/stunnel/static-curl/releases/download/8.23.0-1/curl-linux-aarch64-musl-8.23.0-1.tar.xz",
-          "sha256": "e20f26e5b87c1883608f286f86bdabf39d3b8556e8a8e75dfe205e14bd206199",
-          "bytes": 4333584,
-          "binary_sha256": "3a7c6818343f1b5184047bb484cb3cff7d5ede35a2713a6ef61030b422d8d6fc"
+          "url": "https://github.com/stunnel/static-curl/releases/download/8.24.0/curl-linux-aarch64-musl-8.24.0.tar.xz",
+          "sha256": "1ff775b469c890c308c60aa00ce4f1cd418540087ec505ddf3b918515b9c1fe0",
+          "bytes": 4364088,
+          "binary_sha256": "da4d3e5d72771f45c864a72fb90c4bbd283339acd5a113a08066de74821c7da4"
         },
         "x86_64": {
-          "url": "https://github.com/stunnel/static-curl/releases/download/8.23.0-1/curl-linux-x86_64-musl-8.23.0-1.tar.xz",
-          "sha256": "2e0c54ba696afd0df1e899e4344fa63d53d73107f9ac08173314d9be85bc76fd",
-          "bytes": 4209788,
-          "binary_sha256": "715f85aae6d9caeca203f7c1f8697b02193c53f8dd6112d54647f0777290f23e"
+          "url": "https://github.com/stunnel/static-curl/releases/download/8.24.0/curl-linux-x86_64-musl-8.24.0.tar.xz",
+          "sha256": "baedef270fcafd7aa5cbf45a53848ac50d8ad26478a205bc1eb5c0c79155b7a6",
+          "bytes": 4263948,
+          "binary_sha256": "1163713151c5c50a9c0bca1dfc3d9a1789d84fd99177ef81c94fbc6a1b1a885c"
         }
       }
     },
     "novnc": {
-      "version": "1.6.0",
+      "version": "1.7.0",
       "license": "MIT",
-      "url": "https://github.com/novnc/noVNC/archive/refs/tags/v1.6.0.tar.gz",
-      "sha256": "5066103959ef4e9b10f37e5a148627360dd8414e4cf8a7db92bdbd022e728aaa",
-      "bytes": 724137
+      "url": "https://github.com/novnc/noVNC/archive/refs/tags/v1.7.0.tar.gz",
+      "sha256": "b1003a11b6e6e8d8f7f5e5586daae7f8ca651d8aee0aa155ff9ac841c48f52c6",
+      "bytes": 726728
     },
     "proot": {
-      "version": "5.1.107.104",
+      "version": "5.1.107.105",
       "license": "GPL-2.0-or-later",
       "packages": {
         "arm64-v8a": {
-          "url": "https://packages.termux.dev/apt/termux-main/pool/main/p/proot/proot_5.1.107.104_aarch64.deb",
-          "sha256": "deecd14c8f2e05f2235d9edddc211ba288033091e10dbc06c0619a5af6f064db",
-          "bytes": 116360
+          "url": "https://packages.termux.dev/apt/termux-main/pool/main/p/proot/proot_5.1.107.105_aarch64.deb",
+          "sha256": "da329490a50b9708d3be17357013cb3cd1c20b84c1849b51d437cb19ea2b1439",
+          "bytes": 116476
         },
         "x86_64": {
-          "url": "https://packages.termux.dev/apt/termux-main/pool/main/p/proot/proot_5.1.107.104_x86_64.deb",
-          "sha256": "4d921259207f8eb12e454771de21591427233a8a06cdd1352a33673d658d0eef",
-          "bytes": 128736
+          "url": "https://packages.termux.dev/apt/termux-main/pool/main/p/proot/proot_5.1.107.105_x86_64.deb",
+          "sha256": "34ffe5451db21351365202c4932b0713d668628c34aad4a04046fe2dacc9e388",
+          "bytes": 128880
         }
       }
     },
     "libtalloc": {
-      "version": "2.5.0",
+      "version": "2.6.0",
       "license": "GPL-3.0-or-later",
       "packages": {
         "arm64-v8a": {
-          "url": "https://packages.termux.dev/apt/termux-main/pool/main/libt/libtalloc/libtalloc_2.5.0_aarch64.deb",
-          "sha256": "556591f43bb773ad8777e1a29522640866a55f95dab71914418b94a8c58ad5a7",
-          "bytes": 34036
+          "url": "https://packages.termux.dev/apt/termux-main/pool/main/libt/libtalloc/libtalloc_2.6.0_aarch64.deb",
+          "sha256": "9e1a28ccd53d96cf3f45ee51275f006f642cada4ee551dc38a1a96d4978d753d",
+          "bytes": 34444
         },
         "x86_64": {
-          "url": "https://packages.termux.dev/apt/termux-main/pool/main/libt/libtalloc/libtalloc_2.5.0_x86_64.deb",
-          "sha256": "b8c6d95f20075dc1f9ec6573575b2444e8d526e48e0d8d6d5cf4e071e6e06530",
-          "bytes": 34536
+          "url": "https://packages.termux.dev/apt/termux-main/pool/main/libt/libtalloc/libtalloc_2.6.0_x86_64.deb",
+          "sha256": "55769ac31bb6ff4ac4ef3df9e12d4d78a48ac788047d3b45581bdcf577c93fff",
+          "bytes": 34944
         }
       }
     },

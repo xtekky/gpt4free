@@ -124,7 +124,7 @@ create its `/var/lib/dpkg/status-old` backup.
    extracted immediately; otherwise a setup session runs
    `provision-desktop.sh`. It delegates the apt work to the shared
    `install-desktop.sh`, which is also used by the Polli sandbox bootstrap.
-   At build time `prepare_novnc.py` unpacks pinned noVNC 1.6.0, layers the
+   At build time `prepare_novnc.py` unpacks pinned noVNC 1.7.0, layers the
    sandbox-desktop landing page/touch controls on top and runs
    `novnc-brand.sh`, so the APK carries a **complete g4f-branded client** —
    not just an overlay. The full tree replaces `/usr/share/novnc`, including
