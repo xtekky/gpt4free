@@ -348,6 +348,52 @@ class AndroidContainerCatalogTests(unittest.TestCase):
             with self.subTest(needle=needle):
                 self.assertIn(needle, activity)
 
+    def test_update_invalidates_stale_container(self):
+        # After an app update that bumped catalog assets (e.g. libtalloc),
+        # the old marker still counted as installed, so the stale extracted
+        # libraries were reused and only clear-data recovered. The marker
+        # now holds the catalog fingerprint and reset clears stale state.
+        catalog = (JAVA / "ContainerCatalog.java").read_text(encoding="utf-8")
+        manager = (JAVA / "ContainerManager.java").read_text(encoding="utf-8")
+        service = (JAVA / "ContainerService.java").read_text(encoding="utf-8")
+        self.assertIn("public final String fingerprint;", catalog)
+        self.assertIn("fingerprint(rootfs, proot, libtalloc, libandroidShmem,",
+                      catalog)
+        self.assertIn("catalog.fingerprint.equals(readStamp(installedMarker))",
+                      manager)
+        self.assertIn('writeFile(installedMarker, catalog.fingerprint + "\\n");',
+                      manager)
+        self.assertIn("public boolean hasStaleInstall()", manager)
+        self.assertIn("container outdated after app update", manager)
+        for needle in ("deleteRecursively(downloads);",
+                       "deleteRecursively(scripts);",
+                       "deleteRecursively(binDir);",
+                       "deleteRecursively(temp);",
+                       "Os.lstat(file.getAbsolutePath())"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, manager)
+
+    def test_install_recognized_after_reinstall(self):
+        # Reinstall reported "ready" while isInstalled() was false (lost
+        # bin/sh symlink or missing PRoot libs), so every start looped on
+        # "install the container first". Install now repairs the shell
+        # link, verifies itself, and errors name the missing piece.
+        manager = (JAVA / "ContainerManager.java").read_text(encoding="utf-8")
+        service = (JAVA / "ContainerService.java").read_text(encoding="utf-8")
+        activity = (JAVA / "ContainerActivity.java").read_text(encoding="utf-8")
+        for needle in ("public String installProblem()",
+                       "private void repairShellLink()",
+                       "repairShellLink();",
+                       '"Install incomplete: " + problem',
+                       "PRoot native libraries missing from the APK"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, manager)
+        # java.nio.file.Files is API 26+; minSdk 24 must not touch it.
+        self.assertNotIn("Files.readAllBytes", manager)
+        self.assertNotIn("Files.isSymbolicLink", manager)
+        self.assertIn("notInstalledMessage()", service)
+        self.assertNotIn("Install the container first", service + activity)
+
     def test_provisioning_output_is_logged(self):
         # A download that stalls on a phone must leave evidence behind, and a
         # failed script must keep its own exit status (pipefail, not tee's).
@@ -968,6 +1014,15 @@ class AndroidContainerCatalogTests(unittest.TestCase):
         # have buffered part of the body before the blank header line.
         self.assertIn("byte[] body = readExactly(reader, length)", server)
         self.assertIn("private static byte[] readExactly(Reader reader, int length)", server)
+
+        # Local llama.cpp: the container backend reaches the app-owned
+        # llama-server through the bind-mounted socket directory and
+        # triggers its start through the mobile MCP tool.
+        self.assertIn('add("startLocalLlm"', actions)
+        self.assertIn("LocalLlm.ensureRunningAsync()", actions)
+        self.assertIn(":/g4f-llama", manager)
+        self.assertIn('"LLAMACPP_SOCKET=/g4f-llama/llama.sock"', manager)
+        self.assertIn('"LLAMACPP_MODEL="', manager)
 
         # The seven Google AI Edge Gallery actions keep their exact names.
         for name in ("turnOnFlashlight", "turnOffFlashlight", "createContact",
