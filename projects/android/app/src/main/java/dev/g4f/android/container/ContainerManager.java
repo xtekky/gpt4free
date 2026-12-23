@@ -178,6 +178,26 @@ public final class ContainerManager {
         }
     }
 
+    /** Drop apt lists shipped inside the overlays. They are a snapshot from
+     *  overlay build time: bookworm-security's InRelease is only valid for
+     *  a week, so weeks later every apt operation that touches the stale
+     *  lists fails with "Release file ... is expired" until a successful
+     *  apt-get update replaces them. The suites themselves are live
+     *  (deb.debian.org bookworm/bookworm-updates/bookworm-security), so
+     *  deleting the snapshot and letting the first update fetch fresh
+     *  lists is enough; no Valid-Until check needs weakening. */
+    private void clearStaleAptLists() {
+        File lists = new File(rootfs, "var/lib/apt/lists");
+        File[] entries = lists.listFiles();
+        if (entries == null) return;
+        for (File entry : entries) {
+            if (!"auxfiles".equals(entry.getName())
+                    && !"lock".equals(entry.getName())) {
+                deleteRecursively(entry);
+            }
+        }
+    }
+
     /** True when a previous install exists but predates this catalog. */
     public boolean hasStaleInstall() {
         return !isInstalled()
@@ -311,6 +331,7 @@ public final class ContainerManager {
             // re-apply our /desktop relay launcher after extracting it.
             writeLaunchers();
             repairShellLink();
+            clearStaleAptLists();
             writeFile(installedMarker, catalog.fingerprint + "\n");
             // Never report ready for an install isInstalled() rejects:
             // that looped reinstall -> "install the container first".
@@ -759,10 +780,15 @@ public final class ContainerManager {
                     continue;
                 }
                 if (entry.isDirectory()) {
-                    // A stale symlink here must not redirect mkdirs() outside the rootfs.
-                    target.delete();
-                    target.mkdirs();
-                    chmod(target, entry.getMode());
+                    // Keep a symlink-to-directory (bin -> usr/bin): deleting
+                    // it would replace the link with an empty real directory.
+                    // resolveSafeChild canonicalized the parent inside the
+                    // rootfs, so mkdirs() cannot escape through it either.
+                    if (!isSymlink(target)) {
+                        target.delete();
+                        target.mkdirs();
+                        chmod(target, entry.getMode());
+                    }
                 } else if (entry.isSymbolicLink()) {
                     // Debian images use absolute links like /bin/more. On Android
                     // those would escape the rootfs, so store them as equivalent
@@ -788,10 +814,17 @@ public final class ContainerManager {
                         Log.w("g4f-container", "Skipping path-escaping hardlink target: " + entry.getLinkName());
                         continue;
                     }
-                    try {
-                        Os.link(linkTarget.getAbsolutePath(), target.getAbsolutePath());
-                    } catch (Exception ignored) {
+                    // link(2) on a symlink hard-links the link itself, whose
+                    // relative target may not resolve from this directory;
+                    // copy through it instead.
+                    if (isSymlink(linkTarget)) {
                         copyFile(linkTarget, target);
+                    } else {
+                        try {
+                            Os.link(linkTarget.getAbsolutePath(), target.getAbsolutePath());
+                        } catch (Exception ignored) {
+                            copyFile(linkTarget, target);
+                        }
                     }
                 } else if (entry.isFile()) {
                     target.getParentFile().mkdirs();
@@ -835,11 +868,24 @@ public final class ContainerManager {
     }
 
     private static File resolveSafeChild(File destinationRoot, String relativeName) throws IOException {
-        File candidate = new File(destinationRoot, relativeName).getCanonicalFile();
-        if (!candidate.toPath().startsWith(destinationRoot.toPath())) {
+        // Canonicalize only the parent, never the final component. The
+        // overlays overlap (base and desktop both ship libbrotli1, gnutls,
+        // ...): canonicalizing an existing symlink entry such as
+        // libbrotlidec.so.1 resolved through it to libbrotlidec.so.1.0.9,
+        // the extractor then deleted that real file and recreated the link
+        // on top of it as a self-loop, and the following file entry was
+        // skipped because canonicalizing the loop throws. Xvnc then died
+        // with "libbrotlidec.so.1: cannot open shared object file: Error 40"
+        // (ELOOP). The parent may still contain in-rootfs symlinks
+        // (lib -> usr/lib); its canonical form must stay inside the root.
+        File lexical = new File(destinationRoot, relativeName);
+        File parent = lexical.getParentFile();
+        File canonicalParent = parent == null
+                ? destinationRoot : parent.getCanonicalFile();
+        if (!canonicalParent.toPath().startsWith(destinationRoot.toPath())) {
             throw new IOException("Archive entry escapes destination: " + relativeName);
         }
-        return candidate;
+        return new File(canonicalParent, lexical.getName());
     }
 
     /** Split a path into safe segments, resolving "." and ".." lexically. */

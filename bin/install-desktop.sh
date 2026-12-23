@@ -45,6 +45,11 @@ clear_apt_locks() {
 
 repair_state() {
     clear_apt_locks
+    # Overlay-shipped apt lists expire (bookworm-security InRelease is
+    # valid one week); apt then rejects them before update can refresh.
+    # Drop the snapshot; the update below fetches fresh live lists.
+    find /var/lib/apt/lists -mindepth 1 -maxdepth 1 \
+        ! -name auxfiles ! -name lock -exec rm -rf {} + 2>/dev/null || true
     write_resolv
     dpkg --configure -a || true
     apt-get -f install -y || true

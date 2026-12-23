@@ -28,8 +28,18 @@ clear_apt_locks() {
     rm -f /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/cache/apt/archives/lock
 }
 
+# The overlays ship apt lists from their build date; bookworm-security's
+# InRelease expires a week later, after which apt rejects the stale lists
+# ("Release file ... is expired") before update can replace them. Drop the
+# snapshot so the update below fetches fresh lists from the live suites.
+clear_stale_apt_lists() {
+    find /var/lib/apt/lists -mindepth 1 -maxdepth 1 \
+        ! -name auxfiles ! -name lock -exec rm -rf {} + 2>/dev/null || true
+}
+
 log "repairing dpkg state"
 clear_apt_locks
+clear_stale_apt_lists
 write_resolv
 dpkg --configure -a || true
 write_resolv
