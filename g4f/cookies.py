@@ -32,12 +32,18 @@ def _load_browsers() -> None:
     if _browsers_loaded:
         return
     _browsers_loaded = True
+    # ``Any`` (matching the module-level ``user_config_dir``): the
+    # fallback is ``None``, and in the mypy-only CI environment
+    # ``platformdirs`` is not installed, so the import is ``Any``
+    # there and a ``type: ignore`` on the fallback would be unused.
+    _user_config_dir: Any
     try:
-        from platformdirs import user_config_dir as _user_config_dir
+        from platformdirs import user_config_dir as _platformdirs_user_config_dir
 
+        _user_config_dir = _platformdirs_user_config_dir
         has_platformdirs = True
     except ImportError:
-        _user_config_dir = None  # type: ignore[assignment]
+        _user_config_dir = None
         has_platformdirs = False
     globals()["user_config_dir"] = _user_config_dir
     globals()["has_platformdirs"] = has_platformdirs
