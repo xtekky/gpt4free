@@ -1176,3 +1176,38 @@ class DesktopExitTest(unittest.TestCase):
         self.assertIn("desktopLogTail", manager)
         self.assertIn("tee /g4f-scripts/desktop.log", service)
         self.assertIn("manager.desktopLogTail()", service)
+
+    def test_overlay_extraction_does_not_loop_shared_symlinks(self):
+        # Base and desktop overlays both ship libbrotli1/gnutls/... .
+        # Canonicalizing the final path component resolved an existing
+        # libbrotlidec.so.1 symlink to libbrotlidec.so.1.0.9, deleted the
+        # real file and recreated the link on top of it as a self-loop;
+        # Xvnc died with "libbrotlidec.so.1 ... Error 40" (ELOOP). Only
+        # the parent may be canonicalized, and containers extracted by
+        # the old code must be invalidated via the format version.
+        manager = (JAVA / "ContainerManager.java").read_text(encoding="utf-8")
+        catalog = (JAVA / "ContainerCatalog.java").read_text(encoding="utf-8")
+        self.assertIn("Canonicalize only the parent", manager)
+        self.assertIn("parent.getCanonicalFile()", manager)
+        self.assertNotIn(
+            "new File(destinationRoot, relativeName).getCanonicalFile()",
+            manager)
+        self.assertIn("if (!isSymbolicLink(target))", manager)
+        self.assertIn("CONTAINER_FORMAT", catalog)
+        self.assertIn("digest.update(CONTAINER_FORMAT", catalog)
+
+    def test_stale_apt_lists_cleared(self):
+        # Overlays ship apt lists from build time; bookworm-security's
+        # InRelease expires after a week and apt then rejects the stale
+        # lists. Install and provisioning clear them; the live bookworm
+        # suites stay (no Valid-Until weakening, no trixie mix).
+        manager = (JAVA / "ContainerManager.java").read_text(encoding="utf-8")
+        self.assertIn("clearStaleAptLists();", manager)
+        self.assertIn('"var/lib/apt/lists"', manager)
+        provision = (ASSETS / "scripts" / "provision-base.sh").read_text(encoding="utf-8")
+        self.assertIn("clear_stale_apt_lists", provision)
+        installer = (REPO / "bin" / "install-desktop.sh").read_text(
+            encoding="utf-8")
+        self.assertIn("/var/lib/apt/lists", installer)
+        for text in (manager, provision, installer):
+            self.assertNotIn("Check-Valid-Until=false", text)

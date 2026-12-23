@@ -82,9 +82,17 @@ public final class ContainerCatalog {
                 prebuilt, desktopPrebuilt);
     }
 
+    /** Bump when extraction semantics change, so containers extracted by
+     *  the old code are invalidated instead of reused. v2: tar extraction
+     *  no longer canonicalizes the final path component, which turned
+     *  overlapping overlay symlinks (libbrotlidec.so.1, ...) into
+     *  self-loops (ELOOP) and broke the desktop. */
+    private static final String CONTAINER_FORMAT = "container-format-2\n";
+
     private static String fingerprint(Asset... assets) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            digest.update(CONTAINER_FORMAT.getBytes(StandardCharsets.UTF_8));
             for (Asset asset : assets) {
                 String line = asset == null ? "-\n"
                         : asset.url + " " + asset.sha256 + "\n";
