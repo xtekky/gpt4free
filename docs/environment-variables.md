@@ -363,7 +363,7 @@ and `G4F_MEDIA_PROVIDER` are documented above.
 | `ANONDROP_KEY_FILE` | Path of the stored AnonDrop account key | `$XDG_CONFIG_HOME/anondrop/key` or `~/.config/anondrop/key` | `tools/anondrop.py` |
 | `XDG_CONFIG_HOME` | Config home for the AnonDrop key file | `~/.config` | `tools/anondrop.py` |
 | `APPDATA` | Windows config-dir base when `~/.g4f` does not exist | `~/AppData/Roaming` | `g4f/config.py` |
-| `G4F_DEBUG` | Any value: debug output in the Rust bridge's Python worker | off | `rust/crates/g4f-bridge/python/g4f_bridge_worker.py` |
+| `G4F_DEBUG` | `1`/`true`/`yes`/`on`: debug logging for the API/GUI server (same as `--debug`, incl. uvicorn log level); any value: debug output in the Rust bridge's Python worker. Colored logs: `FORCE_COLOR=1` forces, `NO_COLOR` disables, otherwise TTY detection | off | `g4f/api/__init__.py`, `rust/crates/g4f-bridge/python/g4f_bridge_worker.py` |
 | `G4F_BRIDGE_BENCH` | Any value: enables the bridge worker's `bench_stream` op | off | `rust/crates/g4f-bridge/python/g4f_bridge_worker.py` |
 | `G4F_TEST_WORKERS` | pytest-xdist worker count for the unit-test runner | `auto` | `etc/unittest/run.py` |
 | `G4F_LIVE` | Any value: enables the live update script (git fetch/reset/pull) | off (exits) | `etc/tool/update.py` |

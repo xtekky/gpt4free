@@ -169,5 +169,9 @@ except ImportError:
 # test_qwen_auth and test_models_cache were registered by the
 # overnight/fixes-2026-12-15 and openai-template-models-cache branches.
 from .test_env_docs_drift import *
+try:
+    from .test_native_status import *
+except ImportError:
+    pass
 
 unittest.main()

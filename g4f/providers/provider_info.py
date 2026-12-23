@@ -13,28 +13,104 @@ from typing import Any
 from .any_provider import AnyProvider
 
 
+def normalize_version(version: Any) -> str | None:
+    """Return a version string without a leading ``v`` (e.g. ``v8.8.3`` -> ``8.8.3``).
+
+    Anything that is not a string (``None`` in the native binary, where
+    no package metadata is bundled, or a stray list from a provider)
+    becomes ``None``: strictly-typed consumers converting ``Any`` to
+    ``str`` must never receive a list here.
+    """
+    if not isinstance(version, str) or not version:
+        return None
+    return version[1:] if version.startswith("v") else version
+
+
+def normalize_model_names(models: Any) -> list[str]:
+    """Coerce a provider ``get_models()`` result to ``list[str]``.
+
+    Providers return ``Any`` in practice: lists of strings, dicts keyed
+    by model id, lists of ``{"id": ...}`` dicts, grouped/nested lists,
+    or a bare string. Returning those verbatim into a ``list[str]``
+    slot raises ``TypeError: expected str, got 'list'`` in
+    pyaot-compiled code (native binary, /backend-api/v2/status).
+    """
+    if models is None:
+        return []
+    if isinstance(models, str):
+        return [models]
+    if isinstance(models, dict):
+        return [str(key) for key in models]
+    names: list[str] = []
+    try:
+        iterator = iter(models)
+    except TypeError:
+        return [str(models)]
+    for item in iterator:
+        if isinstance(item, str):
+            names.append(item)
+        elif isinstance(item, dict):
+            model_id = item.get("id") or item.get("name")
+            if isinstance(model_id, str):
+                names.append(model_id)
+            elif isinstance(item.get("models"), (list, tuple, dict)):
+                names.extend(normalize_model_names(item["models"]))
+        elif isinstance(item, (list, tuple)):
+            names.extend(normalize_model_names(item))
+        elif item is not None:
+            names.append(str(item))
+    return names
+
+
+def _str_or_none(value: Any) -> str | None:
+    """Coerce a provider class attribute to ``str | None``.
+
+    Provider attributes are untyped ``Any`` at runtime; a provider that
+    sets e.g. ``label`` to a list must not leak a list into the JSON
+    registry, where strictly-typed (pyaot-compiled) consumers converting
+    ``Any`` to ``str`` raise ``TypeError: expected str, got 'list'``.
+    """
+    if value is None or isinstance(value, str):
+        return value
+    return str(value)
+
+
+def _int_flag(value: Any) -> int:
+    """``live`` is an int flag (0/1) in providers.json, not a bool."""
+    return 1 if value else 0
+
+
+def _count(value: Any) -> int:
+    try:
+        return len(value)
+    except TypeError:
+        return 0
+
+
 def provider_info(provider: Any) -> dict[str, Any]:
+    name = _str_or_none(getattr(provider, "__name__", None)) or ""
     return {
-        "name": provider.__name__,
-        "label": getattr(provider, "label", provider.__name__),
-        "parent": getattr(provider, "parent", None),
-        "image": len(getattr(provider, "image_models", [])),
-        "audio": len(getattr(provider, "audio_models", [])),
-        "video": len(getattr(provider, "video_models", [])),
+        "name": name,
+        "label": _str_or_none(getattr(provider, "label", name)) or name,
+        "parent": _str_or_none(getattr(provider, "parent", None)),
+        "image": _count(getattr(provider, "image_models", [])),
+        "audio": _count(getattr(provider, "audio_models", [])),
+        "video": _count(getattr(provider, "video_models", [])),
         "vision": getattr(provider, "default_vision_model", None) is not None,
-        "nodriver": getattr(provider, "use_nodriver", False),
-        "hf_space": getattr(provider, "hf_space", False),
+        "nodriver": bool(getattr(provider, "use_nodriver", False)),
+        "hf_space": bool(getattr(provider, "hf_space", False)),
         "active_by_default": False
         if provider.active_by_default is None
-        else provider.active_by_default,
-        "auth": provider.needs_auth,
-        "login_url": getattr(provider, "login_url", None),
-        "live": provider.live,
+        else bool(provider.active_by_default),
+        "auth": bool(provider.needs_auth),
+        "login_url": _str_or_none(getattr(provider, "login_url", None)),
+        "live": _int_flag(provider.live),
         "login": hasattr(provider, "login"),
     }
 
 
 def with_any_provider(providers: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    providers = [p for p in providers if isinstance(p, dict)]
     if any(provider.get("name") == AnyProvider.__name__ for provider in providers):
         return providers
     return [provider_info(AnyProvider), *providers]

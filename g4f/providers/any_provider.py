@@ -115,7 +115,11 @@ class AnyModelProviderMixin(ProviderModelMixin):
     video_models = video_models
     models_count = models_count
     models = list(model_map.keys())
-    model_map: dict[str, dict[str, str]] = model_map
+    # Values are a model name or, for alias-list providers
+    # (CohereForAI_C4AI_Command), a list of names to choose from.
+    # Annotating dict[str, str] made pyaot's Any-conversion check
+    # raise "expected str, got 'list'" on the native binary.
+    model_map: dict[str, dict[str, Any]] = model_map
     model_aliases = model_aliases
     parents: dict[str, list[str]] = parents
 
@@ -675,6 +679,8 @@ class AnyProvider(DefaultProvider):
 
 # Clean model names function
 def clean_name(name: str) -> str:
+    if not isinstance(name, str):
+        return ""
     name = name.split("/")[-1].split(":")[0].lower()
     # Date patterns
     name = re.sub(r"-\d{4}-\d{2}-\d{2}", "", name)

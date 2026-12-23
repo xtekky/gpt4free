@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 import json
 import asyncio
 import inspect
@@ -1044,7 +1045,12 @@ def create_app() -> FastAPI:
 
         resp_headers_log = _sanitize_headers(dict(response.headers))
         if capture_body:
-            if not is_streaming:
+            # Mounted WSGI (GUI) responses can carry body_iterator=None
+            # under the native binary; iterating it raised
+            # "object of type NoneType is not async iterable" on /chat/.
+            if capture_body and getattr(response, "body_iterator", None) is None:
+                capture_body = False
+            if not is_streaming and capture_body:
                 chunks: list[bytes] = []
                 async for chunk in response.body_iterator:
                     chunks.append(chunk)
@@ -1065,7 +1071,7 @@ def create_app() -> FastAPI:
                     headers=resp_headers,
                     media_type=response.media_type,
                 )
-            else:
+            elif capture_body:
                 # Tee the streaming iterator: forward chunks to client AND accumulate for log
                 sse_chunks: list[bytes] = []
                 orig_iterator = response.body_iterator
@@ -3580,13 +3586,17 @@ def run_api(
     use_colors: Optional[bool] = None,
     **kwargs: Any,
 ) -> None:
+    # G4F_DEBUG=1 enables debug logging without the --debug flag
+    # (the native binary is usually started with no arguments).
+    debug = debug or g4f.debug.env_flag("G4F_DEBUG")
+    if debug:
+        g4f.debug.logging = True
+    use_colors = g4f.debug.resolve_use_colors(use_colors)
+    g4f.debug.configure_logging(debug, use_colors)
     print(
-        f"Starting server... [g4f v-{g4f.version.utils.current_version}]"
+        f"Starting server... [g4f v-{g4f.version.utils.current_version or 'unknown'}]"
         + (" (debug)" if debug else "")
     )
-
-    if use_colors is None:
-        use_colors = debug
 
     if bind is not None:
         host, port = bind.split(":")
@@ -3613,6 +3623,8 @@ def run_api(
         method = "create_app_debug" if debug else "create_app"
 
     uvicorn_options: dict[str, Any] = {
+        "log_level": "debug" if debug else "info",
+        "access_log": True,
         "timeout_keep_alive": 65,
         "backlog": 2048,
         # Avoid hanging forever on shutdown when a long-running request (e.g.
