@@ -45,12 +45,12 @@ jobs:
     # Native arm64: the prebundle's Docker RUN steps would run under QEMU on x86.
     runs-on: ubuntu-24.04-arm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - uses: actions/setup-go@v5
         with:
           # The android-arm64 cross-build needs -checklinkname=0 (Go 1.23+).
-          go-version: "1.23"
+          go-version: "1.26"
           cache-dependency-path: g4f-go/go.sum
 
       - name: Build g4f-go launchers (Linux)
@@ -70,10 +70,10 @@ jobs:
             projects/android/app/src/main/assets/container/prebuilt-tgz/${{ env.OVERLAY }}
           key: android-prebundle-v1-${{ hashFiles('projects/android/prepare_prebuilt.py', 'projects/android/prepare_proot.py', 'projects/android/prepare_ca_bundle.py', 'projects/android/app/src/main/assets/container/**', 'g4f-go/**/*.go', 'g4f-go/go.sum', 'g4f-go/bundle/**', 'g4f-go/polli/assets/**', 'g4f-go/build-all.sh') }}
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         if: steps.overlay.outputs.cache-hit != 'true'
         with:
-          python-version: "3.12"
+          python-version: "3.15.3"
 
       - uses: docker/setup-buildx-action@v3
         if: steps.overlay.outputs.cache-hit != 'true'
@@ -89,7 +89,7 @@ jobs:
           test -s "app/src/main/assets/container/prebuilt-tgz/${OVERLAY}"
 
       - name: Upload g4f-go launchers
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: g4f-go-linux
           path: |
@@ -99,7 +99,7 @@ jobs:
           retention-days: 1
 
       - name: Upload container prebundle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: android-container-prebundle
           path: |
@@ -114,14 +114,14 @@ jobs:
     needs: prebundle
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - uses: actions/setup-java@v4
         with:
           java-version: "17"
           distribution: temurin
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"  # Chaquopy builds with the app's Python (3.11)
 
@@ -145,12 +145,12 @@ jobs:
           sdkmanager "${packages[@]}"
           echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: g4f-go-linux
           path: g4f-go/dist
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: android-container-prebundle
           path: projects/android/app/src/main/assets/container
@@ -194,7 +194,7 @@ jobs:
               print(f"verified bundled overlay {path}")
           PY
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: g4f-android-apk
           path: projects/android/app/build/outputs/apk/release/*.apk

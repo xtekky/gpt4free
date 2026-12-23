@@ -18,16 +18,16 @@ jobs:
     name: Test (server, CLI, core)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
-          python-version: "3.12"
+          python-version: "3.15.3"
       - name: Install Python provider requirements
         run: pip install -r requirements-min.txt
       - name: cargo test
@@ -60,7 +60,7 @@ jobs:
   #         - { os: windows-latest, target: x86_64-pc-windows-msvc, ext: ".exe" }
   #   runs-on: ${{ matrix.os }}
   #   steps:
-  #     - uses: actions/checkout@v4
+  #     - uses: actions/checkout@v6
   #     - uses: dtolnay/rust-toolchain@stable
   #       with:
   #         targets: ${{ matrix.target }}
@@ -70,7 +70,7 @@ jobs:
   #     - name: Build
   #       working-directory: rust
   #       run: cargo build --release --target ${{ matrix.target }} -p g4f-cli
-  #     - uses: actions/upload-artifact@v4
+  #     - uses: actions/upload-artifact@v6
   #       with:
   #         name: g4f-${{ matrix.target }}
   #         path: rust/target/${{ matrix.target }}/release/g4f${{ matrix.ext }}
@@ -82,7 +82,7 @@ jobs:
   #   env:
   #     NDK_VERSION: "27.2.12479018"
   #   steps:
-  #     - uses: actions/checkout@v4
+  #     - uses: actions/checkout@v6
   #     - uses: actions/setup-java@v4
   #       with:
   #         distribution: temurin
@@ -144,7 +144,7 @@ jobs:
   #         "$BT/zipalign" -f -p 4 "$APK" aligned.apk
   #         "$BT/apksigner" sign --ks release.jks --ks-pass "pass:$KEYSTORE_PASSWORD" --ks-key-alias "$KEY_ALIAS" --key-pass "pass:$KEY_PASSWORD" --out g4f-app.apk aligned.apk
   #         "$BT/apksigner" verify g4f-app.apk
-  #     - uses: actions/upload-artifact@v4
+  #     - uses: actions/upload-artifact@v6
   #       with:
   #         name: g4f-app-android
   #         path: g4f-app.apk

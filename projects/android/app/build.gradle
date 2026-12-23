@@ -318,8 +318,8 @@ dependencies {
     implementation 'androidx.appcompat:appcompat:1.6.1'
     implementation 'androidx.webkit:webkit:1.8.0'
     // Debian rootfs (.tar.gz) and Termux runtime packages (.deb -> ar -> data.tar.xz).
-    implementation 'org.apache.commons:commons-compress:1.26.2'
-    implementation 'org.tukaani:xz:1.9'
+    implementation 'org.apache.commons:commons-compress:1.28.0'
+    implementation 'org.tukaani:xz:1.13'
 }
 
 ['Debug', 'Release'].each { variant ->
