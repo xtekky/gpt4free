@@ -332,7 +332,7 @@
     "active_by_default": true,
     "auth": false,
     "login_url": null,
-    "live": 0,
+    "live": 1,
     "login": false
   },
   {
@@ -576,22 +576,6 @@
     "login": true
   },
   {
-    "name": "Local",
-    "label": "GPT4All",
-    "parent": null,
-    "image": 0,
-    "audio": 0,
-    "video": 0,
-    "vision": false,
-    "nodriver": false,
-    "hf_space": false,
-    "active_by_default": false,
-    "auth": false,
-    "login_url": null,
-    "live": 0,
-    "login": false
-  },
-  {
     "name": "LlamaCpp",
     "label": "llama.cpp (local)",
     "parent": null,
@@ -641,8 +625,24 @@
   },
   {
     "name": "Muse",
-    "label": "Meta Muse (Model API)",
+    "label": "Meta Muse",
     "parent": null,
+    "image": 0,
+    "audio": 0,
+    "video": 0,
+    "vision": false,
+    "nodriver": true,
+    "hf_space": false,
+    "active_by_default": false,
+    "auth": true,
+    "login_url": "https://muse.ai",
+    "live": 0,
+    "login": true
+  },
+  {
+    "name": "MuseAPI",
+    "label": "Meta Muse (Model API)",
+    "parent": "Muse",
     "image": 0,
     "audio": 0,
     "video": 0,

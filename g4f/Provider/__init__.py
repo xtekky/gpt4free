@@ -69,6 +69,7 @@ class ProviderLoader:
         "MetaAI",
         "MetaAIAccount",
         "Muse",
+        "MuseAPI",
         "Nvidia",
         "RelayRouter",
         "KiloCode",
@@ -247,6 +248,8 @@ class ProviderLoader:
                 module = "qwen.QwenCode"
             elif name in ["GithubCopilot"]:
                 module = "github.GithubCopilot"
+            elif name in ["MuseAPI"]:
+                module = "needs_auth.Muse"
             elif name in ["MiniMax", "HailuoAI"]:
                 module = "needs_auth.mini_max"
             elif name in ["OpenaiChat", "ChatGPT"]:
