@@ -7,20 +7,53 @@
 set -eu
 unset DBUS_SESSION_BUS_ADDRESS
 export DISPLAY=:1
+export HOME="${HOME:-/root}"
 export XDG_RUNTIME_DIR=/tmp/g4f-desktop-runtime
-mkdir -p "$XDG_RUNTIME_DIR"
-chmod 700 "$XDG_RUNTIME_DIR"
+mkdir -p "$HOME" "$XDG_RUNTIME_DIR" /tmp/.X11-unix
+chmod 700 "$XDG_RUNTIME_DIR" || true
+# Xvnc refuses to start when the X socket directory is missing or has the
+# wrong mode; a container reset/reinstall leaves /tmp without it.
+chmod 1777 /tmp/.X11-unix || true
+
+# Every failure must name the missing piece: a bare "desktop exited with
+# code 1" left nothing to act on. Output is also tee'd to desktop.log by
+# the caller, and the app shows its tail.
+for cmd in Xvnc startxfce4; do
+    if ! command -v "$cmd" >/dev/null 2>&1; then
+        echo "Desktop incomplete: $cmd not found — enable Desktop and reinstall" >&2
+        exit 1
+    fi
+done
+if ! command -v dbus-run-session >/dev/null 2>&1 \
+        && ! command -v dbus-launch >/dev/null 2>&1; then
+    echo "Desktop incomplete: dbus-x11 not found — enable Desktop and reinstall" >&2
+    exit 1
+fi
+# D-Bus needs a machine id; the extracted rootfs may ship an empty one.
+if [ ! -s /etc/machine-id ] && command -v dbus-uuidgen >/dev/null 2>&1; then
+    dbus-uuidgen > /etc/machine-id 2>/dev/null || true
+    mkdir -p /var/lib/dbus 2>/dev/null || true
+    cp /etc/machine-id /var/lib/dbus/machine-id 2>/dev/null || true
+fi
 
 socket=/tmp/.X11-unix/X1
 lock=/tmp/.X1-lock
 xfce_pidfile=/tmp/.g4f-xfce.pid
 vnc_pid=''
 
+# A pid is only our Xvnc when /proc says so: the lock file pads the pid
+# with spaces, and a stale pid can be reused by an unrelated process,
+# which used to make us "reuse" a dead display (or delete a live lock).
+is_xvnc() {
+    [ -n "$1" ] && [ -r "/proc/$1/cmdline" ] \
+        && tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null | grep -q Xvnc
+}
+
 # Reuse a live Xvnc from an earlier session instead of killing the desktop.
 # Stale lock/socket files from a stopped container must not block a restart.
 if [ -S "$socket" ] && [ -f "$lock" ]; then
-    vnc_pid=$(cat "$lock" 2>/dev/null || true)
-    if [ -z "$vnc_pid" ] || ! kill -0 "$vnc_pid" 2>/dev/null; then
+    vnc_pid=$(tr -d ' \n' < "$lock" 2>/dev/null || true)
+    if ! is_xvnc "$vnc_pid"; then
         vnc_pid=''
         rm -f "$lock" "$socket"
     fi
@@ -29,20 +62,25 @@ elif [ -e "$socket" ] || [ -e "$lock" ]; then
 fi
 
 if [ -z "$vnc_pid" ]; then
-    Xvnc :1 -geometry 1280x720 -depth 24 -SecurityTypes None -nolisten tcp &
+    # The API's /desktop/ relay bridges to the VNC TCP port, so Xvnc must
+    # listen on localhost TCP — `-nolisten tcp` left the page unable to
+    # connect even while the session looked alive.
+    Xvnc :1 -geometry 1280x720 -depth 24 -SecurityTypes None \
+        -rfbport 5901 -localhost &
     vnc_pid=$!
     for attempt in 1 2 3 4 5 6 7 8 9 10; do
         if [ -S "$socket" ]; then break; fi
+        if ! kill -0 "$vnc_pid" 2>/dev/null; then break; fi
         sleep 1
     done
     if [ ! -S "$socket" ]; then
-        echo "Xvnc :1 did not start" >&2
+        echo "Xvnc :1 did not start (see desktop.log above)" >&2
         kill "$vnc_pid" 2>/dev/null || true
         exit 1
     fi
 fi
 
-xfce_pid=$(cat "$xfce_pidfile" 2>/dev/null || true)
+xfce_pid=$(tr -d ' \n' < "$xfce_pidfile" 2>/dev/null || true)
 if [ -z "$xfce_pid" ] || ! kill -0 "$xfce_pid" 2>/dev/null; then
     rm -f "$xfce_pidfile"
     # Older launchers wrote no pidfile; drop any session manager they left
@@ -53,21 +91,24 @@ if [ -z "$xfce_pid" ] || ! kill -0 "$xfce_pid" 2>/dev/null; then
     fi
     if command -v dbus-run-session >/dev/null 2>&1; then
         dbus-run-session -- startxfce4 &
-    elif command -v dbus-launch >/dev/null 2>&1; then
+    else
         ( dbus_env=$(dbus-launch --sh-syntax --exit-with-session) || exit 1
           eval "$dbus_env"
           exec startxfce4 ) &
-    else
-        echo "XFCE needs a D-Bus session (install dbus-x11)" >&2
-        exit 1
     fi
-    echo $! > "$xfce_pidfile"
+    xfce_pid=$!
+    echo "$xfce_pid" > "$xfce_pidfile"
 fi
 echo "Desktop display :1 and VNC are running"
 
-# Keep the foreground session alive while VNC is up. If Xvnc dies the Desktop
-# tab shows the error instead of a page that silently never connects.
+# Keep the foreground session alive while VNC is up. If Xvnc or XFCE dies
+# the Desktop tab shows the error instead of a page that silently never
+# connects.
 while kill -0 "$vnc_pid" 2>/dev/null; do
+    if [ -n "$xfce_pid" ] && ! kill -0 "$xfce_pid" 2>/dev/null; then
+        echo "XFCE session exited (see desktop.log above)" >&2
+        exit 1
+    fi
     sleep 5
 done
 echo "Xvnc :1 exited" >&2
