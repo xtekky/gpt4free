@@ -562,7 +562,8 @@ class AndroidContainerCatalogTests(unittest.TestCase):
                        "kill -0 \"$vnc_pid\"", "Xvnc :1 -geometry 1280x720",
                        "dbus-run-session -- startxfce4",
                        "XDG_RUNTIME_DIR=/tmp/g4f-desktop-runtime",
-                       "Xvnc :1 did not start"):
+                       "Xvnc :1 did not start", "/tmp/.X11-unix",
+                       "-rfbport 5901", "Desktop incomplete:"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, launcher)
 
@@ -1165,3 +1166,13 @@ class AndroidContainerCatalogTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DesktopExitTest(unittest.TestCase):
+    def test_desktop_failure_surfaces_log_tail(self):
+        manager = (JAVA / "ContainerManager.java").read_text(encoding="utf-8")
+        service = (JAVA / "ContainerService.java").read_text(encoding="utf-8")
+        self.assertIn("usr/bin/Xvnc", manager)
+        self.assertIn("desktopLogTail", manager)
+        self.assertIn("tee /g4f-scripts/desktop.log", service)
+        self.assertIn("manager.desktopLogTail()", service)

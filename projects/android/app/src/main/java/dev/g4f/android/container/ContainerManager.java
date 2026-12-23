@@ -186,7 +186,36 @@ public final class ContainerManager {
     }
 
     public boolean isDesktopInstalled() {
-        return new File(scripts, ".provisioned-desktop").exists();
+        // The marker alone survived overlays that never landed the desktop
+        // binaries; starting then died with a bare "exited with code 1".
+        return new File(scripts, ".provisioned-desktop").exists()
+                && new File(rootfs, "usr/bin/Xvnc").exists()
+                && new File(rootfs, "usr/bin/startxfce4").exists();
+    }
+
+    /** Last lines of the desktop session log, for error messages. */
+    public String desktopLogTail() {
+        File log = new File(scripts, "desktop.log");
+        if (!log.isFile()) return "";
+        try (java.io.RandomAccessFile in = new java.io.RandomAccessFile(log, "r")) {
+            long start = Math.max(0, in.length() - 8192);
+            in.seek(start);
+            byte[] buffer = new byte[(int) (in.length() - start)];
+            in.readFully(buffer);
+            String[] lines = new String(buffer, StandardCharsets.UTF_8).split("\n");
+            StringBuilder tail = new StringBuilder();
+            for (int i = Math.max(0, lines.length - 6); i < lines.length; i++) {
+                String line = lines[i].trim();
+                if (line.isEmpty()) continue;
+                if (tail.length() > 0) tail.append(" | ");
+                tail.append(line);
+            }
+            String result = tail.toString();
+            return result.length() > 600
+                    ? result.substring(result.length() - 600) : result;
+        } catch (IOException e) {
+            return "";
+        }
     }
 
     public boolean isProvisioned() {

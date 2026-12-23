@@ -225,6 +225,13 @@ public final class ContainerService extends Service {
      *  lives next to the scripts in the app's files dir, so it survives and
      *  can be pulled with adb or shown later. `pipefail` keeps the script's
      *  exit status instead of tee's. */
+    /** Desktop output goes to desktop.log (truncated per start) so a
+     *  failure can show its actual last lines instead of just exit 1. */
+    private static String loggedDesktopScript() {
+        return "bash -o pipefail -c 'bash /g4f-scripts/start-desktop.sh"
+                + " 2>&1 | tee /g4f-scripts/desktop.log'";
+    }
+
     private static String loggedScript(String script) {
         String log = "/g4f-scripts/" + script.replace(".sh", ".log");
         return "bash -o pipefail -c 'bash /g4f-scripts/" + script
@@ -308,7 +315,7 @@ public final class ContainerService extends Service {
                 return startSession("api", ContainerManager.refreshDependenciesShell()
                         + "; bash /g4f-scripts/start-api.sh");
             case "desktop":
-                return startSession("desktop", "bash /g4f-scripts/start-desktop.sh");
+                return startSession("desktop", loggedDesktopScript());
             case "setup":
                 return startSession("setup", loggedScript("provision-base.sh"));
             case "shell":
@@ -463,6 +470,12 @@ public final class ContainerService extends Service {
                         String message = stopped
                                 ? label + " stopped"
                                 : label + " exited with code " + exitCode;
+                        if (!stopped && exitCode != 0 && "desktop".equals(label)
+                                && manager != null) {
+                            String tail = manager.desktopLogTail();
+                            if (!tail.isEmpty()) message += ": " + tail;
+                            provisioningError = message;
+                        }
                         Log.i(TAG, message);
                         notifyProgress(message);
                         // A failed setup must not leave the UI saying

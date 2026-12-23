@@ -242,6 +242,25 @@ func kiriFallbackPaths(goos string) []string {
 // kiriRelease is a minimal decoding of the GitHub "latest release" response.
 type kiriRelease struct {
 	TagName string `json:"tag_name"`
+	Assets  []struct {
+		Name string `json:"name"`
+		URL  string `json:"browser_download_url"`
+	} `json:"assets"`
+}
+
+// kiriAssetURL picks the lite package for arch/ext from the release assets.
+// Using the asset URL (not a constructed one) keeps working when the tag
+// carries a "v" prefix or asset naming changes upstream.
+func kiriAssetURL(release kiriRelease, arch, ext string) string {
+	for _, a := range release.Assets {
+		if strings.HasPrefix(a.Name, "kiri-lite") && strings.HasSuffix(a.Name, "_"+arch+ext) {
+			return a.URL
+		}
+		if strings.HasPrefix(a.Name, "kiri-lite-") && strings.HasSuffix(a.Name, "."+arch+ext) {
+			return a.URL
+		}
+	}
+	return ""
 }
 
 // installKiri tries the host's package manager to install the Kiri CLI. On
@@ -328,8 +347,7 @@ func installKiriFromRelease() error {
 	if err := json.Unmarshal(body, &release); err != nil {
 		return fmt.Errorf("parse latest Kiri release: %w", err)
 	}
-	tag := strings.TrimPrefix(release.TagName, "v")
-	if tag == "" {
+	if release.TagName == "" {
 		return fmt.Errorf("latest Kiri release has no version tag")
 	}
 
@@ -339,10 +357,10 @@ func installKiriFromRelease() error {
 	}
 	defer os.RemoveAll(root)
 
-	debURL := fmt.Sprintf("https://github.com/libracoder/kiri/releases/download/%s/kiri-lite_%s_%s.deb", tag, tag, debArch)
-	rpmURL := fmt.Sprintf("https://github.com/libracoder/kiri/releases/download/%s/kiri-%s-1.%s.rpm", tag, tag, rpmArch)
+	debURL := kiriAssetURL(release, debArch, ".deb")
+	rpmURL := kiriAssetURL(release, rpmArch, ".rpm")
 
-	if _, err := exec.LookPath("dpkg"); err == nil {
+	if _, err := exec.LookPath("dpkg"); err == nil && debURL != "" {
 		pkg := filepath.Join(root, "kiri.deb")
 		if err := downloadFile(debURL, pkg); err != nil {
 			return err
@@ -356,14 +374,14 @@ func installKiriFromRelease() error {
 			break
 		}
 	}
-	if haveRPM {
+	if haveRPM && rpmURL != "" {
 		pkg := filepath.Join(root, "kiri.rpm")
 		if err := downloadFile(rpmURL, pkg); err != nil {
 			return err
 		}
 		return installRPM(pkg)
 	}
-	return fmt.Errorf("no dpkg/rpm/dnf found to install the Kiri package")
+	return fmt.Errorf("no Kiri lite package for %s in release %s (or no dpkg/rpm/dnf to install it)", arch, release.TagName)
 }
 
 func downloadFile(url, dst string) error {
