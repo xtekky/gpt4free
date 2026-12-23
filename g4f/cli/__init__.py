@@ -311,7 +311,7 @@ def run_api_args(args: argparse.Namespace) -> None:
         port=args.port,
         debug=args.debug,
         workers=args.workers,
-        use_colors=not args.disable_colors,
+        use_colors=False if args.disable_colors else None,
         reload=args.reload and not args.no_reload,
         ssl_keyfile=args.ssl_keyfile,
         ssl_certfile=args.ssl_certfile,

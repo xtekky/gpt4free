@@ -113,10 +113,14 @@ def _load_models_cache_locked() -> None:
             _models_cache[key] = {
                 "ts": entry["ts"],
                 "models": entry["models"],
-                "image_models": entry.get("image_models")
+                "image_models": [
+                    m for m in entry.get("image_models", []) if isinstance(m, str)
+                ]
                 if isinstance(entry.get("image_models"), list)
                 else [],
-                "vision_models": entry.get("vision_models")
+                "vision_models": [
+                    m for m in entry.get("vision_models", []) if isinstance(m, str)
+                ]
                 if isinstance(entry.get("vision_models"), list)
                 else [],
                 "models_count": entry.get("models_count")
@@ -358,14 +362,14 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
         base_url: Optional[str] = None,
         timeout: Optional[int] = None,
         **kwargs: Any,
-    ) -> list[str]:
+    ) -> dict[str, Any] | list[str]:
         # Providers with a statically declared catalogue never fetch, even
         # without a base URL (QwenCode, PerplexityApi, ...).  Once a
         # catalogue has been fetched, ``cls.models`` is that fetch's result
         # and the cache below decides whether it may be reused.
         if cls.models and not cls.__dict__.get("_models_fetched"):
             if isinstance(cls.models, dict):
-                return cast("list[str]", _copy_models(cls.models))
+                return _copy_models(cls.models)
             return list(cls.models)
         try:
             if api_key is None and cls.api_key is not None:
@@ -406,12 +410,9 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
                     if cls.__dict__.get("_models_cache_key") != cache_key or bool(
                         cls.models
                     ) != bool(entry["models"]):
-                        return cast(
-                            "list[str]",
-                            _apply_models_cache_entry(cls, cache_key, entry),
-                        )
+                        return _apply_models_cache_entry(cls, cache_key, entry)
                     if isinstance(cls.models, dict):
-                        return cast("list[str]", _copy_models(cls.models))
+                        return _copy_models(cls.models)
                     return list(cls.models)
 
             # Plain requests, not StreamSession: add the loop guard here.
@@ -443,6 +444,8 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
                     model_id = model.get("name")
                 else:
                     model_id = model.get("model") if model.get("model") else model.get("id", model.get("name"))
+                if not isinstance(model_id, str) or not model_id:
+                    continue
                 new_models[model_id] = {"id": model_id, **model}
                 if (
                     model.get("image")
@@ -466,7 +469,7 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
                 _load_models_cache_locked()
                 _models_cache[cache_key] = entry
                 _save_models_cache_locked()
-            return cast("list[str]", _apply_models_cache_entry(cls, cache_key, entry))
+            return _apply_models_cache_entry(cls, cache_key, entry)
         except MissingAuthError:
             raise
         except Exception as e:

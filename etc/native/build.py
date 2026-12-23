@@ -159,7 +159,16 @@ def stage(mode: str, native: list[str], workdir: Path, pyaot: Path) -> tuple[Pat
     compiles local modules; the others stay foreign and come from the
     bundle).  Returns the entry and the staged third-party packages."""
     entry = workdir / "g4f_native.py"
-    shutil.copyfile(HERE / "g4f_native.py", entry)
+    # Stamp the build version into the entry point: the bundle carries
+    # no dist-info metadata and no .git, so at runtime
+    # g4f.version.utils.current_version found nothing and the server
+    # banner read "[g4f v-None]". G4F_VERSION is the documented
+    # runtime override (setup.py/pyproject use it at build time too).
+    entry.write_text(
+        "import os as _os\n"
+        f"_os.environ.setdefault('G4F_VERSION', {g4f_version()!r})\n"
+        + (HERE / "g4f_native.py").read_text()
+    )
     third_party: dict[str, Path] = {}
     if mode != "compiled":
         return entry, third_party
@@ -317,6 +326,8 @@ def smoke_test(exe: Path, runner: list[str] | None = None) -> None:
         if result.returncode != 0:
             sys.exit(f"smoke test failed: {argv}\n{result.stdout}\n{result.stderr}")
         first = (result.stdout.strip().splitlines() or [""])[0]
+        if argv == ["--version"] and ("None" in first or "unknown" in first):
+            sys.exit(f"smoke test failed: version not stamped: {first!r}")
         log(f"  ok: {first[:100]}")
 
 

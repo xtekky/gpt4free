@@ -290,7 +290,7 @@ class GithubCopilot(OpenaiTemplate):
             cls.image_models = image_models
             # The template returns a copy so pruning cannot corrupt its
             # cache; publish the pruned catalogue as cls.models as well.
-            cls.models = dict(response)
+            cls.models = dict(response)  # type: ignore[assignment]  # catalogue dict
         return response
 
     @classmethod

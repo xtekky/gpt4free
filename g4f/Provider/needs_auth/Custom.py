@@ -15,7 +15,7 @@ class Custom(OpenaiTemplate):
     @classmethod
     def get_models(
         cls, api_key: Optional[str] = None, base_url: Optional[str] = None, **kwargs: Any
-    ) -> list[str]:
+    ) -> dict[str, Any] | list[str]:
         if cls.models:
             return cls.models
         try:

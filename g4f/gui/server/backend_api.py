@@ -247,7 +247,10 @@ class Backend_Api(Api):
                 return response
 
         @app.route("/pa/providers", methods=["GET"])
-        async def pa_providers() -> Any:
+        def pa_providers() -> Any:
+            return run_async(_pa_providers())
+
+        async def _pa_providers() -> Any:
             cache_key = f"{version_utils.current_version}/{int(time.time()/8600)}/pa_providers"
             saved = storage.get(cache_key)
             if saved is not None:
@@ -268,7 +271,10 @@ class Backend_Api(Api):
                 return jsonify({"error": {"message": "Failed to list providers"}}), 500
 
         @app.route("/backend-api/v2/webmcp/tools", methods=["GET", "POST"])
-        async def handle_webmcp_tools() -> Any:
+        def handle_webmcp_tools() -> Any:
+            return run_async(_handle_webmcp_tools())
+
+        async def _handle_webmcp_tools() -> Any:
             """WebMCP API endpoint for listing and executing backend tools."""
             try:
                 from g4f.config import AppConfig
@@ -330,7 +336,10 @@ class Backend_Api(Api):
             return jsonify(self.get_all_models())
 
         @app.route("/backend-api/v2/models/<provider>", methods=["GET"])
-        async def jsonify_provider_models(**kwargs: Any) -> Any:
+        def jsonify_provider_models(**kwargs: Any) -> Any:
+            return run_async(_jsonify_provider_models(**kwargs))
+
+        async def _jsonify_provider_models(**kwargs: Any) -> Any:
             try:
                 response = await self.get_provider_models(**kwargs)
                 if response is None:
@@ -731,7 +740,10 @@ class Backend_Api(Api):
             )
 
         @app.route("/backend-api/v2/quota/<provider>", methods=["GET"])
-        async def get_quota(provider: str) -> Any:
+        def get_quota(provider: str) -> Any:
+            return run_async(_get_quota(provider))
+
+        async def _get_quota(provider: str) -> Any:
             try:
                 provider_handler = AbstractClientFactory.create_provider(None, provider)
             except ProviderNotFoundError as e:
@@ -762,7 +774,10 @@ class Backend_Api(Api):
                 return jsonify({"error": {"message": "Failed to retrieve quota"}}), 500
 
         @app.route("/backend-api/v2/health/<provider>", methods=["GET"])
-        async def get_health(provider: str) -> Any:
+        def get_health(provider: str) -> Any:
+            return run_async(_get_health(provider))
+
+        async def _get_health(provider: str) -> Any:
             try:
                 provider_handler = AbstractClientFactory.create_provider(None, provider)
             except (ProviderNotFoundError, ValueError) as e:
@@ -825,10 +840,26 @@ class Backend_Api(Api):
 
         @app.route("/backend-api/v2/status", methods=["GET"])
         def get_system_status() -> Any:
+            # Health check: never probe providers live here. The old
+            # implementation called get_all_models(), spawning a thread
+            # pool that called every provider's get_models() on a cold
+            # cache -- in the pyaot native binary that raised
+            # "expected str, got 'list'" and the following /chat/ load
+            # segfaulted. Counts come from the static registry instead.
             try:
-                providers = self.get_providers()
-                working_providers = [p for p in providers if p.get("working")]
-                models = self.get_all_models()
+                from ...providers.any_model_map import model_map
+
+                providers = [
+                    p for p in self.get_providers() if isinstance(p, dict)
+                ]
+                # provider_info only lists working providers, plus the
+                # synthetic AnyProvider entry.
+                working = [
+                    p
+                    for p in providers
+                    if p.get("name") != "AnyProvider"
+                    and p.get("working", True)
+                ]
                 ver = self.get_version()
                 return jsonify({
                     "status": "ok",
@@ -836,8 +867,8 @@ class Backend_Api(Api):
                     "version": ver.get("version"),
                     "latest_version": ver.get("latest_version"),
                     "total_providers": len(providers),
-                    "working_providers": len(working_providers),
-                    "total_models": len(models),
+                    "working_providers": len(working),
+                    "total_models": len(model_map),
                     "timestamp": datetime.datetime.now().isoformat()
                 })
             except Exception as e:

@@ -442,7 +442,12 @@ class ProviderModelMixin:
     models_tags: Optional[dict[str, list[str]]] = None
 
     @classmethod
-    def get_models(cls, *, api_key: Optional[str] = None, **kwargs: Any) -> list[str]:
+    # Catalogues are dict[str, Any] for template providers and
+    # list[str] elsewhere; annotating only list[str] made pyaot's
+    # Any-conversion check raise on the dict in the native binary.
+    def get_models(
+        cls, *, api_key: Optional[str] = None, **kwargs: Any
+    ) -> dict[str, Any] | list[str]:
         if not cls.models and cls.default_model is not None:
             cls.models = [cls.default_model]
         if not cls.models_loaded and hasattr(cls, "get_cache_file"):
