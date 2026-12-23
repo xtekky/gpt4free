@@ -150,10 +150,14 @@ public final class ContainerService extends Service {
         autoStartServices();
     }
 
+    private String notInstalledMessage() {
+        return manager == null ? "Container unavailable" : manager.installProblem();
+    }
+
     public String stateText() {
         if (manager == null) return "Container unavailable";
         if (installing) return "Installing container…";
-        if (!manager.isInstalled()) return "Debian container not installed";
+        if (!manager.isInstalled()) return notInstalledMessage();
         if (provisioningError != null) return provisioningError;
         if (!manager.isProvisioned()) return "Provisioning gpt4free…";
         if (servicesStopped) return "Container stopped — tap API or Desktop to start";
@@ -293,7 +297,7 @@ public final class ContainerService extends Service {
 
     public int newSession(String kind) {
         if (manager == null || !manager.isInstalled()) {
-            throw new IllegalStateException("Install the container first");
+            throw new IllegalStateException(notInstalledMessage());
         }
         if (isProvisioningRunning()) {
             throw new IllegalStateException("Setup is still running; wait before starting a session");
@@ -321,7 +325,7 @@ public final class ContainerService extends Service {
      *  TerminalSession posts callbacks on the main thread. */
     public void listStoreTools(final StoreListCallback callback) {
         if (manager == null || !manager.isInstalled()) {
-            callback.onError("Install the container first");
+            callback.onError(notInstalledMessage());
             return;
         }
         if (isProvisioningRunning()) {
@@ -373,7 +377,7 @@ public final class ContainerService extends Service {
             throw new IllegalArgumentException("Invalid tool name");
         }
         if (manager == null || !manager.isInstalled()) {
-            throw new IllegalStateException("Install the container first");
+            throw new IllegalStateException(notInstalledMessage());
         }
         if (isProvisioningRunning()) {
             throw new IllegalStateException("Setup is still running; wait before installing");
@@ -403,7 +407,7 @@ public final class ContainerService extends Service {
 
     public int updateSystem() {
         if (manager == null || !manager.isInstalled()) {
-            throw new IllegalStateException("Install the container first");
+            throw new IllegalStateException(notInstalledMessage());
         }
         if (isProvisioningRunning()) {
             throw new IllegalStateException("Setup is still running; wait before updating");
@@ -422,7 +426,7 @@ public final class ContainerService extends Service {
             throw new IllegalArgumentException("Invalid command name");
         }
         if (manager == null || !manager.isInstalled()) {
-            throw new IllegalStateException("Install the container first");
+            throw new IllegalStateException(notInstalledMessage());
         }
         if (isProvisioningRunning()) {
             throw new IllegalStateException("Setup is still running; wait before using a command");

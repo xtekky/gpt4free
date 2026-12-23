@@ -137,6 +137,34 @@ public final class LocalLlm {
         }
     }
 
+    /** App-private llama directory; bind-mounted into the container. */
+    public static File dataDir(Context context) {
+        File dir = new File(context.getFilesDir(), "llama");
+        dir.mkdirs();
+        return dir;
+    }
+
+    /** Start downloading/starting in the background; returns current status. */
+    public static String ensureRunningAsync() {
+        if (!isAvailable()) {
+            status = "error: llama-server is not part of this app build for "
+                    + android.os.Build.SUPPORTED_ABIS[0];
+            return status;
+        }
+        if (!"ready".equals(status) && !"downloading".equals(status)
+                && !"starting".equals(status)) {
+            status = isModelDownloaded() ? "starting" : "downloading";
+            new Thread(() -> {
+                try {
+                    ensureRunning();
+                } catch (Exception e) {
+                    Log.w(TAG, "local model unavailable", e);
+                }
+            }, "g4f-local-llm").start();
+        }
+        return status;
+    }
+
     /** Stop the server (frees the model's memory). */
     public static synchronized void stop() {
         stopLocked();
@@ -208,9 +236,7 @@ public final class LocalLlm {
     }
 
     private static File dataDir() {
-        File dir = new File(appContext.getFilesDir(), "llama");
-        dir.mkdirs();
-        return dir;
+        return dataDir(appContext);
     }
 
     private static File modelFile() {

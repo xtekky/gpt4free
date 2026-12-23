@@ -550,7 +550,9 @@ public final class ContainerActivity extends Activity {
 
     private void openStore() {
         if (service == null || !service.isReady()) {
-            toast("Install the container first");
+            // Installed but provisioning/busy/failed must not read as
+            // "not installed"; stateText names the actual blocker.
+            toast(service == null ? "Container is starting" : service.stateText());
             return;
         }
         ensureStoreView();

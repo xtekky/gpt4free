@@ -177,6 +177,13 @@ class ProviderLoader:
                     actual_name = "AgentTools"
                 elif norm_name == "freeflow":
                     actual_name = "PiFreeflow"
+                elif norm_name in ("bonsai", "bonsai2", "webgpu", "chromeai"):
+                    # Client-side WebGPU providers of the chat UI. When a
+                    # request for one reaches the backend (WebGPU missing
+                    # in the Android WebView, so the UI cannot run it
+                    # locally), serve it with the on-device llama.cpp
+                    # model instead of "Provider not found".
+                    actual_name = "LlamaCpp"
                 else:
                     actual_name = cls._name_map().get(norm_name)
                 if actual_name and actual_name != name:

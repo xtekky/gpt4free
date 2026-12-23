@@ -13,6 +13,8 @@ import android.provider.ContactsContract;
 import android.provider.Settings;
 import android.util.Log;
 
+import dev.g4f.android.LocalLlm;
+
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -59,6 +61,13 @@ public final class MobileActions {
 
     static {
       try {
+        add("startLocalLlm", "Starts the on-device llama.cpp model server (downloads the model on first use)",
+                emptySchema(),
+                (context, args) -> new JSONObject()
+                        .put("status", LocalLlm.ensureRunningAsync())
+                        .put("model", LocalLlm.MODEL_NAME)
+                        .put("download_percent", LocalLlm.downloadPercent())
+                        .put("available", LocalLlm.isAvailable()));
         add("turnOnFlashlight", "Turns the flashlight on", emptySchema(),
                 (context, args) -> setFlashlight(context, true));
         add("turnOffFlashlight", "Turns the flashlight off", emptySchema(),

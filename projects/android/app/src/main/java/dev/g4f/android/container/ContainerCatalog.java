@@ -11,6 +11,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -44,6 +46,12 @@ public final class ContainerCatalog {
     public final int novncPort;
     public final List<String> basePackages;
     public final List<String> desktopPackages;
+    /** Hash of every asset an install extracts. Written into the installed
+     *  marker, so an app update that changes the rootfs, PRoot libraries or
+     *  overlays invalidates the old container instead of silently reusing
+     *  stale downloads and extracted libraries (which previously only a
+     *  clear-data could fix). */
+    public final String fingerprint;
 
     private ContainerCatalog(JSONObject json) throws JSONException {
         JSONObject distro = json.getJSONObject("distribution");
@@ -70,6 +78,28 @@ public final class ContainerCatalog {
                 ? null : parseAsset(g4f.getJSONObject("desktop_prebuilt"));
         basePackages = parseList(g4f.getJSONArray("base_packages"));
         desktopPackages = parseList(g4f.getJSONArray("desktop_packages"));
+        fingerprint = fingerprint(rootfs, proot, libtalloc, libandroidShmem,
+                prebuilt, desktopPrebuilt);
+    }
+
+    private static String fingerprint(Asset... assets) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            for (Asset asset : assets) {
+                String line = asset == null ? "-\n"
+                        : asset.url + " " + asset.sha256 + "\n";
+                digest.update(line.getBytes(StandardCharsets.UTF_8));
+            }
+            StringBuilder hex = new StringBuilder();
+            for (byte value : digest.digest()) {
+                hex.append(String.format("%02x", value & 0xff));
+            }
+            return hex.toString();
+        } catch (NoSuchAlgorithmException e) {
+            // SHA-256 is mandatory on Android; never silently reuse a
+            // container whose catalog cannot be fingerprinted.
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
     }
 
     public static ContainerCatalog load(Context context) throws IOException, JSONException {
