@@ -784,7 +784,7 @@ public final class ContainerManager {
                     // it would replace the link with an empty real directory.
                     // resolveSafeChild canonicalized the parent inside the
                     // rootfs, so mkdirs() cannot escape through it either.
-                    if (!isSymlink(target)) {
+                    if (!isSymbolicLink(target)) {
                         target.delete();
                         target.mkdirs();
                         chmod(target, entry.getMode());
@@ -817,7 +817,7 @@ public final class ContainerManager {
                     // link(2) on a symlink hard-links the link itself, whose
                     // relative target may not resolve from this directory;
                     // copy through it instead.
-                    if (isSymlink(linkTarget)) {
+                    if (isSymbolicLink(linkTarget)) {
                         copyFile(linkTarget, target);
                     } else {
                         try {
@@ -882,7 +882,11 @@ public final class ContainerManager {
         File parent = lexical.getParentFile();
         File canonicalParent = parent == null
                 ? destinationRoot : parent.getCanonicalFile();
-        if (!canonicalParent.toPath().startsWith(destinationRoot.toPath())) {
+        // File.toPath() is API 26+; minSdk is 24.
+        String rootPath = destinationRoot.getPath();
+        String parentPath = canonicalParent.getPath();
+        if (!parentPath.equals(rootPath)
+                && !parentPath.startsWith(rootPath + File.separator)) {
             throw new IOException("Archive entry escapes destination: " + relativeName);
         }
         return new File(canonicalParent, lexical.getName());
@@ -928,7 +932,13 @@ public final class ContainerManager {
         List<String> result = new ArrayList<>();
         for (int i = common; i < linkDir.size(); i++) result.add("..");
         result.addAll(target.subList(common, target.size()));
-        return String.join("/", result);
+        // String.join is API 26+; minSdk is 24.
+        StringBuilder joined = new StringBuilder();
+        for (String part : result) {
+            if (joined.length() > 0) joined.append('/');
+            joined.append(part);
+        }
+        return joined.toString();
     }
 
     private static void chmod(File file, int mode) {

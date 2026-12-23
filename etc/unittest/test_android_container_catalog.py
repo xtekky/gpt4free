@@ -1192,7 +1192,7 @@ class DesktopExitTest(unittest.TestCase):
         self.assertNotIn(
             "new File(destinationRoot, relativeName).getCanonicalFile()",
             manager)
-        self.assertIn("if (!isSymlink(target))", manager)
+        self.assertIn("if (!isSymbolicLink(target))", manager)
         self.assertIn("CONTAINER_FORMAT", catalog)
         self.assertIn("digest.update(CONTAINER_FORMAT", catalog)
 
