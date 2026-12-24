@@ -36,6 +36,12 @@ if [ ! -s /etc/machine-id ] && command -v dbus-uuidgen >/dev/null 2>&1; then
     cp /etc/machine-id /var/lib/dbus/machine-id 2>/dev/null || true
 fi
 
+# Desktops provisioned before the sandbox CLI menu shipped have no menu
+# entries; install them once here instead of forcing a reinstall.
+if ! ls /usr/share/applications/g4f-sandbox-*.desktop >/dev/null 2>&1; then
+    sh /g4f-scripts/install-sandbox-menu.sh || true
+fi
+
 socket=/tmp/.X11-unix/X1
 lock=/tmp/.X1-lock
 xfce_pidfile=/tmp/.g4f-xfce.pid

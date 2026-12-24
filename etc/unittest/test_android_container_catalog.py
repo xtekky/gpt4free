@@ -34,16 +34,23 @@ class AndroidContainerCatalogTests(unittest.TestCase):
 
     def test_schema_and_distribution(self):
         self.assertEqual(self.catalog["schema"], 1)
-        self.assertEqual(self.catalog["distribution"]["id"], "debian-bookworm")
-        self.assertIn("Debian", self.catalog["distribution"]["name"])
+        self.assertEqual(self.catalog["distribution"]["id"], "debian-trixie")
+        self.assertEqual(self.catalog["distribution"]["name"], "Debian 13 (trixie)")
+        python = self.catalog["runtime"]["python"]
+        self.assertTrue(python["version"].startswith("3.13."))
+        self.assertIn("trixie", python["source"])
+        for packages in python["packages"].values():
+            for package in packages:
+                self.assertNotIn("bookworm", package["url"])
+                self.assertNotIn("deb12", package["url"])
 
     def test_rootfs_assets_are_pinned(self):
         rootfs = self.catalog["distribution"]["rootfs"]
         self.assertEqual(set(rootfs), set(ABIS))
         # These pins come from the actual blobs; a stale byte count made
         # prepare_prebuilt.py fail even though the SHA-256 was correct.
-        self.assertEqual(rootfs["arm64-v8a"]["bytes"], 48412261)
-        self.assertEqual(rootfs["x86_64"]["bytes"], 48526379)
+        self.assertEqual(rootfs["arm64-v8a"]["bytes"], 49868065)
+        self.assertEqual(rootfs["x86_64"]["bytes"], 49503992)
         for abi, asset in rootfs.items():
             with self.subTest(abi=abi):
                 self.assert_asset(asset, abi)
@@ -133,7 +140,7 @@ class AndroidContainerCatalogTests(unittest.TestCase):
     def test_prebuilt_overlay_is_pinned_to_release_for_apk_installs(self):
         g4f = self.catalog["g4f"]
         build = g4f["prebuilt_build"]
-        self.assertEqual(build["version"], "v3")
+        self.assertEqual(build["version"], "v4")
         # app/build.gradle copies the overlay into assets/container/prebuilt-tgz.
         self.assertTrue(build["url"].startswith("asset:container/prebuilt-tgz/"))
         self.assertTrue(build["url"].endswith(".tgz"))
@@ -276,6 +283,38 @@ class AndroidContainerCatalogTests(unittest.TestCase):
         # not start a second websockify HTTP server.
         self.assertNotIn("websockify",
                          (scripts / "provision-desktop.sh").read_text(encoding="utf-8"))
+
+
+    def test_sandbox_cli_menu_in_desktop(self):
+        # Gradle ships the sandbox menu entries/directories/icons as assets;
+        # sandbox-cli itself already rides in /g4f-bin (all of bin/).
+        gradle = (ANDROID_PROJECT / "app" / "build.gradle").read_text(encoding="utf-8")
+        for needle in ("copySandboxMenuAssets", "docker/sandbox-menu",
+                       "g4f-sandbox-*.desktop", "desktop-directories",
+                       "g4f-sandbox-cli.svg", "g4f-sandbox-applications.svg",
+                       'into("src/main/assets/container/scripts/sandbox-menu")'):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, gradle)
+        self.assertTrue((REPO / "bin" / "sandbox-cli").exists())
+        self.assertGreater(
+            len(list((REPO / "docker" / "sandbox-menu").glob("g4f-sandbox-*.desktop"))), 50)
+
+        installer = (ASSETS / "scripts" / "install-sandbox-menu.sh").read_text(
+            encoding="utf-8")
+        self.assertTrue(installer.startswith("#!/bin/sh"))
+        for needle in ("/g4f-scripts/sandbox-menu", "/usr/share/applications",
+                       "/usr/share/desktop-directories",
+                       "Icon=g4f-sandbox-cli", "/g4f-bin/sandbox-*",
+                       "patch-xfce-menu.py"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, installer)
+
+        # Installed at provisioning and, for older desktops, on desktop start.
+        provision = (ASSETS / "scripts" / "provision-desktop.sh").read_text(
+            encoding="utf-8")
+        self.assertIn("sh /g4f-scripts/install-sandbox-menu.sh", provision)
+        launcher = (ASSETS / "scripts" / "g4f-desktop").read_text(encoding="utf-8")
+        self.assertIn("install-sandbox-menu.sh", launcher)
 
     def test_native_pty_bindings(self):
         java = (JAVA / "TerminalSession.java").read_text(encoding="utf-8")
@@ -947,7 +986,7 @@ class AndroidContainerCatalogTests(unittest.TestCase):
                        'test -f ../../g4f-go/dist/linux-arm64/g4f-go',
                        'python3 prepare_prebuilt.py --abi arm64-v8a',
                        'test -s app/src/main/assets/container/prebuilt-tgz/'
-                       'g4f-bookworm-overlay-v3.tgz',
+                       'g4f-trixie-overlay-v4.tgz',
                        'name: Upload container prebundle',
                        'name: android-container-prebundle',
                        'if-no-files-found: error'):
@@ -968,7 +1007,7 @@ class AndroidContainerCatalogTests(unittest.TestCase):
                        'path: projects/android/app/src/main/assets/container',
                        'name: Check container prebundle',
                        'test -s app/src/main/assets/container/prebuilt-tgz/'
-                       'g4f-bookworm-overlay-v3.tgz',
+                       'g4f-trixie-overlay-v4.tgz',
                        'name: Verify the APK ships the container prebundle'):
             with self.subTest(android=needle):
                 self.assertIn(needle, android)
@@ -1197,9 +1236,9 @@ class DesktopExitTest(unittest.TestCase):
         self.assertIn("digest.update(CONTAINER_FORMAT", catalog)
 
     def test_stale_apt_lists_cleared(self):
-        # Overlays ship apt lists from build time; bookworm-security's
+        # Overlays ship apt lists from build time; trixie-security's
         # InRelease expires after a week and apt then rejects the stale
-        # lists. Install and provisioning clear them; the live bookworm
+        # lists. Install and provisioning clear them; the live trixie
         # suites stay (no Valid-Until weakening, no trixie mix).
         manager = (JAVA / "ContainerManager.java").read_text(encoding="utf-8")
         self.assertIn("clearStaleAptLists();", manager)

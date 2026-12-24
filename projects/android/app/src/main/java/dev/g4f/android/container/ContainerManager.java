@@ -179,11 +179,11 @@ public final class ContainerManager {
     }
 
     /** Drop apt lists shipped inside the overlays. They are a snapshot from
-     *  overlay build time: bookworm-security's InRelease is only valid for
+     *  overlay build time: trixie-security's InRelease is only valid for
      *  a week, so weeks later every apt operation that touches the stale
      *  lists fails with "Release file ... is expired" until a successful
      *  apt-get update replaces them. The suites themselves are live
-     *  (deb.debian.org bookworm/bookworm-updates/bookworm-security), so
+     *  (deb.debian.org trixie/trixie-updates/trixie-security), so
      *  deleting the snapshot and letting the first update fetch fresh
      *  lists is enough; no Valid-Until check needs weakening. */
     private void clearStaleAptLists() {

@@ -86,8 +86,9 @@ public final class ContainerCatalog {
      *  the old code are invalidated instead of reused. v2: tar extraction
      *  no longer canonicalizes the final path component, which turned
      *  overlapping overlay symlinks (libbrotlidec.so.1, ...) into
-     *  self-loops (ELOOP) and broke the desktop. */
-    private static final String CONTAINER_FORMAT = "container-format-2\n";
+     *  self-loops (ELOOP) and broke the desktop. v3: Debian 13 (trixie)
+     *  rootfs; bookworm containers/overlays must not be reused. */
+    private static final String CONTAINER_FORMAT = "container-format-3\n";
 
     private static String fingerprint(Asset... assets) {
         try {

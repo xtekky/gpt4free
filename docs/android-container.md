@@ -2,7 +2,7 @@
 
 The Android app has two modes:
 
-1. **Container mode** (default launcher): a rootless Debian 12 environment runs
+1. **Container mode** (default launcher): a rootless Debian 13 environment runs
    gpt4free under PRoot. An in-app terminal controls shell, API and desktop
    sessions. XFCE is installed only if the user opts in.
 2. **Classic mode**: the original Chaquopy-powered chat WebView from
@@ -26,9 +26,9 @@ filesDir/
     │   ├── pyproject.toml
     │   └── README.md
     ├── bin/                # repo bin commands + Linux g4f-go, bound at /g4f-bin
-    ├── downloads/          # verified .deb, rootfs and v3 overlay archives
+    ├── downloads/          # verified .deb, rootfs and v4 overlay archives
     ├── resolv.conf         # bind-mounted at /etc/resolv.conf in every session
-    ├── rootfs/             # Debian 12 bookworm filesystem
+    ├── rootfs/             # Debian 13 trixie filesystem
     ├── runtime/            # libtalloc.so.2 and libandroid-shmem.so for PRoot
     │   └── lib/
     ├── tmp/                # PRoot scratch directory (PROOT_TMP_DIR)
@@ -41,7 +41,7 @@ filesDir/
 
 `assets/container/catalog.json` pins every remote artifact by SHA-256. A
 checksum mismatch aborts installation; no unsigned or floating binary is used.
-`g4f.prebuilt_build` describes a v3 overlay that is generated at build time by
+`g4f.prebuilt_build` describes a v4 overlay that is generated at build time by
 `projects/android/prepare_prebuilt.py`: it contains the CA store, the small apt
 packages (`ca-certificates`, `sudo`, `git`, `procps`, `nano`) and a ready
 g4f-go CPython runtime with the API extras. It deliberately has no
@@ -51,9 +51,9 @@ and Gradle copies it into the APK, so installation reads it through an
 `asset:` URL instead of downloading it; the pin records its ABI and a
 mismatched device falls back to setup provisioning. A fresh checkout therefore needs
 Docker/BuildKit (with QEMU for arm64) when building the APK, but the phone does
-not need a second multi-hundred-megabyte transfer. `g4f.desktop_prebuilt` can
-still pin an optional XFCE overlay, downloaded only when **Desktop** is
-checked. A single APK asset tree can hold only one architecture; the build
+not need a second multi-hundred-megabyte transfer. `g4f.desktop_prebuilt` is currently null: the old bookworm desktop overlay
+must not extract over trixie, so **Desktop** uses apt provisioning until CI
+publishes a trixie desktop overlay to pin here. A single APK asset tree can hold only one architecture; the build
 defaults to `arm64-v8a` and accepts `-PcontainerPythonAbi=x86_64` for x86
 builds. The same build task copies all repository `bin/` commands plus the
 Linux arm64 `g4f-go` binary into `container/bin`, which is bound at `/g4f-bin`

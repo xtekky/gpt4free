@@ -45,7 +45,7 @@ clear_apt_locks() {
 
 repair_state() {
     clear_apt_locks
-    # Overlay-shipped apt lists expire (bookworm-security InRelease is
+    # Overlay-shipped apt lists expire (trixie-security InRelease is
     # valid one week); apt then rejects them before update can refresh.
     # Drop the snapshot; the update below fetches fresh live lists.
     find /var/lib/apt/lists -mindepth 1 -maxdepth 1 \
