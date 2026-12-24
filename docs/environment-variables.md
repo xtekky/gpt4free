@@ -49,7 +49,7 @@ default-on feature. The tables note which is which.
 | `G4F_CORS_ORIGINS` | Comma-separated CORS origins, replacing the built-in list (`https://g4f.dev`, `https://g4f.space`, sandbox `*.g4f.local`) | built-in list | `g4f/api/__init__.py` |
 | `G4F_BACKEND_URL` | Fallback backend that missing media files are fetched from (`<url>/media/<file>`) | — | `g4f/api/__init__.py` |
 | `G4F_PROXY_ALLOWED_HOSTS` | Extra hosts (comma-separated) the API's media proxy may fetch from, on top of the built-in allowlist | — | `g4f/api/__init__.py` |
-| `G4F_ENABLE_AUDIT_LOG` | `1`/`true`/`yes`: log request/response bodies in `/api/logs` (secret fields redacted, `/v1/secret/*` bodies never logged). Explicit opt-in only; GUI+debug/Docker do not enable it | off | `g4f/api/__init__.py` |
+| `G4F_ENABLE_AUDIT_LOG` | `1`/`true`/`yes`: log incoming request/response bodies in `/api/logs` (secret fields redacted, `/v1/secret/*` bodies never logged). Outgoing textual request bodies are logged by default, up to 1 MB; JSON and form secret fields are redacted, but unstructured text may contain sensitive data. Limit access to `/logs`. | off | `g4f/api/__init__.py` |
 | `G4F_HAR_LOG_DIR` | Directory for HAR request logs (debug mode) | `<cache>/request_logs` | `g4f/api/__init__.py` |
 | `G4F_HAR_LOG_MIN_STATUS` | Minimum response status saved as HAR; overrides the debug default | `400`, or `0` (all) in debug mode | `g4f/api/__init__.py` |
 | `G4F_STORE_REQUESTS` | `1`/`true`/`yes`/`on`: store every finished request+response as JSONL under `<cookies>/.requests/` (credentials are never written) | off | `g4f/tools/request_store.py` |
