@@ -28,7 +28,7 @@ clear_apt_locks() {
     rm -f /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/cache/apt/archives/lock
 }
 
-# The overlays ship apt lists from their build date; bookworm-security's
+# The overlays ship apt lists from their build date; trixie-security's
 # InRelease expires a week later, after which apt rejects the stale lists
 # ("Release file ... is expired") before update can replace them. Drop the
 # snapshot so the update below fetches fresh lists from the live suites.

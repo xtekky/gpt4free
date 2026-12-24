@@ -22,6 +22,10 @@ log "writing desktop launcher"
 cp /g4f-scripts/g4f-desktop /usr/local/bin/g4f-desktop
 chmod 755 /usr/local/bin/g4f-desktop
 
+# Sandbox CLI menu: the same XFCE entries as the sandbox-desktop image,
+# backed by /g4f-bin/sandbox-cli (installs tools on first click).
+sh /g4f-scripts/install-sandbox-menu.sh
+
 cat > /g4f-scripts/.provisioned-desktop <<'EOF'
 desktop provisioning complete
 EOF

@@ -37,7 +37,7 @@ concurrency:
 
 env:
   NDK_VERSION: "26.3.11579264"
-  OVERLAY: g4f-bookworm-overlay-v3.tgz
+  OVERLAY: g4f-trixie-overlay-v4.tgz
 
 jobs:
   prebundle:

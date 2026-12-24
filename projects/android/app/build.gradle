@@ -177,7 +177,7 @@ task prepareCaBundle(type: Exec) {
     outputs.file("src/main/assets/container/scripts/ca-certificates.crt")
 }
 
-// Optional: regenerate the v3 overlay locally. Normal APK builds use the
+// Optional: regenerate the v4 overlay locally. Normal APK builds use the
 // pinned release overlay in catalog.json, so these tasks need Docker/BuildKit
 // plus QEMU/binfmt only when explicitly requested (e.g. `gradle copyPrebuiltAssets`).
 task preparePrebuiltOverlay(type: Exec) {
@@ -191,14 +191,14 @@ task preparePrebuiltOverlay(type: Exec) {
     inputs.file("${rootDir}/../../g4f-go/dist/linux-amd64/g4f-go")
     // AGP unpacks and renames assets ending in ".gz" (the archive would reach
     // the app as ".tar"), so keep the bundled overlay under a ".tgz" name.
-    outputs.file("${rootDir}/build/prebuilt/g4f-bookworm-overlay-v3.tgz.${containerPythonAbi}")
+    outputs.file("${rootDir}/build/prebuilt/g4f-trixie-overlay-v4.tgz.${containerPythonAbi}")
     outputs.file("src/main/assets/container/catalog.json")
 }
 
 task copyPrebuiltAssets(type: Copy) {
     dependsOn preparePrebuiltOverlay
-    from("${rootDir}/build/prebuilt/g4f-bookworm-overlay-v3.tgz.${containerPythonAbi}")
-    rename { "g4f-bookworm-overlay-v3.tgz" }
+    from("${rootDir}/build/prebuilt/g4f-trixie-overlay-v4.tgz.${containerPythonAbi}")
+    rename { "g4f-trixie-overlay-v4.tgz" }
     into("src/main/assets/container/prebuilt-tgz")
 }
 
@@ -241,6 +241,30 @@ task copyNovncAssets(type: Copy) {
     }
     from("${rootDir}/build/novnc-client")
     into("src/main/assets/container/scripts/novnc")
+}
+
+// The sandbox CLI menu (docker/sandbox-menu) for the XFCE desktop: entries,
+// category directories and the shared icons. install-sandbox-menu.sh copies
+// them into /usr/share at desktop provisioning/start; sandbox-cli itself
+// already ships in /g4f-bin via copyContainerBinAssets below.
+task copySandboxMenuAssets(type: Copy) {
+    mustRunAfter 'copyG4fAssets'
+    from("${rootDir}/../../docker/sandbox-menu") {
+        include "g4f-sandbox-*.desktop"
+        into("applications")
+    }
+    from("${rootDir}/../../docker/sandbox-menu/desktop-directories") {
+        include "*.directory"
+        into("desktop-directories")
+    }
+    from("${rootDir}/../../docker/sandbox-menu/g4f-sandbox-cli.svg") {
+        into("icons")
+    }
+    from("${rootDir}/../../docker/g4f.svg") {
+        rename { "g4f-sandbox-applications.svg" }
+        into("icons")
+    }
+    into("src/main/assets/container/scripts/sandbox-menu")
 }
 
 // All repository bin commands go into the container's PATH. The Linux arm64
@@ -312,6 +336,7 @@ task prepareLlamaServer(type: Exec) {
 }
 
 preBuild.dependsOn copyG4fAssets, copyContainerBinAssets, copyNovncAssets,
+        copySandboxMenuAssets,
         prepareProotLibs, prepareCaBundle, prepareLlamaServer
 
 dependencies {

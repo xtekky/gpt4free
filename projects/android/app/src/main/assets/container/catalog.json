@@ -1,18 +1,18 @@
 {
   "schema": 1,
   "distribution": {
-    "id": "debian-bookworm",
-    "name": "Debian 12 (bookworm)",
+    "id": "debian-trixie",
+    "name": "Debian 13 (trixie)",
     "rootfs": {
       "arm64-v8a": {
-        "url": "https://raw.githubusercontent.com/debuerreotype/docker-debian-artifacts/657d5664bd8e7d6833fa48225b8110774cc17666/bookworm/oci/blobs/rootfs.tar.gz",
-        "sha256": "5253071eb43403aa847239c81e354ab7f008a222e5f909eb323f9db555504a95",
-        "bytes": 48412261
+        "url": "https://raw.githubusercontent.com/debuerreotype/docker-debian-artifacts/c6456e3451089a15330de6fa33c75d47fa1ef247/trixie/oci/blobs/rootfs.tar.gz",
+        "sha256": "9eeb2fc611872e0b9548f57d45db97ff33c103cc7aa489d2a5e9ff497a7a23c0",
+        "bytes": 49868065
       },
       "x86_64": {
-        "url": "https://raw.githubusercontent.com/debuerreotype/docker-debian-artifacts/865e49bb5782df1fa4b4c4d8d474e3583b67bfda/bookworm/oci/blobs/rootfs.tar.gz",
-        "sha256": "1e6e7ca511b93bafc42241ad75a24d3a61d0ff7191dfcd2337b8c61b142d978b",
-        "bytes": 48526379
+        "url": "https://raw.githubusercontent.com/debuerreotype/docker-debian-artifacts/487d9833dca11a746bb161bf9c7d7277a17c41b3/trixie/oci/blobs/rootfs.tar.gz",
+        "sha256": "b0a8c25fcc4a1bd6fb20746ceefa341604da76e8a8044eb166aa1ed4933a72c4",
+        "bytes": 49503992
       }
     }
   },
@@ -92,179 +92,179 @@
       }
     },
     "python": {
-      "version": "3.11.2",
-      "source": "Debian 12 bookworm packages",
+      "version": "3.13.5",
+      "source": "Debian 13 trixie packages",
       "packages": {
         "arm64-v8a": [
           {
-            "name": "libpython3.11-minimal",
-            "url": "http://deb.debian.org/debian-security/pool/updates/main/p/python3.11/libpython3.11-minimal_3.11.2-6%2bdeb12u9_arm64.deb",
-            "sha256": "dd9847d2f77c5a924b1d3dd953b81f161db9374c94d03b9216191925350928c3",
-            "bytes": 813684
+            "name": "libpython3.13-minimal",
+            "url": "http://deb.debian.org/debian/pool/main/p/python3.13/libpython3.13-minimal_3.13.5-2%2Bdeb13u5_arm64.deb",
+            "sha256": "3655ef258b19142cf6fe38ef89731d5c630b2cf3309632494a720b28c1cfcd85",
+            "bytes": 856328
           },
           {
-            "name": "python3.11-minimal",
-            "url": "http://deb.debian.org/debian-security/pool/updates/main/p/python3.11/python3.11-minimal_3.11.2-6%2bdeb12u9_arm64.deb",
-            "sha256": "617855dbf3299e03873926c75d61feaf3d36924586aecc1951a0b965a95bc694",
-            "bytes": 1861676
+            "name": "python3.13-minimal",
+            "url": "http://deb.debian.org/debian/pool/main/p/python3.13/python3.13-minimal_3.13.5-2%2Bdeb13u5_arm64.deb",
+            "sha256": "95237a3ad99bf9366308e16f7c79449c9371c4cff9c883772fb7c254652467eb",
+            "bytes": 2008016
           },
           {
-            "name": "libpython3.11-stdlib",
-            "url": "http://deb.debian.org/debian-security/pool/updates/main/p/python3.11/libpython3.11-stdlib_3.11.2-6%2bdeb12u9_arm64.deb",
-            "sha256": "9937cbe3f647aa89a590fec647438ce02098c113d1c6f70e4cb1230c368d42a4",
-            "bytes": 1750132
+            "name": "libpython3.13-stdlib",
+            "url": "http://deb.debian.org/debian/pool/main/p/python3.13/libpython3.13-stdlib_3.13.5-2%2Bdeb13u5_arm64.deb",
+            "sha256": "d1178d24e4d143cc6c577d9dc0f26dd982efccc2e600d25ce86361f168a22be0",
+            "bytes": 1894712
           },
           {
-            "name": "python3.11",
-            "url": "http://deb.debian.org/debian-security/pool/updates/main/p/python3.11/python3.11_3.11.2-6%2bdeb12u9_arm64.deb",
-            "sha256": "f8d1726c2f5c61b42dbf7652cd9c01da23e55029e3c384a9f1802334fd964091",
-            "bytes": 575032
+            "name": "python3.13",
+            "url": "http://deb.debian.org/debian/pool/main/p/python3.13/python3.13_3.13.5-2%2Bdeb13u5_arm64.deb",
+            "sha256": "3d027394c6afd08a2663c3da588824aa9ee0c54e3c2b4382bb9f644584bc99a1",
+            "bytes": 757492
           },
           {
             "name": "python3-minimal",
-            "url": "http://deb.debian.org/debian/pool/main/p/python3-defaults/python3-minimal_3.11.2-1%2bb1_arm64.deb",
-            "sha256": "f01c94963ace8a6fec59300427c95fc4ac204d752567dd2e4b36ee930755110f",
-            "bytes": 26296
+            "url": "http://deb.debian.org/debian/pool/main/p/python3-defaults/python3-minimal_3.13.5-1_arm64.deb",
+            "sha256": "b1dff61d3e68c83c747b03399356ba707d491bcaf6e495b575d46be3143cdec8",
+            "bytes": 27244
           },
           {
             "name": "python3",
-            "url": "http://deb.debian.org/debian/pool/main/p/python3-defaults/python3_3.11.2-1%2bb1_arm64.deb",
-            "sha256": "d31a6f8bdea49711f221baee0e27197c314d0cbe748c020262d32650aca5f017",
-            "bytes": 26284
+            "url": "http://deb.debian.org/debian/pool/main/p/python3-defaults/python3_3.13.5-1_arm64.deb",
+            "sha256": "8d5be256bf3bb4f07afce1aa86f0595c6939e1a6c2ea939bdcb7b36351cbe021",
+            "bytes": 28244
           },
           {
             "name": "libexpat1",
-            "url": "http://deb.debian.org/debian-security/pool/updates/main/e/expat/libexpat1_2.5.0-1%2bdeb12u5_arm64.deb",
-            "sha256": "4a733e7f636de4a4483e3e5d7b02dc8e788b115361a04dd58df89461ce2ae65a",
-            "bytes": 91748
+            "url": "http://deb.debian.org/debian-security/pool/updates/main/e/expat/libexpat1_2.9.0-1~deb13u1_arm64.deb",
+            "sha256": "d9e1c50fcdad079fe16d77f1578adcc763be1bf7f2da7fa8adca7010b0c84c83",
+            "bytes": 113920
           },
           {
-            "name": "libssl3",
-            "url": "http://deb.debian.org/debian-security/pool/updates/main/o/openssl/libssl3_3.0.22-1~deb12u2_arm64.deb",
-            "sha256": "3d04ecd8d0f57fed50d205abaeedfcc84c1960073ea085719c00add44b0ccd7f",
-            "bytes": 1829128
+            "name": "libssl3t64",
+            "url": "http://deb.debian.org/debian-security/pool/updates/main/o/openssl/libssl3t64_3.5.10-1~deb13u1_arm64.deb",
+            "sha256": "4b4eaf64e5c5eccbbd561f30620f4e37e66b32de0cde5f90c7c44f5c2a42fc56",
+            "bytes": 2781672
           },
           {
             "name": "libsqlite3-0",
-            "url": "http://deb.debian.org/debian/pool/main/s/sqlite3/libsqlite3-0_3.40.1-2%2bdeb12u2_arm64.deb",
-            "sha256": "a690f7f2aa6435bd1fd7cbbd2216acb9acbb8c48c9721f2c195766375439eb13",
-            "bytes": 785596
+            "url": "http://deb.debian.org/debian/pool/main/s/sqlite3/libsqlite3-0_3.46.1-7%2Bdeb13u2_arm64.deb",
+            "sha256": "5b09efca71cb7a16d67f5453af3989ae1a84fe6b68c6dd3913de527cb0ca23aa",
+            "bytes": 854152
           },
           {
-            "name": "libreadline8",
-            "url": "http://deb.debian.org/debian/pool/main/r/readline/libreadline8_8.2-1.3_arm64.deb",
-            "sha256": "f3b162b7c1e05430607e792ebdbfc417cbd1f1d32cf83664133ae63d811a72d2",
-            "bytes": 154776
+            "name": "libreadline8t64",
+            "url": "http://deb.debian.org/debian/pool/main/r/readline/libreadline8t64_8.2-6_arm64.deb",
+            "sha256": "f78ff432b2a627bc04f7eef0e6e2696501c9e06feca748a5b741d5e594429033",
+            "bytes": 159264
           },
           {
             "name": "libncursesw6",
-            "url": "http://deb.debian.org/debian/pool/main/n/ncurses/libncursesw6_6.4-4_arm64.deb",
-            "sha256": "cf32cb6751718872c6def448b82211eec494f688e2f1a3e6c71bfdaf6b0722c5",
-            "bytes": 121688
+            "url": "http://deb.debian.org/debian/pool/main/n/ncurses/libncursesw6_6.5%2B20250216-2_arm64.deb",
+            "sha256": "72121aeb08be2d915da321ddfae74f62a0764286f336279b2c2609ba07496d6d",
+            "bytes": 124048
           },
           {
             "name": "libtinfo6",
-            "url": "http://deb.debian.org/debian/pool/main/n/ncurses/libtinfo6_6.4-4_arm64.deb",
-            "sha256": "baef0f6776f84c7eed4f1146d6e5774689567dad43216894d41da02e6608e4b3",
-            "bytes": 324548
+            "url": "http://deb.debian.org/debian/pool/main/n/ncurses/libtinfo6_6.5%2B20250216-2_arm64.deb",
+            "sha256": "2a747f7fff3c2347c357387a7133df997410f07ba1b1df1a1461a97bd7fbc2fc",
+            "bytes": 341360
           },
           {
             "name": "libnsl2",
-            "url": "http://deb.debian.org/debian/pool/main/libn/libnsl/libnsl2_1.3.0-2_arm64.deb",
-            "sha256": "8f9ba58b219779b43c4ccc78c79b0a23f721fc96323c202abb31e02f942104b3",
-            "bytes": 36908
+            "url": "http://deb.debian.org/debian/pool/main/libn/libnsl/libnsl2_1.3.0-3%2Bb3_arm64.deb",
+            "sha256": "9d7f225630711e67d0159f7f05763e76e752fa7b36b39f59d72204a59940d3ca",
+            "bytes": 37864
           },
           {
-            "name": "libtirpc3",
-            "url": "http://deb.debian.org/debian/pool/main/libt/libtirpc/libtirpc3_1.3.3%2bds-1_arm64.deb",
-            "sha256": "deaf9ea54f74cab6690b4bc0b427f05cbe62cc073580d84f5f18a8d9e2ece401",
-            "bytes": 80940
+            "name": "libtirpc3t64",
+            "url": "http://deb.debian.org/debian/pool/main/libt/libtirpc/libtirpc3t64_1.3.6%2Bds-1_arm64.deb",
+            "sha256": "ae390ce96435829f0d5252305fb9b22001f5bcc85477e452373ddb2a4fa4dbc1",
+            "bytes": 79084
           }
         ],
         "x86_64": [
           {
-            "name": "libpython3.11-minimal",
-            "url": "http://deb.debian.org/debian-security/pool/updates/main/p/python3.11/libpython3.11-minimal_3.11.2-6%2bdeb12u9_amd64.deb",
-            "sha256": "69f41cfa3f4ba17284e538f843069d7529c53c207d2ae17a5b02785944870e33",
-            "bytes": 820928
+            "name": "libpython3.13-minimal",
+            "url": "http://deb.debian.org/debian/pool/main/p/python3.13/libpython3.13-minimal_3.13.5-2%2Bdeb13u5_amd64.deb",
+            "sha256": "a4aa6a9a8c77f87bfe545e1d14ec42c001d189ace90e3aa75deec882b39dee49",
+            "bytes": 863168
           },
           {
-            "name": "python3.11-minimal",
-            "url": "http://deb.debian.org/debian-security/pool/updates/main/p/python3.11/python3.11-minimal_3.11.2-6%2bdeb12u9_amd64.deb",
-            "sha256": "b5f855ab922dfcd5d1a3223b2118c3dae13ffc7751b0cd5dc24740386323a33a",
-            "bytes": 2054684
+            "name": "python3.13-minimal",
+            "url": "http://deb.debian.org/debian/pool/main/p/python3.13/python3.13-minimal_3.13.5-2%2Bdeb13u5_amd64.deb",
+            "sha256": "c1fda9e7b1bf15b2fa75a238d8a8710e142fe14c722fc650c5fc614f078c9073",
+            "bytes": 2224552
           },
           {
-            "name": "libpython3.11-stdlib",
-            "url": "http://deb.debian.org/debian-security/pool/updates/main/p/python3.11/libpython3.11-stdlib_3.11.2-6%2bdeb12u9_amd64.deb",
-            "sha256": "10f13e000ee757f5f2d2d3569f9e30546214a0c850acd78695feae373bfa3e53",
-            "bytes": 1798408
+            "name": "libpython3.13-stdlib",
+            "url": "http://deb.debian.org/debian/pool/main/p/python3.13/libpython3.13-stdlib_3.13.5-2%2Bdeb13u5_amd64.deb",
+            "sha256": "db161322a3481d2c0c3b9a3b9a03c3ab0e2b1718f54b88755fb4a3f939165b84",
+            "bytes": 1958624
           },
           {
-            "name": "python3.11",
-            "url": "http://deb.debian.org/debian-security/pool/updates/main/p/python3.11/python3.11_3.11.2-6%2bdeb12u9_amd64.deb",
-            "sha256": "4facf334e0e0830a87013852f8c3a1cfee11ad702f72f240adf9ad5b9a334e7c",
-            "bytes": 575032
+            "name": "python3.13",
+            "url": "http://deb.debian.org/debian/pool/main/p/python3.13/python3.13_3.13.5-2%2Bdeb13u5_amd64.deb",
+            "sha256": "460c1fd72845516ac3ce9d1686916f3ab2e4c86f8a9746e14d26243a47e2b98d",
+            "bytes": 757492
           },
           {
             "name": "python3-minimal",
-            "url": "http://deb.debian.org/debian/pool/main/p/python3-defaults/python3-minimal_3.11.2-1%2bb1_amd64.deb",
-            "sha256": "30f9618670e686d781afbfc713eb0830c29d2819e9cb2a0488800dad6bb99faa",
-            "bytes": 26312
+            "url": "http://deb.debian.org/debian/pool/main/p/python3-defaults/python3-minimal_3.13.5-1_amd64.deb",
+            "sha256": "a5d2371bebf3689f676e3f3bae800371bcc4392a8a51269e23d528249b399615",
+            "bytes": 27248
           },
           {
             "name": "python3",
-            "url": "http://deb.debian.org/debian/pool/main/p/python3-defaults/python3_3.11.2-1%2bb1_amd64.deb",
-            "sha256": "33f6dafbd1a6902d9063172ec7dbd4b2225e12009e0d7ec5c933a72c2f5f3b74",
-            "bytes": 26300
+            "url": "http://deb.debian.org/debian/pool/main/p/python3-defaults/python3_3.13.5-1_amd64.deb",
+            "sha256": "c1388174dc7140e6c19a6dd39f8a0dcb38a835cd66c65644e0dded43d5223cb0",
+            "bytes": 28244
           },
           {
             "name": "libexpat1",
-            "url": "http://deb.debian.org/debian-security/pool/updates/main/e/expat/libexpat1_2.5.0-1%2bdeb12u5_amd64.deb",
-            "sha256": "cae5ded666d8573dd33060bc66fbac21eea8b101a6b56e2af8bd590fcfa65d79",
-            "bytes": 107940
+            "url": "http://deb.debian.org/debian-security/pool/updates/main/e/expat/libexpat1_2.9.0-1~deb13u1_amd64.deb",
+            "sha256": "feff874772cae904ae4d24e917b35664952bec4b4ae9100a4edda5a7fa746832",
+            "bytes": 125744
           },
           {
-            "name": "libssl3",
-            "url": "http://deb.debian.org/debian-security/pool/updates/main/o/openssl/libssl3_3.0.22-1~deb12u2_amd64.deb",
-            "sha256": "cb4784740daa9b3b0eaea2b444bbefa686794afbbf3d678d238c1fd9875f2efd",
-            "bytes": 2039888
+            "name": "libssl3t64",
+            "url": "http://deb.debian.org/debian-security/pool/updates/main/o/openssl/libssl3t64_3.5.10-1~deb13u1_amd64.deb",
+            "sha256": "0637cf06d62cb22ef7b285b2e9b43a2ad6c27efcd6cc477e4b17115ded573031",
+            "bytes": 2472404
           },
           {
             "name": "libsqlite3-0",
-            "url": "http://deb.debian.org/debian/pool/main/s/sqlite3/libsqlite3-0_3.40.1-2%2bdeb12u2_amd64.deb",
-            "sha256": "a8d78b40e9b4e422224aeebfe0e4dfc243f6acf3532490b0c05480d4283d41e2",
-            "bytes": 838808
+            "url": "http://deb.debian.org/debian/pool/main/s/sqlite3/libsqlite3-0_3.46.1-7%2Bdeb13u2_amd64.deb",
+            "sha256": "0a459adaffd901109f7811ab65f58e7a957b4907d05539cf3d1184efdcde0468",
+            "bytes": 914584
           },
           {
-            "name": "libreadline8",
-            "url": "http://deb.debian.org/debian/pool/main/r/readline/libreadline8_8.2-1.3_amd64.deb",
-            "sha256": "e02ebbd3701cf468dbf98d6d917fbe0325e881f07fe8b316150c8d2a64486e66",
-            "bytes": 165760
+            "name": "libreadline8t64",
+            "url": "http://deb.debian.org/debian/pool/main/r/readline/libreadline8t64_8.2-6_amd64.deb",
+            "sha256": "eeadf2b5e755c9f183883feea2d9b5b28560284275d5f54d3e55d0923b1d0967",
+            "bytes": 168832
           },
           {
             "name": "libncursesw6",
-            "url": "http://deb.debian.org/debian/pool/main/n/ncurses/libncursesw6_6.4-4_amd64.deb",
-            "sha256": "98fa7a53dc565a38b65fb70422ad08001bf5361d8fbc74255280c329996a6bec",
-            "bytes": 133824
+            "url": "http://deb.debian.org/debian/pool/main/n/ncurses/libncursesw6_6.5%2B20250216-2_amd64.deb",
+            "sha256": "47baa2e11579583654583a066b69bd5a5d2f22423081f707ed6c0c3ba6d538b7",
+            "bytes": 135484
           },
           {
             "name": "libtinfo6",
-            "url": "http://deb.debian.org/debian/pool/main/n/ncurses/libtinfo6_6.4-4_amd64.deb",
-            "sha256": "072d908f38f51090ca28ca5afa3b46b2957dc61fe35094c0b851426859a49a51",
-            "bytes": 331352
+            "url": "http://deb.debian.org/debian/pool/main/n/ncurses/libtinfo6_6.5%2B20250216-2_amd64.deb",
+            "sha256": "8b9f6a7983e9418564e48a627518de4c03917b56efe68d7f3e93bd8fffa1cc10",
+            "bytes": 348380
           },
           {
             "name": "libnsl2",
-            "url": "http://deb.debian.org/debian/pool/main/libn/libnsl/libnsl2_1.3.0-2_amd64.deb",
-            "sha256": "c0d83437fdb016cb289436f49f28a36be44b3e8f1f2498c7e3a095f709c0d6f8",
-            "bytes": 39480
+            "url": "http://deb.debian.org/debian/pool/main/libn/libnsl/libnsl2_1.3.0-3%2Bb3_amd64.deb",
+            "sha256": "f1f11fc62a44cc8ca0fee6cf032b56d3554ea7355b300538b01085ee624f09dc",
+            "bytes": 40576
           },
           {
-            "name": "libtirpc3",
-            "url": "http://deb.debian.org/debian/pool/main/libt/libtirpc/libtirpc3_1.3.3%2bds-1_amd64.deb",
-            "sha256": "2a46d5a5e9486da11ffeff5740931740d6deae4f92cd6098df060dc5dff1e1c7",
-            "bytes": 85192
+            "name": "libtirpc3t64",
+            "url": "http://deb.debian.org/debian/pool/main/libt/libtirpc/libtirpc3t64_1.3.6%2Bds-1_amd64.deb",
+            "sha256": "ef4536c09bf5063554310e22d586ae90990100ba66d2fe7c35660e9e658913b6",
+            "bytes": 83300
           }
         ]
       }
@@ -275,14 +275,14 @@
     "vnc_port": 5901,
     "novnc_port": 6080,
     "prebuilt": {
-      "url": "asset:container/prebuilt-tgz/g4f-bookworm-overlay-v3.tgz",
-      "version": "v3",
+      "url": "asset:container/prebuilt-tgz/g4f-trixie-overlay-v4.tgz",
+      "version": "v4",
       "sha256": "3fa7a24e5783efaa0a10b27083380dfb752fd3c8b241da5eaea22abe1ff7b3f5",
       "bytes": 133452366
     },
     "prebuilt_build": {
-      "url": "asset:container/prebuilt-tgz/g4f-bookworm-overlay-v3.tgz",
-      "version": "v3",
+      "url": "asset:container/prebuilt-tgz/g4f-trixie-overlay-v4.tgz",
+      "version": "v4",
       "packages": [
         "ca-certificates",
         "sudo",
@@ -297,11 +297,7 @@
         "pillow"
       ]
     },
-    "desktop_prebuilt": {
-      "url": "https://github.com/xtekky/gpt4free/releases/download/v8.9.4/g4f-bookworm-desktop-v2.tar.gz",
-      "sha256": "a19eba12eb1500b79e27a0dd8e0aa65ba4d6ee0f385368886821f9daabe545f6",
-      "bytes": 244710270
-    },
+    "desktop_prebuilt": null,
     "base_packages": [
       "ca-certificates",
       "sudo",

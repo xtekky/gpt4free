@@ -368,7 +368,7 @@ jobs:
           python3 -m pip install certifi
           python3 prepare_ca_bundle.py
           python3 prepare_prebuilt.py --abi arm64-v8a
-          test -s app/src/main/assets/container/prebuilt-tgz/g4f-bookworm-overlay-v3.tgz
+          test -s app/src/main/assets/container/prebuilt-tgz/g4f-trixie-overlay-v4.tgz
           python3 -c 'import json; print(json.load(open("app/src/main/assets/container/catalog.json"))["g4f"]["prebuilt"])'
 
       - name: Upload container prebundle
@@ -379,7 +379,7 @@ jobs:
           # artifact holds catalog.json and prebuilt-tgz/<overlay>.
           path: |
             projects/android/app/src/main/assets/container/catalog.json
-            projects/android/app/src/main/assets/container/prebuilt-tgz/g4f-bookworm-overlay-v3.tgz
+            projects/android/app/src/main/assets/container/prebuilt-tgz/g4f-trixie-overlay-v4.tgz
           # Already gzip-compressed.
           compression-level: 0
           if-no-files-found: error
@@ -513,7 +513,7 @@ jobs:
         working-directory: projects/android
         run: |
           set -euo pipefail
-          test -s app/src/main/assets/container/prebuilt-tgz/g4f-bookworm-overlay-v3.tgz
+          test -s app/src/main/assets/container/prebuilt-tgz/g4f-trixie-overlay-v4.tgz
           python3 -c 'import json; print(json.load(open("app/src/main/assets/container/catalog.json"))["g4f"]["prebuilt"]["url"])'
 
       # llama-server (on-device models) takes minutes per ABI to compile;

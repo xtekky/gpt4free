@@ -1,6 +1,6 @@
 # G4F Android App
 
-Version 2 opens a **rootless Debian 12 container** on launch. PRoot runs gpt4free
+Version 2 opens a **rootless Debian 13 container** on launch. PRoot runs gpt4free
 inside that container, an in-app terminal controls shell/API/desktop
 sessions, and the graphical desktop is **optional**. The original Chaquopy
 in-process chat is still available through the **Classic** button.
@@ -16,7 +16,7 @@ libraries are downloaded and verified on first install.
 
 | Feature | Details |
 | --- | --- |
-| Distribution | Debian 12 (bookworm), official debuerreotype rootfs, SHA-256 pinned |
+| Distribution | Debian 13 (trixie), official debuerreotype rootfs, SHA-256 pinned |
 | Isolation | PRoot user-space chroot, no root, no unlocked bootloader |
 | ABIs | `arm64-v8a`, `x86_64` |
 | Desktop | Opt-in: XFCE with a D-Bus session, TigerVNC and noVNC at `http://127.0.0.1:1337/desktop/` |
@@ -49,14 +49,15 @@ libraries are downloaded and verified on first install.
 
 The app binds the bundled gpt4free source at `/g4f-src` inside the container, so
 the version running in Debian matches the APK version without a separate clone.
-No Debian venv is used: the build-time v3 prebundle ships `g4f-go`'s pinned
+No Debian venv is used: the build-time v4 prebundle ships `g4f-go`'s pinned
 CPython runtime with the bundled source installed as an editable, builtin
 checkout. API, Chat and the terminal all go through `g4f-go`, never through a
 hard-coded `python`/venv path. The APK also ships certifi's CA bundle, so HTTPS
 works before (and instead of) an apt CA install. If a fallback setup is needed,
 its ~60 MB runtime download resumes after an interruption and its output is
-kept in `/g4f-scripts/provision-base.log` for troubleshooting. A pinned desktop
-overlay adds XFCE/VNC when **Desktop** is checked. The Android `g4f-go` build is
+kept in `/g4f-scripts/provision-base.log` for troubleshooting. No desktop overlay is pinned for trixie yet (the old bookworm overlay must
+not extract over it), so **Desktop** installs XFCE/VNC via apt provisioning
+until CI publishes a trixie desktop overlay. The Android `g4f-go` build is
 not used inside Debian; it needs Android's linker, so the container gets the
 Linux arm64 binary instead, with the repo `bin/` commands on `PATH` in login
 shells. A pinned static curl is included there too, so `sandbox-cli` can fetch
@@ -121,7 +122,7 @@ debug key mean a release APK would be a downgrade signed with a different key
 Toolchain expected in `~/android-tools` (JDK 17, Gradle 8.7, Android SDK 34,
 NDK 26.3.11579264 and CMake 3.22.1 for the native PTY library). The APK uses
 the release-hosted container overlay pinned in `catalog.json`, so a normal
-build does not need Docker or QEMU. Regenerating the v3 overlay locally with
+build does not need Docker or QEMU. Regenerating the v4 overlay locally with
 `gradle copyPrebuiltAssets` needs Docker with BuildKit; arm64 builds need QEMU
 registered (for example `docker run --privileged --rm tonistiigi/binfmt --install all`).
 Go 1.23+ is needed to build the Linux `g4f-go` launchers that the prebundle and
@@ -335,7 +336,7 @@ downloads and verifies these exact artifacts:
 
 | Component | Source | License |
 | --- | --- | --- |
-| Debian 12 rootfs | debuerreotype/docker-debian-artifacts (pinned commit) | Debian free software licenses |
+| Debian 13 rootfs | debuerreotype/docker-debian-artifacts (pinned commit) | Debian free software licenses |
 | PRoot 5.1.107.105 | Termux package repository | GPL-2.0-or-later |
 | libtalloc 2.6.0 | Termux package repository | GPL-3.0-or-later |
 | libandroid-shmem 0.7 | Termux package repository | BSD-3-Clause |
