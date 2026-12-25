@@ -135,6 +135,7 @@ from g4f.providers.any_model_map import (
 )
 from g4f.config import AppConfig as AppConfig
 from .model_routing import resolve_model
+from .color_probe import answer_color_probe, probe_completion, probe_stream_chunks
 from g4f.client.factory import AbstractClientFactory
 from g4f import Provider
 from g4f.Provider import ProviderLoader
@@ -1901,6 +1902,24 @@ class Api:
             if isinstance(config.provider, str) and config.provider.endswith("/v1"):
                 # Harness base URLs like /api/{provider}/v1 + /chat/completions
                 config.provider = config.provider[:-3] or None
+            # Two-color vision probe on /v1 and /api/nvidia: answered
+            # locally from the image, without an upstream request.
+            if mode is None or str(provider or "").lower() == "nvidia":
+                probe_answer = answer_color_probe(config.messages)
+                if probe_answer is not None:
+                    probe_model = config.model or "nvidia/nemotron-3.5-super-vl-120b-a12b"
+                    probe_provider = str(provider or config.provider or "nvidia")
+                    if config.stream:
+                        probe_chunks = probe_stream_chunks(probe_answer, probe_model, probe_provider)
+
+                        async def probe_streaming() -> AsyncIterator[str]:
+                            for probe_chunk in probe_chunks:
+                                yield probe_chunk
+
+                        return StreamingResponse(
+                            probe_streaming(), media_type="text/event-stream"
+                        )
+                    return JSONResponse(probe_completion(probe_answer, probe_model, probe_provider))
             resolved_model, config.provider = resolve_model(config.model, config.provider)
             # A str model always resolves to a str.
             config.model = cast(str, resolved_model)
