@@ -28,6 +28,25 @@ clear_apt_locks() {
     rm -f /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/cache/apt/archives/lock
 }
 
+# shadow-utils (groupadd/useradd in package postinsts) locks the account
+# databases by hardlinking them to /etc/group.<pid> etc. A killed run
+# leaves that file behind and PRoot pid reuse makes the next groupadd
+# fail with "lock file already used" (novnc's nova group), leaving the
+# package unconfigured. One provisioning session at a time, so these are
+# stale by construction. Backup files (passwd-, group-, ...) stay.
+clear_account_locks() {
+    rm -f /etc/.pwd.lock /etc/passwd.lock /etc/group.lock \
+        /etc/shadow.lock /etc/gshadow.lock \
+        /etc/subuid.lock /etc/subgid.lock
+    for lock in /etc/passwd.* /etc/group.* /etc/shadow.* /etc/gshadow.* \
+        /etc/subuid.* /etc/subgid.*; do
+        case ${lock##*.} in
+            ''|*[!0-9]*) continue ;;
+        esac
+        rm -f "$lock"
+    done
+}
+
 # The overlays ship apt lists from their build date; trixie-security's
 # InRelease expires a week later, after which apt rejects the stale lists
 # ("Release file ... is expired") before update can replace them. Drop the
@@ -39,6 +58,7 @@ clear_stale_apt_lists() {
 
 log "repairing dpkg state"
 clear_apt_locks
+clear_account_locks
 clear_stale_apt_lists
 write_resolv
 dpkg --configure -a || true
@@ -80,6 +100,7 @@ if apt-get install -y --no-install-recommends ca-certificates \
 else
     log "apt CA refresh unavailable; keeping the bundled CA bundle"
 fi
+clear_account_locks
 dpkg --configure -a || true
 write_resolv
 if [ ! -s /etc/ssl/certs/ca-certificates.crt ]; then
@@ -110,6 +131,7 @@ for attempt in 1 2; do
         break
     fi
     log "package install failed (attempt $attempt/2), repairing and retrying"
+    clear_account_locks
     dpkg --configure -a || true
     write_resolv
     apt-get update -qq || true

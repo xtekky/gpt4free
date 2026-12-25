@@ -43,8 +43,29 @@ clear_apt_locks() {
     rm -f /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/cache/apt/archives/lock
 }
 
+# shadow-utils (groupadd/useradd in package postinsts, e.g. novnc creating
+# the nova group) locks the account databases by hardlinking them to
+# /etc/group.<pid> etc. A provisioning run killed by Android leaves that
+# file behind, and PRoot pid reuse makes the next groupadd fail with
+# "lock file already used", leaving the package unconfigured. The app runs
+# one provisioning session at a time, so in repair mode these are stale by
+# construction. Backup files (passwd-, group-, ...) are not locks; keep them.
+clear_account_locks() {
+    rm -f /etc/.pwd.lock /etc/passwd.lock /etc/group.lock \
+        /etc/shadow.lock /etc/gshadow.lock \
+        /etc/subuid.lock /etc/subgid.lock
+    for lock in /etc/passwd.* /etc/group.* /etc/shadow.* /etc/gshadow.* \
+        /etc/subuid.* /etc/subgid.*; do
+        case ${lock##*.} in
+            ''|*[!0-9]*) continue ;;
+        esac
+        rm -f "$lock"
+    done
+}
+
 repair_state() {
     clear_apt_locks
+    clear_account_locks
     # Overlay-shipped apt lists expire (trixie-security InRelease is
     # valid one week); apt then rejects them before update can refresh.
     # Drop the snapshot; the update below fetches fresh live lists.
@@ -100,7 +121,11 @@ while [ "$attempt" -le "$INSTALL_ATTEMPTS" ]; do
     set +f
     log "desktop package install failed ($attempt/$INSTALL_ATTEMPTS), retrying"
     if [ "$REPAIR" = 1 ]; then
+        # A postinst may have died on a stale account lock (novnc's
+        # groupadd); clear it so the configure retry can create the group.
+        clear_account_locks
         dpkg --configure -a || true
+        clear_account_locks
         prepare_resolv
         apt-get update -qq || true
     fi
