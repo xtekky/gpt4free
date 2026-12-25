@@ -169,7 +169,7 @@ def get_last_message(messages: Messages, prompt: Optional[str] = None) -> Option
         for message in messages[::-1]:
             content = to_string(message.get("content")).strip()
             if content:
-                prompt = content
+                return content
     return prompt
 
 
