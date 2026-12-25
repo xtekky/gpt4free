@@ -39,6 +39,31 @@ class TestProviderLoader(unittest.TestCase):
         self.assertIs(provider, ProviderLoader.from_name("ChatGPT"))
 
 
+class TestGetProviders(unittest.TestCase):
+    def test_classes_none_and_unknown_names(self):
+        # Provider classes pass through unchanged, None entries and
+        # unresolvable names are skipped (from_name returns None for
+        # non-strings, so classes must not be routed through it).
+        providers = IterListProvider(
+            [YieldProviderMock, None, "NoSuchProviderXYZ", RaiseExceptionProviderMock],
+            False,
+        ).get_providers()
+        self.assertEqual(
+            providers, [YieldProviderMock, RaiseExceptionProviderMock]
+        )
+
+    def test_g4f_space_does_not_rename_any_provider(self):
+        # "default" is both the AnyProvider alias and the live-registry
+        # key for G4FSpace; loading G4FSpace must not return (and rename)
+        # AnyProvider itself.
+        from g4f.providers.any_provider import AnyProvider
+
+        g4f_space = ProviderLoader.from_name("G4FSpace")
+        self.assertEqual(AnyProvider.__name__, "AnyProvider")
+        self.assertIsNot(g4f_space, AnyProvider)
+        self.assertEqual(g4f_space.__name__, "G4FSpace")
+
+
 class TestIterListProvider(unittest.IsolatedAsyncioTestCase):
     async def test_skip_provider(self):
         client = AsyncClient(

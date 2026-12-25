@@ -231,7 +231,7 @@ class ProviderLoader:
         elif name == "G4FSpace":
             from ..client.factory import AbstractClientFactory
             provider_cls = AbstractClientFactory.create_provider(
-                None, "default"
+                name, "default"
             )
             assert provider_cls is not None
             provider_cls.__name__ = name

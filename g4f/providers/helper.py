@@ -245,13 +245,10 @@ def format_cookies(cookies: Cookies) -> str:
 
 
 def _has_image_in_messages(messages: Messages) -> bool:
-    has_image = False
     for m in messages:
-        if isinstance(m.get("content"), list):
-            for c in m.get("content"):
+        content = m.get("content")
+        if isinstance(content, list):
+            for c in content:
                 if isinstance(c, dict) and c.get("type") == "image_url":
-                    has_image = True
-                    break
-            if has_image:
-                break
-    return has_image
+                    return True
+    return False

@@ -28,7 +28,7 @@ from typing import Optional
 
 from ... import debug
 
-from ...requests import get_nodriver, get_nodriver_session
+from ...requests import get_nodriver_session
 from ...requests.cdp_browser import cdp
 
 
@@ -173,7 +173,7 @@ async def _solve_once() -> str:
 
     Mirrors ``solveInBrowser()`` from the TS reference.
     """
-    with await get_nodriver_session(
+    async with get_nodriver_session(
         user_data_dir="glm-captcha",
         browser_args=LAUNCH_ARGS,
     ) as browser:
