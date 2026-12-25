@@ -531,7 +531,7 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
             impersonate=impersonate,
         ) as session:
             if not model and _has_image_in_messages(messages):
-                model = cls.default_image_model
+                model = getattr(cls, "default_image_model", None)
             if cls.models:
                 model = cls.get_model(model, api_key=api_key, base_url=base_url)
             else:

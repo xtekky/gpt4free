@@ -2502,18 +2502,27 @@ class AntigravityProvider:
                         if image_url.startswith("data:"):
                             prefix, b64data = image_url.split(",", 1)
                             mime_type = prefix.split(":")[1].split(";")[0]
-                            parts.append(
-                                {"inlineData": {"mimeType": mime_type, "data": b64data}}
-                            )
+                            image_part: Dict[str, Any] = {
+                                "inlineData": {"mimeType": mime_type, "data": b64data}
+                            }
                         else:
-                            parts.append(
-                                {
-                                    "fileData": {
-                                        "mimeType": "image/jpeg",
-                                        "fileUri": image_url,
-                                    }
+                            image_part = {
+                                "fileData": {
+                                    "mimeType": "image/jpeg",
+                                    "fileUri": image_url,
                                 }
+                            }
+                        if role == "model":
+                            # Gemini image models require a thought signature
+                            # on image parts of model turns ("Image part is
+                            # missing a thought_signature"); the dummy value
+                            # is accepted for history it did not sign.
+                            image_part["thoughtSignature"] = (
+                                content.get("extra_content", {})
+                                .get("google", {})
+                                .get("thought_signature", "skip_thought_signature_validator")
                             )
+                        parts.append(image_part)
             elif msg.get("content") is not None:
                 parts = [{"text": str(msg["content"])}]
             else:
