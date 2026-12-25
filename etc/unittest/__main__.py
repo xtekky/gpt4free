@@ -175,4 +175,17 @@ try:
 except ImportError:
     pass
 
+# Security regression tests that existed but were never collected by
+# CI (#3653 secret binding, #3654 /api/logs, HAR log guard), plus the
+# guard that fails when a test_*.py file is missing from this list.
+# test_secret_user_binding skips its cryptography/fastapi tests when
+# those optional dependencies are absent (minimum-requirements job).
+from .test_ci_collection import *
+from .test_har_log_guard import *
+from .test_secret_user_binding import *
+try:
+    from .test_api_logs_security import *
+except ImportError:
+    pass
+
 unittest.main()
