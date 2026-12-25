@@ -5,8 +5,7 @@
 <p align="center">
   <!--img src="https://g4f.dev/docs/images/477107515-7f60c240-00fa-4c37-bf7f-ae5cc20906a1.png" alt="GPT4Free logo" height="200" /-->
 
-
-  [<img alt="Community Day 2026" src="https://g4f.dev/community-day-2026/awards/Start.jpeg" />](https://g4f.dev/community-day-2026/awards/)
+   [<img width="1280" height="1920" alt="GPT4Free - In Time" src="https://github.com/user-attachments/assets/059e52fc-2a43-422b-b6fc-c2115335f1ce" />](https://g4f.dev/)
 
 </p>
 
