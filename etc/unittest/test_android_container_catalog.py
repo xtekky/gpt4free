@@ -1250,3 +1250,33 @@ class DesktopExitTest(unittest.TestCase):
         self.assertIn("/var/lib/apt/lists", installer)
         for text in (manager, provision, installer):
             self.assertNotIn("Check-Valid-Until=false", text)
+
+    def test_stale_account_locks_cleared_before_configure(self):
+        # novnc's postinst runs groupadd -g 101 nova; shadow-utils locks
+        # /etc/group via a hardlink /etc/group.<pid>. A killed provisioning
+        # run leaves it behind and PRoot pid reuse then fails configure
+        # with "lock file already used" (exit 82). Repair flows must clear
+        # passwd/group/shadow/gshadow pid locks before dpkg --configure -a
+        # retries, without touching the passwd-/group- backup files.
+        installer = (REPO / "bin" / "install-desktop.sh").read_text(
+            encoding="utf-8")
+        provision = (ASSETS / "scripts" / "provision-base.sh").read_text(
+            encoding="utf-8")
+        for text in (installer, provision):
+            self.assertIn("clear_account_locks()", text)
+            for needle in ("/etc/.pwd.lock", "/etc/passwd.lock",
+                           "/etc/group.lock", "/etc/shadow.lock",
+                           "/etc/gshadow.lock", "/etc/passwd.*",
+                           "/etc/group.*", "/etc/shadow.*",
+                           "/etc/gshadow.*", "*[!0-9]*"):
+                self.assertIn(needle, text)
+            self.assertNotIn("rm -f /etc/passwd-", text)
+            self.assertNotIn("rm -f /etc/group-", text)
+            # Locks are cleared before the first configure, and again
+            # immediately before the install-failure configure retry.
+            self.assertLess(text.index("\n    clear_account_locks")
+                            if text is installer
+                            else text.index("\nclear_account_locks"),
+                            text.index("dpkg --configure -a"))
+            self.assertRegex(
+                text, r"clear_account_locks\n\s*dpkg --configure -a")
