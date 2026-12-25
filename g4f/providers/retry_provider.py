@@ -287,7 +287,15 @@ class IterListProvider(BaseRetryProvider):
         from ..Provider import ProviderLoader
 
         for p in self.providers:
-            p = ProviderLoader.from_name(p)
+            if p is None:
+                continue
+            if isinstance(p, str):
+                try:
+                    p = ProviderLoader.from_name(p)
+                except ImportError:
+                    continue
+                if p is None:
+                    continue
             if getattr(p, "__name__", "") not in ignored:
                 resolved_providers.append(p)
 
