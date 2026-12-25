@@ -9,7 +9,6 @@ import time
 
 import requests
 
-from ..helper import filter_none, format_media_prompt
 from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
 from ...typing import Union, AsyncResult, Messages, MediaListType
 from ...requests import StreamSession, raise_for_status, sse_stream
@@ -18,6 +17,7 @@ from ...tools.tool_support import normalize_stream_tool_calls
 from ...image import use_aspect_ratio
 from ...image.copy_images import save_response_media
 from ...providers.response import *
+from ...providers.helper import filter_none, format_media_prompt, _has_image_in_messages
 from ...tools.media import render_messages
 from ...config import SPACE_URL, AppConfig, get_cache_dir
 from ...version import get_user_agent
@@ -530,6 +530,8 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
             headers=cls.get_headers(bool(stream), api_key, headers),
             impersonate=impersonate,
         ) as session:
+            if not model and _has_image_in_messages(messages):
+                model = cls.default_image_model
             if cls.models:
                 model = cls.get_model(model, api_key=api_key, base_url=base_url)
             else:

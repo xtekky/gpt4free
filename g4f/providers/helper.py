@@ -242,3 +242,16 @@ def concat_chunks(chunks: Iterable[Any]) -> str:
 
 def format_cookies(cookies: Cookies) -> str:
     return "; ".join([f"{k}={v}" for k, v in cookies.items()])
+
+
+def _has_image_in_messages(messages: Messages) -> bool:
+    has_image = False
+    for m in messages:
+        if isinstance(m.get("content"), list):
+            for c in m.get("content"):
+                if isinstance(c, dict) and c.get("type") == "image_url":
+                    has_image = True
+                    break
+            if has_image:
+                break
+    return has_image

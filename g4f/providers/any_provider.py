@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import inspect
 import os
 import re
@@ -10,8 +9,9 @@ from ..image import is_data_an_audio
 from ..providers.retry_provider import IterListProvider, RotatedProvider
 from ..providers.config_provider import RouterConfig, ConfigModelProvider
 from ..providers.provider_router import ProviderRouter
+from ..providers.helper import _has_image_in_messages
 from ..errors import ModelNotFoundError, RetryProviderError
-from ..Provider import ProviderLoader, ProviderUtils, G4FSpace
+from ..Provider import ProviderLoader, ProviderUtils
 from .base_provider import (
     AsyncGeneratorProvider,
     ProviderModelMixin,
@@ -504,7 +504,7 @@ class DefaultProvider(AsyncGeneratorProvider, AnyModelProviderMixin):
         is_auto = not model or model == cls.default_model or model == "default"
         if is_auto:
             model = ""
-            has_image = False
+            has_image = _has_image_in_messages(messages)
             has_audio = False
             if not has_audio and media is not None:
                 for media_data, filename in media:
@@ -636,7 +636,7 @@ class DefaultProvider(AsyncGeneratorProvider, AnyModelProviderMixin):
             api_key=api_key,
             ignored=ignored,
         )
-        g4f_space: Any = G4FSpace
+        g4f_space: Any = ProviderLoader.from_name("G4FSpace")
 
         if len(providers) == 0 and cls.add_g4f_space:
             async for chunk in g4f_space.create_async_generator(

@@ -28,7 +28,7 @@ from typing import Optional
 
 from ... import debug
 
-from ...requests import get_nodriver
+from ...requests import get_nodriver, get_nodriver_session
 from ...requests.cdp_browser import cdp
 
 
@@ -44,7 +44,7 @@ CAPTCHA_CONFIG = {
 _BUNDLED_SDK_PATH = Path(__file__).parent / "AliyunCaptcha.js.txt"
 
 TOKEN_TTL_S = 45  # captcha_verify_param is cached for 45 seconds
-SOLVE_RETRIES = 3
+SOLVE_RETRIES = 0
 SOLVE_TIMEOUT_MS = 40_000  # hard cap for a single solve attempt
 SDK_LOAD_TIMEOUT_MS = 20_000
 
@@ -66,10 +66,6 @@ _cached_token: dict[str, Any] = {"verify_param": None, "expires_at": 0.0}
 # Serialises concurrent solves so we never launch more than one browser solve
 # at the same time for the same process.
 _solve_lock: Optional[asyncio.Lock] = None
-# Reused browser instance (launched once, kept alive across solves).
-_browser: Optional[Any] = None
-_browser_lock: Optional[asyncio.Lock] = None
-
 
 def _get_solve_lock() -> asyncio.Lock:
     """Return a process-wide solve lock, creating it lazily."""
@@ -77,15 +73,6 @@ def _get_solve_lock() -> asyncio.Lock:
     if _solve_lock is None:
         _solve_lock = asyncio.Lock()
     return _solve_lock
-
-
-def _get_browser_lock() -> asyncio.Lock:
-    """Return a process-wide browser lock, creating it lazily."""
-    global _browser_lock
-    if _browser_lock is None:
-        _browser_lock = asyncio.Lock()
-    return _browser_lock
-
 
 def _load_bundled_sdk() -> str:
     """Return the bundled Aliyun captcha SDK source.
@@ -112,31 +99,6 @@ def _build_page_html() -> str:
 <button id="captcha-button"></button>
 <script>{safe_sdk}</script>
 </body></html>"""
-
-
-async def _get_browser() -> Any:
-    """Return a reused browser instance, launching it once on first call.
-
-    Mirrors the TS reference's ``getBrowser()`` which keeps a single
-    ``browserPromise`` and reuses it across solves.
-    """
-    global _browser
-    async with _get_browser_lock():
-        if _browser is not None:
-            try:
-                # Check if the browser is still connected by opening a tab.
-                test_tab = await _browser.get("about:blank")
-                await test_tab.close()
-                return _browser
-            except Exception:
-                _browser = None
-
-        browser, _stop = await get_nodriver(
-            user_data_dir="glm-captcha",
-            browser_args=LAUNCH_ARGS,
-        )
-        _browser = browser
-        return _browser
 
 
 async def _intercept_and_fulfill(page: Any, page_url: str, html: str) -> None:
@@ -211,14 +173,16 @@ async def _solve_once() -> str:
 
     Mirrors ``solveInBrowser()`` from the TS reference.
     """
-    browser = await _get_browser()
-    page_url = "https://chat.z.ai/"
-    html = _build_page_html()
+    with await get_nodriver_session(
+        user_data_dir="glm-captcha",
+        browser_args=LAUNCH_ARGS,
+    ) as browser:
+        page_url = "https://chat.z.ai/"
+        html = _build_page_html()
 
-    # Open a new tab for this solve.
-    tab = await browser.get("about:blank")
+        # Open a new tab for this solve.
+        tab = await browser.get("about:blank")
 
-    try:
         # Install the Fetch interceptor before navigating so we catch the
         # initial document request.
         await _intercept_and_fulfill(tab, page_url, html)
@@ -289,12 +253,6 @@ async def _solve_once() -> str:
             raise RuntimeError(f"Captcha solver returned an invalid token: {param!r}")
         debug.log("GLM captcha solved successfully")
         return param
-    finally:
-        # Close the tab but keep the browser alive for reuse.
-        try:
-            await tab.close()
-        except Exception:
-            pass
 
 
 async def _solve_with_retry() -> str:
