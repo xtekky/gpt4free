@@ -43,11 +43,31 @@ def _child_text(elem: ET.Element, *names: str) -> str:
     return clean_text("".join(child.itertext()))
 
 
-def _child_attr(elem: ET.Element, name: str, attr: str = "href") -> str:
-    child = _child(elem, name)
-    if child is None:
-        return ""
-    return (child.get(attr) or clean_text("".join(child.itertext()))).strip()
+def _page_link(elem: ET.Element) -> str:
+    """Return the web page link of a feed or entry element.
+
+    Atom elements can carry several ``<link>`` children (``self``,
+    ``replies``, ``edit``, ``enclosure``...); the page is the
+    ``rel="alternate"`` one, which is also the default when ``rel`` is
+    missing (RFC 4287 4.2.7.2). RSS channels often add an
+    ``<atom:link rel="self">`` before their own ``<link>``. Other links are
+    only used when there is no page link.
+    """
+    fallback = ""
+    for child in list(elem):
+        if _local_name(child.tag) != "link":
+            continue
+        href = (child.get("href") or "").strip()
+        if not href:
+            # RSS <link> holds the page URL as text.
+            text = clean_text("".join(child.itertext()))
+            if text:
+                return text
+            continue
+        if (child.get("rel") or "alternate").strip().lower() == "alternate":
+            return href
+        fallback = fallback or href
+    return fallback
 
 
 def clean_text(value: Optional[str]) -> str:
@@ -109,7 +129,7 @@ def _entry_id(entry: ET.Element, link: str, title: str) -> str:
 
 
 def _entry_link(entry: ET.Element) -> str:
-    link = _child_attr(entry, "link")
+    link = _page_link(entry)
     if link:
         return link
     # Atom entries sometimes carry the link as an ``id`` URL.
@@ -146,7 +166,7 @@ def parse_feed(xml_text: str, source_url: str = "", limit: int = 50) -> Dict[str
 
     feed_title = _child_text(feed_elem, "title") or (urlparse(source_url).netloc if source_url else "Feed")
     feed_description = _child_text(feed_elem, "description", "subtitle")
-    feed_link = _child_attr(feed_elem, "link")
+    feed_link = _page_link(feed_elem)
 
     if (
         not entry_elems
