@@ -96,7 +96,7 @@ def provider_info(provider: Any) -> dict[str, Any]:
         "image": _count(getattr(provider, "image_models", [])),
         "audio": _count(getattr(provider, "audio_models", [])),
         "video": _count(getattr(provider, "video_models", [])),
-        "vision": getattr(provider, "default_vision_model", None) is not None,
+        "vision": bool(getattr(provider, "default_vision_model", None) or getattr(provider, "vision_models", None)),
         "nodriver": bool(getattr(provider, "use_nodriver", False)),
         "hf_space": bool(getattr(provider, "hf_space", False)),
         "active_by_default": False
