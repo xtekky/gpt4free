@@ -2255,11 +2255,14 @@ class Api:
                 "url": provider_cls.url,
                 "label": getattr(provider_cls, "label", None),
                 "image_models": getattr(provider_cls, "image_models", []) or [],
-                "vision_models": [
+                "vision_models": list(dict.fromkeys([
                     model
-                    for model in [getattr(provider_cls, "default_vision_model", None)]
+                    for model in [
+                        getattr(provider_cls, "default_vision_model", None),
+                        *(getattr(provider_cls, "vision_models", None) or []),
+                    ]
                     if model
-                ],
+                ])),
                 "params": [*provider_cls.get_parameters()]
                 if hasattr(provider_cls, "get_parameters")
                 else [],

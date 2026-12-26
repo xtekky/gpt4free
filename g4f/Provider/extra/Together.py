@@ -37,7 +37,7 @@ class Together(OpenaiTemplate):
         "meta-llama/Llama-4-Scout-17B-16E-Instruct",
         "meta-llama/Llama-Vision-Free",
     ]
-    image_models = []
+    image_models = [default_image_model]
     models = []
     model_configs: dict[str, Any] = {}  # Store model configurations including stop tokens
     _models_cached = False
