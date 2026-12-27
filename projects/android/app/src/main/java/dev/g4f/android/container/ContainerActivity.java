@@ -66,6 +66,7 @@ public final class ContainerActivity extends Activity {
     private WebView contentView;
     private dev.g4f.android.hash.NativeHasher cakeHasher;
     private StoreView storeView;
+    private ModelsView modelsView;
     private AddressBar closeButton;
     private Button fullscreenExitButton;
     private View fullscreenView;
@@ -308,6 +309,7 @@ public final class ContainerActivity extends Activity {
         addFixedButton("api", "API", v -> showApi());
         addFixedButton("desktop", "Desktop", v -> openDesktop());
         addFixedButton("store", "Store", v -> openStore());
+        addFixedButton("models", "Models", v -> openModels());
 
         tabBar.addView(tabButton("Full", v -> toggleFullscreen()));
         tabBar.addView(tabButton("+ Shell", v -> newShell()));
@@ -487,6 +489,7 @@ public final class ContainerActivity extends Activity {
         if (service != null) service.closeAllSessions();
         hideContent();
         if (storeView != null) storeView.setVisibility(View.GONE);
+        if (modelsView != null) modelsView.setVisibility(View.GONE);
         activeTerminal = null;
         activeFixedTab = null;
         styleTabs();
@@ -544,6 +547,121 @@ public final class ContainerActivity extends Activity {
         openLocal("/desktop/");
         activeFixedTab = "desktop";
         styleTabs();
+    }
+
+    // ── Local models (llama.cpp / WebGPU / Chrome AI) ──────────────────
+
+    private void openModels() {
+        ensureModelsView();
+        hideKeyboard();
+        if (contentView != null) contentView.setVisibility(View.GONE);
+        if (closeButton != null) closeButton.setVisibility(View.GONE);
+        if (storeView != null) storeView.setVisibility(View.GONE);
+        for (TerminalView view : terminals.values()) view.setVisibility(View.GONE);
+        activeTerminal = null;
+        modelsView.setVisibility(View.VISIBLE);
+        modelsView.bringToFront();
+        activeFixedTab = "models";
+        styleTabs();
+        modelsView.render();
+        probeWebModels();
+    }
+
+    private void ensureModelsView() {
+        if (modelsView != null) return;
+        modelsView = new ModelsView(this, new ModelsView.Listener() {
+            @Override public void onWebDownload(dev.g4f.android.LocalModels.Model model) {
+                downloadWebModel(model);
+            }
+            @Override public void onWebDelete(dev.g4f.android.LocalModels.Model model) {
+                deleteWebModel(model);
+            }
+            @Override public void onRefresh() { probeWebModels(); }
+        });
+        modelsView.setVisibility(View.GONE);
+        stage.addView(modelsView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+    }
+
+    /** JS bridge: chat page reports WebGPU cache / Chrome-AI state here. */
+    class ModelsBridge {
+        @android.webkit.JavascriptInterface
+        public void report(String modelId, String status, double bytes) {
+            runOnUiThread(() -> {
+                if (modelsView != null) {
+                    modelsView.setWebStatus(modelId, status, (long) bytes);
+                }
+            });
+        }
+    }
+
+    private void evalInChat(String js) {
+        ensureContentView();
+        String url = contentView.getUrl();
+        if (url == null || !(url.contains("/chat") )) {
+            // Model caches are per-origin: probe/download must run on the
+            // chat origin, so load it (hidden) first.
+            openChat();
+            toast("Opening chat to manage WebGPU / Chrome-AI models");
+            return;
+        }
+        contentView.evaluateJavascript(js, null);
+    }
+
+    /** Ask the chat page what is cached (WebGPU) / available (Chrome AI). */
+    private void probeWebModels() {
+        evalInChat("(async()=>{const R=(id,s,b)=>window.G4FModels&&G4FModels.report(id,s,b||0);"
+            + "try{const names=await caches.keys();let total=0;const per={};"
+            + "for(const n of names){const c=await caches.open(n);"
+            + "for(const req of await c.keys()){try{const r=await c.match(req);"
+            + "const b=r?(await r.clone().blob()).size:0;total+=b;"
+            + "const u=req.url.toLowerCase();"
+            + "for(const id of ['bonsai-1.7b','llama-3.2-1b','llama-3.2-3b','llama-3.1-8b'])"
+            + "if(u.includes(id.split('-instruct')[0]))per[id]=(per[id]||0)+b;}catch(e){}}}"
+            + "for(const id of ['bonsai-1.7b','Llama-3.2-1B-Instruct-q4f16_1-MLC',"
+            + "'Llama-3.2-3B-Instruct-q4f16_1-MLC','Llama-3.1-8B-Instruct-q4f32_1-MLC']){"
+            + "const b=per[id.toLowerCase().split('-instruct')[0]]||0;"
+            + "R(id,b>0?'downloaded':'not downloaded',b);}}"
+            + "catch(e){R('bonsai-1.7b','cache check failed: '+e,0);}"
+            + "try{if(!self.LanguageModel)R('gemini-nano','unavailable in this WebView',0);"
+            + "else R('gemini-nano',await LanguageModel.availability(),0);}"
+            + "catch(e){R('gemini-nano','unavailable: '+e,0);}})()");
+    }
+
+    private void downloadWebModel(dev.g4f.android.LocalModels.Model model) {
+        String id = model.id;
+        if (model.engine == dev.g4f.android.LocalModels.Engine.CHROME_AI) {
+            evalInChat("(async()=>{const R=(s)=>G4FModels.report('gemini-nano',s,0);"
+                + "try{if(!self.LanguageModel){R('unavailable in this WebView');return;}"
+                + "R('downloading');const s=await LanguageModel.create({monitor(m){"
+                + "m.addEventListener('downloadprogress',e=>R('downloading '"
+                + "+Math.round(e.loaded*100)+'%'));}});s.destroy();R('available');}"
+                + "catch(e){R('error: '+e);}})()");
+            return;
+        }
+        // WebGPU: load through the chat's own providers so weights land in
+        // the same cache the chat uses (Bonsai via Transformers.js,
+        // WebLLM via CreateMLCEngine).
+        evalInChat("(async()=>{const R=(s,b)=>G4FModels.report('" + id + "',s,b||0);"
+            + "try{R('downloading');"
+            + "const mod=await import(location.origin+'/dist/js/client.js').catch(()=>null);"
+            + "if('" + id + "'==='bonsai-1.7b'&&mod&&mod.Bonsai){"
+            + "const b=new mod.Bonsai({progressCallback:p=>R('downloading '+(p.status||''))});"
+            + "await b._getPipeline('1.7b');}"
+            + "else{const webllm=await import('https://esm.run/@mlc-ai/web-llm');"
+            + "await webllm.CreateMLCEngine('" + id + "',{initProgressCallback:"
+            + "p=>R('downloading '+Math.round((p.progress||0)*100)+'%')});}"
+            + "R('downloaded');}catch(e){R('error: '+e);}})()");
+        toast("Downloading " + model.name + " in the chat WebView…");
+    }
+
+    private void deleteWebModel(dev.g4f.android.LocalModels.Model model) {
+        evalInChat("(async()=>{try{for(const n of await caches.keys()){"
+            + "const c=await caches.open(n);for(const req of await c.keys())"
+            + "if(req.url.toLowerCase().includes('"
+            + model.id.toLowerCase().split("-instruct")[0] + "'))await c.delete(req);}"
+            + "G4FModels.report('" + model.id + "','not downloaded',0);}"
+            + "catch(e){G4FModels.report('" + model.id + "','error: '+e,0);}})()");
     }
 
     // ── Sandbox app store ──────────────────────────────────────────────
@@ -674,6 +792,7 @@ public final class ContainerActivity extends Activity {
 
     private void hideStore() {
         if (storeView != null) storeView.setVisibility(View.GONE);
+        if (modelsView != null) modelsView.setVisibility(View.GONE);
         activeFixedTab = null;
         if (activeTerminal == null && !terminals.isEmpty()) {
             activeTerminal = terminals.values().iterator().next();
@@ -772,6 +891,7 @@ public final class ContainerActivity extends Activity {
         if (view == null) return;
         if (contentView != null) contentView.setVisibility(View.GONE);
         if (storeView != null) storeView.setVisibility(View.GONE);
+        if (modelsView != null) modelsView.setVisibility(View.GONE);
         if (closeButton != null) closeButton.setVisibility(View.GONE);
         activeTerminal = view;
         activeFixedTab = null;
@@ -990,6 +1110,7 @@ public final class ContainerActivity extends Activity {
         });
         contentView.addJavascriptInterface(new DesktopBridge(), "AndroidDesktop");
         contentView.addJavascriptInterface(new AutomationBridge(), "G4FAutomation");
+        contentView.addJavascriptInterface(new ModelsBridge(), "G4FModels");
         // Native cake baking (credits) for WebViews without WebGPU.
         cakeHasher = new dev.g4f.android.hash.NativeHasher(contentView,
                 "https://" + dev.g4f.android.LocalOrigin.HOST + "/chat",
@@ -1070,6 +1191,7 @@ public final class ContainerActivity extends Activity {
         ensureContentView();
         hideKeyboard();
         if (storeView != null) storeView.setVisibility(View.GONE);
+        if (modelsView != null) modelsView.setVisibility(View.GONE);
         contentView.loadUrl(url);
         contentView.setVisibility(View.VISIBLE);
         contentView.bringToFront();
@@ -1319,6 +1441,7 @@ public final class ContainerActivity extends Activity {
         setNativeFullscreen(false);
         if (contentView != null) contentView.setVisibility(View.GONE);
         if (storeView != null) storeView.setVisibility(View.GONE);
+        if (modelsView != null) modelsView.setVisibility(View.GONE);
         if (closeButton != null) closeButton.setVisibility(View.GONE);
         activeFixedTab = null;
         if (activeTerminal == null && !terminals.isEmpty()) {

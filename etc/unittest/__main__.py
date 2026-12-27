@@ -154,6 +154,7 @@ except ImportError:
     pass
 
 from .test_android_container_catalog import *
+from .test_android_models import *
 from .test_sandbox_cli_nodejs import *
 try:
     from .test_gui_performance import *
