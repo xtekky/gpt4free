@@ -38,6 +38,9 @@ from .test_issue_3547_providers import *
 from .test_muse_provider import *
 from .test_models_cache import *
 from .test_find_stop import *
+from .test_request_path import *
+from .test_tool_emulation import *
+from .test_cookie_files import *
 from .test_last_message import *
 from .test_retry_after import *
 from .test_cache_tools_opencode import *

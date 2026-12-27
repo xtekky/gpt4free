@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 from typing import Any, Optional, Union
 
 from .. import debug, version
@@ -143,13 +144,14 @@ def get_model_and_provider(
 
     if isinstance(provider, BaseRetryProvider):
         if not ignore_working:
-            provider.providers = [
-                p
-                for p in getattr(
-                    provider, "get_providers", lambda x: provider.providers
-                )([])
-                if getattr(p, "working", False)
-            ]
+            # Filter a copy: model lists are shared between requests, and
+            # get_providers() orders them for this moment (cooling-down
+            # providers last), which must not become their stored order.
+            available = getattr(
+                provider, "get_providers", lambda _: getattr(provider, "providers")
+            )([])
+            provider = copy.copy(provider)
+            provider.providers = [p for p in available if getattr(p, "working", False)]
 
     if not ignore_stream and not provider.supports_stream and stream:
         raise StreamNotSupportedError(

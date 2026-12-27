@@ -249,11 +249,38 @@ class _ToolCallAccumulator:
     fragments (first fragment carries id/name, the rest only arguments).
     feed() yields (event, call) tuples where event is "start" (new call) or
     "delta" (call["delta"] holds the new argument text).
+
+    The clients read one call at a time, so when a model writes several at
+    once the later ones wait until the first is complete. flush() returns
+    what is still waiting.
     """
 
     def __init__(self) -> None:
         self.calls: OrderedDict[str, dict[str, Any]] = OrderedDict()
         self._by_index: dict[Any, str] = {}
+        self._current: Optional[str] = None
+        self._waiting: list[str] = []
+
+    def _is_complete(self, key: Optional[str]) -> bool:
+        if key is None:
+            return True
+        try:
+            json.loads(self.calls[key]["arguments"])
+        except ValueError:
+            return False
+        return True
+
+    def _release(self, all_calls: bool = False) -> Iterator[tuple[Any, ...]]:
+        while self._waiting and (all_calls or self._is_complete(self._current)):
+            self._current = self._waiting.pop(0)
+            call = self.calls[self._current]
+            yield "start", call
+            if call["arguments"]:
+                yield "delta", {**call, "delta": call["arguments"]}
+
+    def flush(self) -> Iterator[tuple[Any, ...]]:
+        yield from self._release(all_calls=True)
+        self._current = None
 
     def feed(self, tool_calls: Iterable[dict[str, Any]]) -> Iterator[tuple[Any, ...]]:
         for tc in tool_calls:
@@ -269,8 +296,12 @@ class _ToolCallAccumulator:
                 call = {"id": call_id, "name": tc.get("name") or "", "arguments": ""}
                 self.calls[call_id] = call
                 self._by_index[tc.get("index")] = call_id
-                yield "start", call
                 key = call_id
+                if self._waiting or not self._is_complete(self._current):
+                    self._waiting.append(key)
+                else:
+                    self._current = key
+                    yield "start", call
             call = self.calls[key]
             if tc.get("name") and not call["name"]:
                 call["name"] = tc["name"]
@@ -281,7 +312,10 @@ class _ToolCallAccumulator:
                     delta = delta[len(call["arguments"]):]
                 if delta:
                     call["arguments"] += delta
-                    yield "delta", {**call, "delta": delta}
+                    if key not in self._waiting:
+                        yield "delta", {**call, "delta": delta}
+                        if self._waiting:
+                            yield from self._release()
 
 
 # --------------------------------------------------------------------------- #
@@ -511,6 +545,8 @@ class AnthropicStreamEncoder:
     def feed(self, chunk: Any) -> Iterator[str]:
         part = normalize_chunk(chunk)
         yield from self.start()
+        if part["reasoning"] or part["text"]:
+            yield from self._tool_events(self.tools.flush())
         if part["reasoning"]:
             if self.block != "thinking":
                 yield from self._open_block("thinking", {"type": "thinking", "thinking": "", "signature": ""})
@@ -527,7 +563,18 @@ class AnthropicStreamEncoder:
                 "type": "content_block_delta", "index": self.index,
                 "delta": {"type": "text_delta", "text": part["text"]},
             })
-        for event, call in self.tools.feed(part["tool_calls"]):
+        yield from self._tool_events(self.tools.feed(part["tool_calls"]))
+        if part["usage"] is not None:
+            prompt, completion, _ = _usage_numbers(part["usage"])
+            if prompt:
+                self.input_tokens = prompt
+            if completion:
+                self.output_tokens = max(self.output_tokens, completion)
+        if part["finish_reason"]:
+            self.finish_reason = part["finish_reason"]
+
+    def _tool_events(self, events: Iterable[tuple[Any, ...]]) -> Iterator[str]:
+        for event, call in events:
             if event == "start":
                 self.used_tools = True
                 yield from self._open_block("tool_use", {
@@ -547,19 +594,12 @@ class AnthropicStreamEncoder:
                     "type": "content_block_delta", "index": self.index,
                     "delta": {"type": "input_json_delta", "partial_json": call["delta"]},
                 })
-        if part["usage"] is not None:
-            prompt, completion, _ = _usage_numbers(part["usage"])
-            if prompt:
-                self.input_tokens = prompt
-            if completion:
-                self.output_tokens = max(self.output_tokens, completion)
-        if part["finish_reason"]:
-            self.finish_reason = part["finish_reason"]
 
     def finish(self, finish_reason: Optional[str] = None) -> Iterator[str]:
         if self.finished:
             return
         yield from self.start()
+        yield from self._tool_events(self.tools.flush())
         yield from self._close_block()
         self.finished = True
         reason = finish_reason or self.finish_reason
@@ -935,6 +975,8 @@ class ResponsesStreamEncoder:
     def feed(self, chunk: Any) -> Iterator[str]:
         part = normalize_chunk(chunk)
         yield from self.start()
+        if part["reasoning"] or part["text"]:
+            yield from self._tool_events(self.tools.flush())
         if part["reasoning"]:
             if self.current_kind != "reasoning":
                 yield from self._open("reasoning", {
@@ -959,7 +1001,20 @@ class ResponsesStreamEncoder:
             self.output_tokens += estimate_tokens(part["text"])
             yield self._event("response.output_text.delta", item_id=self.current["id"],
                               output_index=len(self.output) - 1, content_index=0, delta=part["text"], logprobs=[])
-        for event, call in self.tools.feed(part["tool_calls"]):
+        yield from self._tool_events(self.tools.feed(part["tool_calls"]))
+        if part["usage"] is not None:
+            prompt, completion, reasoning = _usage_numbers(part["usage"])
+            if prompt:
+                self.input_tokens = prompt
+            if completion:
+                self.output_tokens = max(self.output_tokens, completion)
+            if reasoning:
+                self.reasoning_tokens = reasoning
+        if part["finish_reason"]:
+            self.finish_reason = part["finish_reason"]
+
+    def _tool_events(self, events: Iterable[tuple[Any, ...]]) -> Iterator[str]:
+        for event, call in events:
             if event == "start":
                 item = {
                     "id": _new_id("fc_", 32), "type": "function_call", "status": "in_progress",
@@ -976,21 +1031,12 @@ class ResponsesStreamEncoder:
                 if self.current is item:
                     yield self._event("response.function_call_arguments.delta", item_id=item["id"],
                                       output_index=self.output.index(item), delta=call["delta"])
-        if part["usage"] is not None:
-            prompt, completion, reasoning = _usage_numbers(part["usage"])
-            if prompt:
-                self.input_tokens = prompt
-            if completion:
-                self.output_tokens = max(self.output_tokens, completion)
-            if reasoning:
-                self.reasoning_tokens = reasoning
-        if part["finish_reason"]:
-            self.finish_reason = part["finish_reason"]
 
     def finish(self, finish_reason: Optional[str] = None) -> Iterator[str]:
         if self.finished:
             return
         yield from self.start()
+        yield from self._tool_events(self.tools.flush())
         yield from self._close()
         self.finished = True
         reason = finish_reason or self.finish_reason

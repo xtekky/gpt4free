@@ -56,7 +56,7 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
-from typing import Type, Optional, Dict, Any, List, AsyncIterator, Tuple
+from typing import Type, Optional, Dict, Any, List, AsyncIterator, Tuple, cast
 import hashlib
 from urllib.parse import quote_plus, urlparse
 import datetime
@@ -67,6 +67,7 @@ try:
 except ImportError:
     pass
 
+from ..config import AppConfig
 from ..cookies import BrowserConfig, read_har_cookies
 from ..requests.defaults import CHROME_VERSION
 from .cleanup import await_cleanup
@@ -1450,6 +1451,26 @@ async def snapshot_session_target(target_id: str) -> Optional[str]:
     return (_closed_sessions.get(target_id) or {}).get("html")
 
 
+def _http_request(
+    url: str,
+    method: str = "GET",
+    timeout: float = 2,
+    headers: Optional[Dict[str, str]] = None,
+) -> str:
+    """Blocking request to a DevTools endpoint; run it in a thread."""
+    request = urllib.request.Request(url, method=method, headers=headers or {})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return cast(str, response.read().decode("utf-8"))
+
+
+def _relay_address() -> Tuple[str, Dict[str, str]]:
+    """Host and port of the extension relay, and the headers it asks for."""
+    host = os.environ.get("G4F_API_HOST", "127.0.0.1")
+    port = os.environ.get("G4F_API_PORT", "1337")
+    api_key = AppConfig.g4f_api_key
+    return f"{host}:{port}", {"g4f-api-key": api_key} if api_key else {}
+
+
 class CDPSession:
     def __init__(
         self,
@@ -1569,15 +1590,13 @@ class CDPSession:
         ws_url = None
         for _ in range(10):
             try:
-                req = urllib.request.Request(
-                    f"http://{self.host}:{self.port}/json/new", method="PUT"
-                )
-                with urllib.request.urlopen(req, timeout=2) as response:
-                    target = json.loads(response.read().decode("utf-8"))
-                    ws_url = target.get("webSocketDebuggerUrl")
-                    self.target_id = target.get("id")
-                    if ws_url:
-                        break
+                target = json.loads(await asyncio.to_thread(
+                    _http_request, f"http://{self.host}:{self.port}/json/new", "PUT"
+                ))
+                ws_url = target.get("webSocketDebuggerUrl")
+                self.target_id = target.get("id")
+                if ws_url:
+                    break
             except urllib.error.HTTPError as e:
                 # The server is reachable but does not implement /json/new
                 # (e.g. Lightpanda only exposes the browser-level WebSocket
@@ -1801,19 +1820,13 @@ class CDPSession:
         """
         import aiohttp
 
-        api_host = os.environ.get("G4F_API_HOST", "127.0.0.1")
-        api_port = os.environ.get("G4F_API_PORT", "1337")
-        base = f"http://{api_host}:{api_port}"
+        address, headers = _relay_address()
 
-        # 1. Create a tab in the extension's browser via the relay.
-        import urllib.request
-
-        req = urllib.request.Request(
-            f"{base}/json/new", method="PUT",
-            data=b"", headers={"Content-Type": "application/json"},
-        )
-        with urllib.request.urlopen(req, timeout=10) as response:
-            target = json.loads(response.read().decode("utf-8"))
+        # 1. Create a tab in the extension's browser via the relay. In a
+        # thread: inside the API server this event loop has to answer it.
+        target = json.loads(await asyncio.to_thread(
+            _http_request, f"http://{address}/json/new", "PUT", 10, headers
+        ))
         target_id = target.get("id")
         if not target_id:
             raise RuntimeError("CDP relay: failed to create extension tab")
@@ -1822,9 +1835,9 @@ class CDPSession:
         self._via_extension = True
 
         # 2. Connect to the relay's pass-through WebSocket for this target.
-        ws_url = f"ws://{api_host}:{api_port}/v1/cdp/ws/{quote_plus(target_id)}"
+        ws_url = f"ws://{address}/v1/cdp/ws/{quote_plus(target_id)}"
         self.session = aiohttp.ClientSession()
-        self.ws = await self.session.ws_connect(ws_url)
+        self.ws = await self.session.ws_connect(ws_url, headers=headers)
         self._closing = False
         self._receive_task = asyncio.create_task(self._receiver_loop())
 
@@ -2891,12 +2904,11 @@ return (
             elif self._via_extension:
                 # Extension mode: ask the relay to close the automation tab
                 # in the extension's browser (agent executes close_tab).
+                address, headers = _relay_address()
                 try:
-                    api_host = os.environ.get("G4F_API_HOST", "127.0.0.1")
-                    api_port = os.environ.get("G4F_API_PORT", "1337")
-                    urllib.request.urlopen(
-                        f"http://{api_host}:{api_port}/json/close/{self.target_id}",
-                        timeout=5,
+                    await asyncio.to_thread(
+                        _http_request, f"http://{address}/json/close/{self.target_id}",
+                        "GET", 5, headers,
                     )
                 except Exception:
                     pass
@@ -2904,9 +2916,9 @@ return (
                 pass  # Target already closed via CDP above.
             elif self.port:
                 try:
-                    urllib.request.urlopen(
+                    await asyncio.to_thread(
+                        _http_request,
                         f"http://{self.host}:{self.port}/json/close/{self.target_id}",
-                        timeout=2,
                     )
                 except Exception:
                     pass

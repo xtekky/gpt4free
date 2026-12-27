@@ -193,6 +193,26 @@ def _extract_text(content: Any) -> str:
     return ""
 
 
+def _images_of_messages(messages: Messages) -> MediaListType:
+    """The images inside the user messages, as a provider's ``media``."""
+    from ..tools.media import merge_media
+
+    images: MediaListType = []
+    for message in messages:
+        if not isinstance(message, dict) or message.get("role") != "user":
+            continue
+        content = message.get("content")
+        if isinstance(content, list):
+            parts = [
+                part
+                for part in content
+                if isinstance(part, dict) and part.get("type") in (None, "image_url")
+                and "text" not in part
+            ]
+            images.extend(merge_media([], [{"role": "user", "content": parts}]))
+    return images
+
+
 def _merge_messages_to_single_user(messages: Messages) -> Messages:
     """Merge all assistant and user messages into a single ``role: user`` message."""
     if not messages:
@@ -412,6 +432,10 @@ class ToolSupportProvider(AsyncGeneratorProvider):
             system: Message = {"role": "system", "content": "\n".join(lines)}
             messages = [system] + messages
 
+        # The steps below keep only the text of the messages.
+        images = _images_of_messages(messages)
+        if images:
+            media = [*images, *(media or [])]
         messages = _preprocess_tool_messages(messages)
 
         if kwargs.get("conversation") is None:
