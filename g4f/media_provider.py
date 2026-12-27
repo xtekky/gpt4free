@@ -34,9 +34,10 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import math
 import re
 from dataclasses import dataclass, field
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, Union
 
 __all__ = [
     "INSTALL_HINT",
@@ -226,11 +227,33 @@ def is_available(loader: Optional[Callable[[], Any]] = None) -> bool:
 
 
 def _as_int(value: Any) -> Optional[int]:
-    return int(value) if isinstance(value, (int, float)) else None
+    # bool is an int subclass; NaN/Inf would break strict-JSON to_dict().
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return int(value) if math.isfinite(value) else None
 
 
 def _as_float(value: Any) -> Optional[float]:
-    return float(value) if isinstance(value, (int, float)) else None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value) if math.isfinite(value) else None
+
+
+def _require_text(value: Any, name: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{name} must be a non-empty string")
+    return value.strip()
+
+
+def _validate_max_height(max_height: Optional[int]) -> None:
+    if max_height is None:
+        return
+    if (
+        isinstance(max_height, bool)
+        or not isinstance(max_height, int)
+        or max_height < 1
+    ):
+        raise ValueError("max_height must be a positive int or None")
 
 
 def _as_str(value: Any) -> Optional[str]:
@@ -262,12 +285,27 @@ class YtDlpMediaProvider:
     def __init__(
         self,
         loader: Optional[Callable[[], Any]] = None,
-        player_clients: Optional[tuple[str, ...]] = None,
+        player_clients: Optional[Union[str, tuple[str, ...]]] = None,
         socket_timeout: float = 30.0,
     ) -> None:
+        if isinstance(player_clients, str):
+            # A bare string is one client, not an iterable of letters.
+            player_clients = (player_clients,)
+        if player_clients is not None:
+            player_clients = tuple(
+                _require_text(client, "player_clients entry")
+                for client in player_clients
+            ) or None
+        if (
+            isinstance(socket_timeout, bool)
+            or not isinstance(socket_timeout, (int, float))
+            or not math.isfinite(socket_timeout)
+            or socket_timeout <= 0
+        ):
+            raise ValueError("socket_timeout must be a positive number")
         self._loader = loader or _load_yt_dlp
         self._player_clients = player_clients
-        self._socket_timeout = socket_timeout
+        self._socket_timeout = float(socket_timeout)
         self._module: Any = None
 
     def _yt_dlp(self) -> Any:
@@ -297,8 +335,17 @@ class YtDlpMediaProvider:
 
     def _extract(self, target: str, **extra: Any) -> dict[str, Any]:
         yt_dlp = self._yt_dlp()
-        with yt_dlp.YoutubeDL(self._options(**extra)) as ydl:
-            info = ydl.extract_info(target, download=False)
+        try:
+            with yt_dlp.YoutubeDL(self._options(**extra)) as ydl:
+                info = ydl.extract_info(target, download=False)
+        except MediaError:
+            raise
+        except Exception as exc:
+            # yt-dlp raises its own DownloadError/etc.; callers only
+            # need to handle MediaError (see module docstring).
+            raise MediaExtractionError(
+                f"Media extraction failed for {target!r}: {exc}"
+            ) from exc
         if not isinstance(info, dict) or not info:
             raise MediaExtractionError(f"No media info extracted for {target!r}")
         return info
@@ -309,10 +356,11 @@ class YtDlpMediaProvider:
         self, query: str, max_results: int = 10, *, search_prefix: str = "ytsearch"
     ) -> list[MediaSearchResult]:
         """Search (YouTube by default) and return flat result metadata."""
-        query = query.strip()
-        if not query:
-            raise ValueError("query must not be empty")
-        count = max(1, min(int(max_results), _MAX_RESULTS_LIMIT))
+        query = _require_text(query, "query")
+        search_prefix = _require_text(search_prefix, "search_prefix")
+        if isinstance(max_results, bool) or not isinstance(max_results, int):
+            raise ValueError("max_results must be an int")
+        count = max(1, min(max_results, _MAX_RESULTS_LIMIT))
         info = self._extract(
             f"{search_prefix}{count}:{query}", extract_flat="in_playlist"
         )
@@ -355,6 +403,7 @@ class YtDlpMediaProvider:
 
     def info(self, url: str) -> MediaInfo:
         """Full metadata for one page URL, candidates best-first."""
+        url = _require_text(url, "url")
         info = self._unwrap(self._extract(url))
         return MediaInfo(
             id=_as_str(info.get("id")),
@@ -383,6 +432,7 @@ class YtDlpMediaProvider:
         manifests.  Replay each candidate's exact ``http_headers``;
         on 403 re-extract instead of retrying the signed URL.
         """
+        _validate_max_height(max_height)
         candidates = self._filter(
             list(self.info(url).candidates),
             max_height=max_height,
@@ -403,6 +453,8 @@ class YtDlpMediaProvider:
         audio_only: bool = False,
     ) -> DownloadMetadata:
         """Filename/size/format a download would use; downloads nothing."""
+        url = _require_text(url, "url")
+        _validate_max_height(max_height)
         info = self._unwrap(self._extract(url))
         candidates = self._filter(
             self._candidates(info), max_height=max_height, audio_only=audio_only
@@ -559,14 +611,21 @@ class YtDlpMediaProvider:
         self, info: dict[str, Any], selected: StreamCandidate
     ) -> str:
         yt_dlp = self._yt_dlp()
-        prepare = getattr(yt_dlp.YoutubeDL(self._options()), "prepare_filename", None)
-        if callable(prepare):
-            try:
-                name = prepare(dict(info, ext=selected.ext or info.get("ext")))
-            except Exception:
-                name = None
-            if isinstance(name, str) and name:
-                return name.replace("\\", "/").rsplit("/", 1)[-1]
+        try:
+            with yt_dlp.YoutubeDL(self._options()) as ydl:
+                prepare = getattr(ydl, "prepare_filename", None)
+                name = (
+                    prepare(dict(info, ext=selected.ext or info.get("ext")))
+                    if callable(prepare)
+                    else None
+                )
+        except Exception:
+            name = None
+        if isinstance(name, str) and name:
+            base = name.replace("\\", "/").rsplit("/", 1)[-1].strip()
+            # Never hand back "." / ".." as a suggested filename.
+            if base and base.strip("."):
+                return base
         title = _as_str(info.get("title")) or _as_str(info.get("id")) or "media"
         safe = re.sub(r'[\\/:*?"<>|]+', "_", title).strip() or "media"
         ext = selected.ext or _as_str(info.get("ext"))

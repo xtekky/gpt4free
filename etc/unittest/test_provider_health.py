@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import unittest
 from unittest.mock import patch
@@ -63,6 +64,17 @@ class TestProviderHealth(unittest.TestCase):
             ProviderHealth.record_failure("P", 0.1)
             self.assertEqual(ProviderHealth.score("P"), NEUTRAL_SCORE)
         self.assertEqual(ProviderHealth.snapshot(), {})
+
+    def test_non_finite_latency_and_alpha_are_ignored(self):
+        ProviderHealth.record_success("P", float("inf"))
+        ProviderHealth.record_success("P", float("nan"))
+        stats = ProviderHealth.stats("P")
+        self.assertIsNone(stats["latency_ms"])
+        self.assertEqual(stats["attempts"], 2)
+        json.dumps(stats, allow_nan=False)  # strict-JSON safe payload
+        with patch.dict(os.environ, {"G4F_HEALTH_ALPHA": "nan"}):
+            ProviderHealth.record_failure("P", 0.1)
+        self.assertLess(ProviderHealth.score("P"), 100)
 
     def test_router_ranks_healthy_provider_first(self):
         for _ in range(5):
@@ -185,6 +197,16 @@ class TestHealthStatsAndFallbackChain(unittest.TestCase):
         self.assertEqual(last["provider"], "FreeProvider")
         self.assertEqual(last["status"], "fallback")
         self.assertTrue(any("cooldown" in r for r in last["reasons"]))
+
+    def test_explain_ignored_names_are_whitespace_tolerant(self):
+        # ?ignored=FreeProvider, ToolProvider arrives with the space.
+        result = ProviderRouter.explain(
+            [FreeProvider, ToolProvider], ignored=[" FreeProvider "]
+        )
+        self.assertEqual(
+            [entry["provider"] for entry in result["chain"]], ["ToolProvider"]
+        )
+        self.assertEqual(result["skipped"][0]["provider"], "FreeProvider")
 
     def test_fallback_chain_static_model_and_unknown_model(self):
         result = ProviderRouter.fallback_chain("auto")

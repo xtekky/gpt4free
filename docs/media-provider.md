@@ -14,7 +14,11 @@ pip install "g4f[media]"
 Without it, importing g4f still works and the first media call raises
 `MediaDependencyError` with that install hint. `is_available()` checks
 without raising. The existing YouTube search provider uses the same
-extra and the same error.
+extra and the same error. Extraction failures (unavailable video,
+network error, no usable formats) raise `MediaExtractionError`, so
+callers only need to handle the `MediaError` base class; invalid
+arguments (empty query/URL, non-positive `max_height`/`socket_timeout`)
+raise `ValueError` before yt-dlp is touched.
 
 ## Usage
 
