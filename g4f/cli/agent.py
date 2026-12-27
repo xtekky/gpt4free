@@ -222,8 +222,11 @@ def _clean_step(description: str, command: str) -> Optional[PlanStep]:
     command = command.strip().strip("`").strip()
     command = re.sub(r"^\$\s+", "", command)
     # One shell line per step: a multi-line command would run parts the
-    # confirmation prompt did not show as one step.
-    if not command or "\n" in command:
+    # confirmation prompt did not show as one step. Control characters
+    # (\r, escape sequences, ...) could hide parts of it on screen.
+    if not command or any(
+        ord(char) < 32 and char != "\t" for char in command
+    ):
         return None
     return PlanStep(description.strip() or command, command)
 
@@ -239,28 +242,36 @@ def parse_plan(text: str, max_steps: int = DEFAULT_MAX_STEPS) -> list[PlanStep]:
     """
     text = (text or "").strip()
     steps: list[PlanStep] = []
+    if max_steps < 1:
+        return steps
 
-    array = re.search(r"\[.*\]", text, re.DOTALL)
-    if array:
+    # JSON plan: decode the first JSON array/object that yields steps.
+    # raw_decode (not a greedy regex) so trailing prose containing
+    # brackets, e.g. "[{...}] note [done]", cannot swallow the plan.
+    decoder = json.JSONDecoder()
+    for match in re.finditer(r"[\[{]", text):
         try:
-            items = json.loads(array.group(0))
+            items, _end = decoder.raw_decode(text[match.start():])
         except ValueError:
-            items = None
-        if isinstance(items, list):
-            for item in items:
-                if isinstance(item, dict):
-                    step = _clean_step(
-                        str(item.get("step") or item.get("description") or ""),
-                        str(item.get("command") or item.get("cmd") or ""),
-                    )
-                elif isinstance(item, str):
-                    step = _clean_step("", item)
-                else:
-                    step = None
-                if step:
-                    steps.append(step)
-            if steps:
-                return steps[:max_steps]
+            continue
+        if isinstance(items, dict):
+            items = items.get("steps") or items.get("plan")
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if isinstance(item, dict):
+                step = _clean_step(
+                    str(item.get("step") or item.get("description") or ""),
+                    str(item.get("command") or item.get("cmd") or ""),
+                )
+            elif isinstance(item, str):
+                step = _clean_step("", item)
+            else:
+                step = None
+            if step:
+                steps.append(step)
+        if steps:
+            return steps[:max_steps]
 
     fence = re.search(r"```(?:\w+)?\s*\n?(.*?)```", text, re.DOTALL)
     if fence:

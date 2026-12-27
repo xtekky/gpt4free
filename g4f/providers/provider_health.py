@@ -16,7 +16,8 @@ default.  Latency is scored on a log scale: ~200 ms is excellent, ~2 s is
 mediocre, >= 20 s is terrible.  Error rate dominates: a provider failing
 half its calls can never outrank a reliable one just by being fast.
 
-Disable with ``G4F_DISABLE_HEALTH_SCORING=1`` (score always neutral).
+Set ``G4F_DISABLE_HEALTH_SCORING`` to ``1``, ``true``, ``yes`` or ``on``
+(case-insensitive) to disable scoring (score always neutral).
 Tune responsiveness with ``G4F_HEALTH_ALPHA`` (0..1, default 0.3).
 """
 
@@ -31,13 +32,18 @@ NEUTRAL_SCORE = 50.0
 
 def _alpha() -> float:
     try:
-        return min(1.0, max(0.01, float(os.environ.get("G4F_HEALTH_ALPHA", "0.3"))))
+        alpha = float(os.environ.get("G4F_HEALTH_ALPHA", "0.3"))
     except ValueError:
         return 0.3
+    if not math.isfinite(alpha):
+        return 0.3
+    return min(1.0, max(0.01, alpha))
 
 
 def _disabled() -> bool:
-    return os.environ.get("G4F_DISABLE_HEALTH_SCORING", "").lower() in ("1", "true")
+    return os.environ.get("G4F_DISABLE_HEALTH_SCORING", "").lower() in (
+        "1", "true", "yes", "on"
+    )
 
 
 class ProviderHealth:
@@ -78,7 +84,9 @@ class ProviderHealth:
             entry["error_rate"] = (
                 error if first else alpha * error + (1 - alpha) * entry["error_rate"]
             )
-            if latency is not None and latency >= 0:
+            # Non-finite latency would poison the EWMA and make the
+            # stats payload invalid strict JSON (Infinity/NaN).
+            if latency is not None and math.isfinite(latency) and latency >= 0:
                 ms = latency * 1000.0
                 entry["latency_ms"] = (
                     ms

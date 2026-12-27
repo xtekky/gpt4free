@@ -153,6 +153,7 @@ from .stubs import (
     FileResponseModel,
     TranscriptionResponseModel,
     AudioSpeechConfig,
+    HoerspielConfig,
 )
 from g4f import debug
 from g4f import tracing
@@ -1643,6 +1644,11 @@ class Api:
 
         register_browsing_routes(self.app)
 
+        # Liveness + provider-health/trace endpoints (admin-gated details).
+        from .health_routes import register_health_routes
+
+        register_health_routes(self.app)
+
         if not AppConfig.gui:
 
             @self.app.get("/")
@@ -3112,6 +3118,46 @@ class Api:
                 return ErrorResponse.from_exception(
                     e, None, exception_status_code(e)
                 )
+
+        @self.app.post("/v1/audio/hoerspiel")
+        async def generate_hoerspiel_route(
+            config: HoerspielConfig,
+            credentials: Annotated[
+                Optional[HTTPAuthorizationCredentials], Depends(Api.security)
+            ] = None,
+        ) -> RouteResult:
+            """Render a multi-voice Hörspiel script to per-role segments.
+
+            Returns the manifest JSON; rendered segments carry their audio
+            as ``audio_base64``. Only free TTS providers are used. When
+            none is available the manifest is returned with HTTP 503 and
+            ``status="no_tts_provider"`` instead of an opaque error.
+            """
+            from g4f.tools.hoerspiel import (
+                HoerspielError,
+                generate_hoerspiel,
+            )
+
+            try:
+                manifest = await generate_hoerspiel(
+                    config.script,
+                    None,
+                    provider=config.provider,
+                    language=config.language,
+                    audio_format=config.response_format or "mp3",
+                    narrate_directions=config.narrate_directions,
+                    dry_run=config.dry_run,
+                )
+            except HoerspielError as e:
+                return ErrorResponse.from_message(str(e), 400)
+            except Exception as e:
+                _log_exception(e)
+                return ErrorResponse.from_exception(
+                    e, None, exception_status_code(e)
+                )
+            if manifest["status"] == "no_tts_provider":
+                return JSONResponse(manifest, status_code=503)
+            return JSONResponse(manifest)
 
         @self.app.post(
             "/v1/upload_cookies",

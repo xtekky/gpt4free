@@ -75,6 +75,19 @@ class TestParsePlan(unittest.TestCase):
         reply = '[{"step": "x", "command": "echo a\\nrm -rf /"}]'
         self.assertEqual(parse_plan(reply), [])
 
+    def test_json_plan_with_trailing_bracket_prose(self):
+        # A greedy regex used to swallow "[done]" and lose the plan.
+        reply = '[{"step": "a", "command": "ls"}] note [done]'
+        self.assertEqual([s.command for s in parse_plan(reply)], ["ls"])
+        reply = '{"steps": [{"step": "a", "command": "ls"}]}'
+        self.assertEqual([s.command for s in parse_plan(reply)], ["ls"])
+
+    def test_control_characters_and_nonpositive_max_steps(self):
+        reply = '[{"step": "x", "command": "ls\\rrm -rf x"}]'
+        self.assertEqual(parse_plan(reply), [])
+        self.assertEqual(parse_plan(PLAN, max_steps=0), [])
+        self.assertEqual(parse_plan(PLAN, max_steps=-1), [])
+
 
 class TestDetectEnvironment(unittest.TestCase):
     def test_android_desktop_container(self):

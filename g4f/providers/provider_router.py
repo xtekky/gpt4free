@@ -42,6 +42,17 @@ _AUTH_SCORES = {
 }
 
 
+def _ignored_set(ignored: Iterable[str] = ()) -> set[str]:
+    """Ignored provider names, whitespace-tolerant (?ignored=Foo, Bar)."""
+    if isinstance(ignored, str):
+        ignored = [ignored]
+    return {
+        name.strip()
+        for name in (ignored or ())
+        if isinstance(name, str) and name.strip()
+    }
+
+
 def _normalize_model(name: str) -> str:
     """Loose comparison key: vendor prefix, tag and punctuation insensitive."""
     if not name:
@@ -176,7 +187,7 @@ class ProviderRouter:
 
     @classmethod
     def is_ignored(cls, provider: Type[Any], ignored: Iterable[str] = ()) -> bool:
-        ignored = set(ignored or ())
+        ignored = _ignored_set(ignored)
         name = getattr(provider, "__name__", "")
         parent = provider.get_parent() if hasattr(provider, "get_parent") else name
         return name in ignored or parent in ignored
@@ -428,7 +439,7 @@ class ProviderRouter:
         from ..Provider import ProviderLoader
 
         excluded = set(exclude or ())
-        ignored_names = set(ignored or ()) | set(ProviderLoader.ignored)
+        ignored_names = _ignored_set(ignored) | _ignored_set(ProviderLoader.ignored)
         candidates = providers if providers is not None else cls.all_providers()
 
         tasks = []
@@ -475,7 +486,7 @@ class ProviderRouter:
         candidates = providers if providers is not None else cls.all_providers()
         from ..Provider import ProviderLoader
 
-        ignored_names = set(ProviderLoader.ignored)
+        ignored_names = _ignored_set(ProviderLoader.ignored)
         result = []
         for provider in candidates:
             if not getattr(provider, "working", False):
@@ -508,7 +519,7 @@ class ProviderRouter:
         """
         from ..Provider import ProviderLoader
 
-        ignored_names = set(ignored or ()) | set(ProviderLoader.ignored)
+        ignored_names = _ignored_set(ignored) | _ignored_set(ProviderLoader.ignored)
         unique: list[Type[Any]] = []
         skipped: list[dict[str, Any]] = []
         seen: set[str] = set()

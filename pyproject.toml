@@ -185,6 +185,13 @@ media = [
 export = [
     "rich",
 ]
+# Optional prompt-template addon (g4f.prompt_templates, `g4f prompt`).
+# Opt-in and disabled by default: jinja2 is imported lazily only when a
+# template is rendered, and no template is applied automatically.
+# Kept out of "all"/"slim" like "media" above.
+prompts = [
+    "jinja2",
+]
 
 [project.scripts]
 g4f = "g4f.cli:main"
