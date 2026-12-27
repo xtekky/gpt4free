@@ -177,6 +177,14 @@ duckduckgo = [
 media = [
     "yt-dlp",
 ]
+# Optional conversation-export / usage-stats addon
+# (g4f.conversation_export, `g4f export`, `g4f stats`). Opt-in and
+# disabled by default: export and text/JSON stats are standard-library
+# only; rich is imported lazily solely for `g4f stats --format rich`.
+# Kept out of "all"/"slim" like "media" above.
+export = [
+    "rich",
+]
 # Optional prompt-template addon (g4f.prompt_templates, `g4f prompt`).
 # Opt-in and disabled by default: jinja2 is imported lazily only when a
 # template is rendered, and no template is applied automatically.
