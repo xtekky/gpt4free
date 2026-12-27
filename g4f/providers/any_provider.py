@@ -652,6 +652,25 @@ class DefaultProvider(AsyncGeneratorProvider, AnyModelProviderMixin):
         debug.log(
             f"{cls.__name__}: Using providers: {[provider.__name__ for provider in providers]} for model '{run_model}'"
         )
+        if debug.logging:
+            # Why this order: health score per provider in try order
+            # (full explanation: GET /v1/models/{model}/fallback).
+            from .provider_health import ProviderHealth
+            from .retry_provider import ProviderCircuitBreaker
+
+            debug.log(
+                f"{cls.__name__}: Fallback order by health: "
+                + ", ".join(
+                    f"{provider.__name__}="
+                    f"{ProviderHealth.score(provider.__name__):.0f}"
+                    + (
+                        ""
+                        if ProviderCircuitBreaker.is_available(provider.__name__)
+                        else " (cooldown)"
+                    )
+                    for provider in providers
+                )
+            )
 
         try:
             async for chunk in RotatedProvider(providers, False).create_async_generator(
