@@ -206,16 +206,43 @@ public final class ContainerManager {
     }
 
     public boolean isDesktopInstalled() {
-        // The marker alone survived overlays that never landed the desktop
-        // binaries; starting then died with a bare "exited with code 1".
-        return new File(scripts, ".provisioned-desktop").exists()
-                && new File(rootfs, "usr/bin/Xvnc").exists()
-                && new File(rootfs, "usr/bin/startxfce4").exists();
+        return desktopInstallProblem() == null;
+    }
+
+    /** Why isDesktopInstalled() is false, or null when the desktop is
+     *  really there. The marker alone survived overlays that never
+     *  landed the desktop binaries; starting then died with a bare
+     *  "exited with code 1", and a provisioning run whose apt step was
+     *  a no-op (dpkg database present, binaries missing) exited 0 and
+     *  read as "Desktop setup failed (exit 0)". Naming the missing
+     *  piece makes that state actionable instead of contradictory.
+     *  File.exists() follows symlinks, so a broken/looping link counts
+     *  as missing here exactly as it would fail to exec. */
+    public String desktopInstallProblem() {
+        if (!new File(scripts, ".provisioned-desktop").exists()) {
+            return "desktop not provisioned";
+        }
+        if (!new File(rootfs, "usr/bin/Xvnc").exists()) {
+            return "Xvnc missing (rootfs/usr/bin/Xvnc)";
+        }
+        if (!new File(rootfs, "usr/bin/startxfce4").exists()) {
+            return "startxfce4 missing (rootfs/usr/bin/startxfce4)";
+        }
+        return null;
     }
 
     /** Last lines of the desktop session log, for error messages. */
     public String desktopLogTail() {
-        File log = new File(scripts, "desktop.log");
+        return logTail("desktop.log");
+    }
+
+    /** Last lines of the desktop provisioning log, for error messages. */
+    public String provisionDesktopLogTail() {
+        return logTail("provision-desktop.log");
+    }
+
+    private String logTail(String name) {
+        File log = new File(scripts, name);
         if (!log.isFile()) return "";
         try (java.io.RandomAccessFile in = new java.io.RandomAccessFile(log, "r")) {
             long start = Math.max(0, in.length() - 8192);

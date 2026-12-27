@@ -225,6 +225,7 @@ exit 0
             "STUB_SLEEP": "1" if concurrent else "",
             "G4F_DESKTOP_REPAIR": "1",
             "G4F_DESKTOP_PACKAGES": packages,
+            "G4F_DESKTOP_BINARIES": "sh",
             "G4F_DESKTOP_ETC_DIR": str(etc),
             "G4F_DESKTOP_VAR_DIR": str(Path(tmp, "var")),
             "G4F_DESKTOP_LOCK_FILE": str(Path(tmp, "provision.lock")),

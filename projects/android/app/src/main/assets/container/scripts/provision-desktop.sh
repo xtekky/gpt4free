@@ -13,6 +13,7 @@ log "installing XFCE, TigerVNC and noVNC"
 G4F_DESKTOP_REPAIR=1 \
 G4F_DESKTOP_PACKAGES='xfce4 tigervnc-standalone-server novnc dbus-x11 procps' \
 G4F_DESKTOP_NOVNC_ASSETS=/g4f-scripts/novnc \
+G4F_DESKTOP_BINARIES='Xvnc startxfce4' \
     /g4f-bin/install-desktop.sh
 
 log "writing desktop launcher"
@@ -25,6 +26,15 @@ chmod 755 /usr/local/bin/g4f-desktop
 # Sandbox CLI menu: the same XFCE entries as the sandbox-desktop image,
 # backed by /g4f-bin/sandbox-cli (installs tools on first click).
 sh /g4f-scripts/install-sandbox-menu.sh
+
+# Never write the marker (and exit 0) without the binaries the app
+# checks for; that combination read as "Desktop setup failed (exit 0)".
+for binary in Xvnc startxfce4; do
+    if ! command -v "$binary" >/dev/null 2>&1; then
+        log "desktop provisioning incomplete: $binary missing"
+        exit 1
+    fi
+done
 
 cat > /g4f-scripts/.provisioned-desktop <<'EOF'
 desktop provisioning complete
