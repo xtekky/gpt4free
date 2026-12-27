@@ -824,7 +824,6 @@ def confirm_secret_request(
         return {"error": f"Request is not pending (status={data.get('status')})"}
     if data.get("expires", 0) < _time_module.time():
         # The new device only gets "expired" for it.
-        req_file.unlink(missing_ok=True)
         return {"error": "Request has expired"}
     data["status"] = "confirmed"
     data["secret"] = workspace_secret
