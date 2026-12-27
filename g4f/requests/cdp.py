@@ -2149,6 +2149,15 @@ class CDPSession:
                 logger.error(f"CDP receiver loop error: {e}")
         finally:
             self._connection_lost = True
+            # Nobody answers these any more; do not wait for their timeouts.
+            waiting = [*self._pending_requests.values()]
+            for futures in self._event_handlers.values():
+                waiting.extend(futures)
+            for future in waiting:
+                if not future.done():
+                    future.set_exception(
+                        ConnectionError("CDPSession connection lost (browser closed?)")
+                    )
 
     async def call(self, method: str, _browser_level: bool = False, **params: Any) -> dict[str, Any]:
         """Call a CDP method and wait for its result.

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import sys
 
 from gpt4all import GPT4All
 from .models import get_models, resolve_model_name
@@ -9,6 +10,25 @@ from ..providers.helper import to_string
 from typing import Any, Iterator, Optional
 
 MODEL_LIST: Optional[dict[str, dict[str, Any]]] = None
+
+# The model of the last answer, by its path. Loading one reads gigabytes, so
+# it is kept for the next request. A running answer takes it out, because a
+# model can only write one answer at a time.
+_idle_models: dict[str, GPT4All] = {}
+
+
+def load_model(model_dir: str, model_file: str) -> GPT4All:
+    model = _idle_models.pop(os.path.join(model_dir, model_file), None)
+    if model is None:
+        _idle_models.clear()  # Another model: free its memory first.
+        model = GPT4All(
+            model_name=model_file,
+            # n_threads=8,
+            verbose=False,
+            allow_download=False,
+            model_path=model_dir,
+        )
+    return model
 
 
 def find_model_dir(model_file: str) -> str:
@@ -52,20 +72,18 @@ class LocalProvider:
         model_file = model_info["path"]
         model_dir = find_model_dir(model_file)
         if not os.path.isfile(os.path.join(model_dir, model_file)):
+            if sys.stdin is None or not sys.stdin.isatty():
+                # Nobody can answer the question below, and a server would
+                # wait for it forever.
+                raise ValueError(
+                    f'Model "{model_file}" not found. Download it to "{model_dir}".'
+                )
             print(f'Model file "models/{model_file}" not found.')
             download = input(f"Do you want to download {model_file}? [y/n]: ")
             if download in ["y", "Y"]:
                 GPT4All.download_model(model_file, model_dir)
             else:
                 raise ValueError(f'Model "{model_file}" not found.')
-
-        gpt4all = GPT4All(
-            model_name=model_file,
-            # n_threads=8,
-            verbose=False,
-            allow_download=False,
-            model_path=model_dir,
-        )
 
         system_message = "\n".join(
             to_string(message["content"]) for message in messages if message["role"] == "system"
@@ -114,7 +132,7 @@ class LocalProvider:
             prompt_template = "USER: {0}\nASSISTANT: "
             conversation = (
                 "\n".join(
-                    f"{message['role'].upper()}: {message['content']}"
+                    f"{message['role'].upper()}: {to_string(message['content'])}"
                     for message in messages
                     if message["role"] != "system"
                 )
@@ -130,6 +148,7 @@ class LocalProvider:
         if kwargs.get("max_tokens"):
             generate_kwargs["max_tokens"] = int(kwargs["max_tokens"])
 
+        gpt4all = load_model(model_dir, model_file)
         with gpt4all.chat_session(system_message, prompt_template):
             if stream:
                 for token in gpt4all.generate(
@@ -145,3 +164,5 @@ class LocalProvider:
                         conversation, callback=should_not_stop, **generate_kwargs
                     )
                 )
+        _idle_models.clear()
+        _idle_models[os.path.join(model_dir, model_file)] = gpt4all

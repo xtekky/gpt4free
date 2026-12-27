@@ -88,13 +88,13 @@ class CreateImagesProvider(BaseProvider):
             This method processes messages to detect image creation prompts. When such a prompt is found,
             it calls the synchronous image creation function and includes the resulting image in the output.
         """
-        messages.insert(0, {"role": "system", "content": self.system_message})
+        messages = [{"role": "system", "content": self.system_message}, *messages]
         buffer = ""
         provider: Any = self.provider
         for chunk in provider.create_completion(model, messages, stream, **kwargs):
             if isinstance(chunk, ImageResponse):
                 yield chunk
-            elif isinstance(chunk, str) and buffer or "<" in chunk:
+            elif isinstance(chunk, str) and (buffer or "<" in chunk):
                 buffer += chunk
                 if ">" in buffer:
                     match = re.search(r'<img data-prompt="(.*?)">', buffer)
@@ -115,6 +115,8 @@ class CreateImagesProvider(BaseProvider):
                     buffer = ""
             else:
                 yield chunk
+        if buffer:
+            yield buffer  # A "<" that was never closed.
 
     async def create_async(self, model: str, messages: Messages, **kwargs: Any) -> str:
         """
@@ -132,7 +134,7 @@ class CreateImagesProvider(BaseProvider):
             This method processes messages to detect image creation prompts. When such a prompt is found,
             it calls the asynchronous image creation function and includes the resulting image in the output.
         """
-        messages.insert(0, {"role": "system", "content": self.system_message})
+        messages = [{"role": "system", "content": self.system_message}, *messages]
         provider: Any = self.provider
         response = str(await provider.create_async(model, messages, **kwargs))
         matches = re.findall(r'(<img data-prompt="(.*?)">)', response)

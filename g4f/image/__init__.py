@@ -9,7 +9,7 @@ import ipaddress
 from io import BytesIO
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any, Callable, Optional, TypeGuard, Union, cast
-from urllib.parse import urlparse
+from urllib.parse import unquote_to_bytes, urlparse
 
 from ..typing import ImageType
 from ..errors import MissingRequirementsError
@@ -330,11 +330,8 @@ def is_data_uri_an_image(data_uri: str) -> bool:
     """
     if data_uri.startswith("https:") or data_uri.startswith("http:"):
         return True
-    # Check if the data URI starts with 'data:image' and contains an image format (e.g., jpeg, png, gif)
-    if not re.match(r"data:image/(\w+);base64,", data_uri):
-        raise ValueError(f"Invalid data URI image. {data_uri[:10]}...")
     # Extract the image format from the data URI
-    match = re.match(r"data:image/(\w+);base64,", data_uri)
+    match = re.match(r"data:image/([\w.+-]+);base64,", data_uri)
     if match is None:
         raise ValueError(f"Invalid data URI image. {data_uri[:10]}...")
     image_format = match.group(1).lower()
@@ -448,7 +445,9 @@ def detect_file_type(binary_data: bytes) -> tuple[str, str]:
         return ".jar", "application/java-archive"
 
     # ---- Audio ----
-    elif binary_data.startswith(b"ID3") or binary_data[0:2] == b"\xff\xfb":
+    elif binary_data.startswith(b"ID3") or binary_data[0:2] in (
+        b"\xff\xfb", b"\xff\xfa", b"\xff\xf3", b"\xff\xf2",  # MPEG 1 and 2, with or without CRC
+    ):
         return ".mp3", "audio/mpeg"
     elif binary_data.startswith(b"OggS"):
         return ".ogg", "audio/ogg"
@@ -497,7 +496,10 @@ def extract_data_uri(data_uri: str) -> bytes:
     Returns:
         bytes: The extracted binary data.
     """
-    return base64.b64decode(data_uri.split(",")[-1])
+    header, _, data = data_uri.partition(",")
+    if data and not header.endswith(";base64"):
+        return unquote_to_bytes(data)
+    return base64.b64decode(data or header)
 
 
 def process_image(
@@ -517,6 +519,8 @@ def process_image(
     """
     Image, ImageOps = _load_pil()
     image = ImageOps.exif_transpose(image)
+    if image.mode in ("LA", "PA") or "transparency" in image.info:
+        image = image.convert("RGBA")
     # Remove transparency
     if image.mode == "RGBA":
         image.load()
@@ -582,7 +586,7 @@ def to_bytes(image: ImageType) -> bytes:
             )
     elif _is_pil_image(image):
         bytes_io = BytesIO()
-        image.save(bytes_io, image.format)
+        image.save(bytes_io, image.format or "PNG")  # Only opened files have one.
         image.seek(0)
         return bytes_io.getvalue()
     elif isinstance(image, os.PathLike):
@@ -616,9 +620,11 @@ def to_input_audio(audio: ImageType, filename: Optional[str] = None) -> dict[str
                 "format": format,
             }
         raise ValueError("Invalid input audio")
-    match = re.match(r"^data:audio/(\w+);base64,(.+?)", audio)
+    match = re.match(r"^data:audio/([\w.+-]+)(?:;[^,]*)?;base64,(.+)$", audio, re.DOTALL)
     if match:
-        return {"data": match.group(2), "format": match.group(1).replace("mpeg", "mp3")}
+        format = match.group(1).lower()
+        format = {"mpeg": "mp3", "x-wav": "wav", "wave": "wav"}.get(format, format)
+        return {"data": match.group(2), "format": format}
     raise ValueError("Invalid input audio")
 
 

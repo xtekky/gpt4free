@@ -96,12 +96,30 @@ def merge_media(media: list[Any], messages: list[Any]) -> Iterator[Any]:
         yield from media
 
 
+def render_attachments(media: list[Any]) -> list[dict[str, Any]]:
+    """The content parts for media that is passed beside the messages."""
+    return [
+        {
+            "type": "input_audio",
+            "input_audio": to_input_audio(media_data, filename),
+        }
+        if is_valid_audio(media_data, filename)
+        else {
+            "type": "image_url",
+            "image_url": {"url": to_data_uri(media_data)},
+        }
+        for media_data, filename in media
+        if media_data and is_valid_media(media_data, filename)
+    ]
+
+
 def render_messages(messages: Messages, media: Optional[list[Any]] = None) -> Iterator[Any]:
     last_is_assistant = False
     for idx, message in enumerate(messages):
         # Remove duplicate assistant messages
         if message.get("role") == "assistant":
-            if last_is_assistant:
+            # Not one with tool calls: their results follow in the next messages.
+            if last_is_assistant and not message.get("tool_calls"):
                 continue
             last_is_assistant = True
         else:
@@ -110,6 +128,8 @@ def render_messages(messages: Messages, media: Optional[list[Any]] = None) -> It
         content = message.get("content")
         if isinstance(content, list):
             parts = [render_part(part) for part in content if part]
+            if media is not None and idx == len(messages) - 1:
+                parts = [*render_attachments(media), *parts]
             if parts:
                 yield {**message, "content": [part for part in parts if part]}
         else:
@@ -117,19 +137,7 @@ def render_messages(messages: Messages, media: Optional[list[Any]] = None) -> It
             if media is not None and idx == len(messages) - 1:
                 yield {
                     **message,
-                    "content": [
-                        {
-                            "type": "input_audio",
-                            "input_audio": to_input_audio(media_data, filename),
-                        }
-                        if is_valid_audio(media_data, filename)
-                        else {
-                            "type": "image_url",
-                            "image_url": {"url": to_data_uri(media_data)},
-                        }
-                        for media_data, filename in media
-                        if media_data and is_valid_media(media_data, filename)
-                    ]
+                    "content": render_attachments(media)
                     + (
                         [{"type": "text", "text": content}]
                         if isinstance(content, str)

@@ -6,7 +6,10 @@ from typing import Any, Optional, cast
 try:
     from ddgs.exceptions import DDGSException
 except ImportError:
-    from typing import Type as DDGSException
+
+    class DDGSException(Exception):  # type: ignore[no-redef]  # fallback when ddgs is missing
+        pass
+
 
 from ..providers.response import Sources
 from ..Provider.search.DDGS import SearchResults
@@ -28,7 +31,7 @@ async def do_search(
     **kwargs: Any,
 ) -> tuple[str, Optional[Sources]]:
     # Nothing to search for: keep the prompt as it is, without sources.
-    if not prompt or not isinstance(prompt, str):
+    if not isinstance(prompt, str) or not prompt.strip():
         return prompt, None
 
     if instructions and instructions in prompt:

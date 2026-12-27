@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 import functools
 import inspect
+import threading
+from contextvars import ContextVar
 from asyncio import AbstractEventLoop, runners
 from typing import Any, AsyncIterator, Awaitable, Callable, Coroutine, Iterator, Optional, TypeVar
 
@@ -57,6 +59,60 @@ def is_coroutine(obj: object) -> bool:
     also covers ``types.coroutine``-wrapped generators.
     """
     return inspect.iscoroutine(obj) and not inspect.isgenerator(obj)
+
+
+class AbortSignal:
+    """Tells the thread that serves a request that its client is gone."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._is_set = False
+        self._callbacks: list[Callable[[], object]] = []
+
+    def is_set(self) -> bool:
+        return self._is_set
+
+    def set(self) -> None:
+        with self._lock:
+            self._is_set = True
+            for callback in self._callbacks:
+                callback()
+            self._callbacks.clear()
+
+    def add_callback(self, callback: Callable[[], object]) -> None:
+        """Call back (from any thread) on abort, at once if already aborted."""
+        with self._lock:
+            if self._is_set:
+                callback()
+            else:
+                self._callbacks.append(callback)
+
+    def remove_callback(self, callback: Callable[[], object]) -> None:
+        with self._lock:
+            if callback in self._callbacks:
+                self._callbacks.remove(callback)
+
+
+# Set by the server for requests that run in a worker thread.
+abort_signal: ContextVar[Optional[AbortSignal]] = ContextVar("g4f_abort_signal", default=None)
+
+
+def _run_abortable(loop: AbstractEventLoop, coro: Coroutine[Any, Any, T]) -> T:
+    """run_until_complete() that is cancelled when the client goes away."""
+    signal = abort_signal.get()
+    if signal is None:
+        return loop.run_until_complete(coro)
+    task = loop.create_task(coro)
+
+    def cancel() -> None:
+        loop.call_soon_threadsafe(task.cancel)
+
+    signal.add_callback(cancel)
+    try:
+        return loop.run_until_complete(task)
+    finally:
+        # Under the signal's lock, so cancel() never meets a closed loop.
+        signal.remove_callback(cancel)
 
 
 # Fix for RuntimeError: async generator ignored GeneratorExit
@@ -126,7 +182,7 @@ def to_sync_generator(
     gen = generator.__aiter__()
     try:
         while True:
-            yield loop.run_until_complete(await_callback(gen.__anext__, timeout))
+            yield _run_abortable(loop, await_callback(gen.__anext__, timeout))
     except StopAsyncIteration:
         pass
     except BaseException:
@@ -165,13 +221,36 @@ async def to_async_iterator(iterator: Any) -> AsyncIterator[Any]:
         yield iterator
         return
     if hasattr(iterator, "__aiter__"):
-        async for item in iterator:
-            yield item
+        try:
+            async for item in iterator:
+                yield item
+        finally:
+            # "async for" does not close the generator when it is left early.
+            if hasattr(iterator, "aclose"):
+                await iterator.aclose()
     elif is_coroutine(iterator):
         yield await iterator
     else:
         for item in iterator:
             yield item
+
+
+async def iterate_in_thread(iterator: Any) -> AsyncIterator[Any]:
+    """Yield from a blocking iterator without blocking the event loop."""
+    iterator = iter(iterator)
+    done = object()
+    try:
+        while True:
+            item = await to_thread(next, iterator, done)
+            if item is done:
+                break
+            yield item
+    finally:
+        if hasattr(iterator, "close"):
+            try:
+                iterator.close()
+            except ValueError:
+                pass  # Cancelled while the thread still waits for the next item.
 
 
 async def to_thread(func: Callable[..., T], /, *args: Any, **kwargs: Any) -> T:

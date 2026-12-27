@@ -9,7 +9,7 @@ PollinationsAudio). Paid/auth TTS providers are rejected on purpose.
 ```text
 # Title: Die alte Mühle
 @lang de-DE
-@role ANNA voice=de-DE-KatjaNeural
+@role ANNA voice=de-DE-TanjaNeural
 @role BEN rate=+5%
 
 [Regie: Wind. Eine Tür knarrt.]
