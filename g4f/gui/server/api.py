@@ -7,6 +7,7 @@ import os
 import time
 import asyncio
 import threading
+from datetime import date
 from pathlib import Path
 from typing import Any, Coroutine, Optional, Iterator, Union, cast
 from flask import send_from_directory, request
@@ -20,6 +21,7 @@ try:
 except ImportError:
     has_pillow = False
 
+from ...client.helper import safe_close
 from ...errors import VersionNotFoundError, MissingAuthError
 from ...image.copy_images import copy_media, ensure_media_dir, get_media_dir
 from ...image import get_width_height
@@ -294,7 +296,9 @@ class Api:
             return result
 
     def _load_all_models(self) -> dict[str, list[Any]]:
-        storage_key = f"{version_utils.current_version}/all_models"
+        # One entry per day: providers change their models without a new
+        # g4f version, and a list that was loaded offline is empty.
+        storage_key = f"{version_utils.current_version}/{date.today()}/all_models"
         saved = storage.get(storage_key)
         if isinstance(saved, dict):
             # A stale cache may hold nested/dict model entries; normalize
@@ -392,7 +396,22 @@ class Api:
         download_media: bool = True,
         tempfiles: list[str] | None = None,
     ) -> Iterator[Any]:
-        tempfiles = tempfiles or []
+        try:
+            yield from self._response_events(kwargs, provider, download_media)
+        finally:
+            # Also runs when the reader left: nothing may be yielded here.
+            for tempfile in tempfiles or []:
+                try:
+                    os.remove(tempfile)
+                except Exception as e:
+                    logger.exception(e)
+
+    def _response_events(
+        self,
+        kwargs: dict[str, Any],
+        provider: Optional[ProviderType],
+        download_media: bool = True,
+    ) -> Iterator[Any]:
         def decorated_log(*values: Any, file: Any = None) -> None:
             debug.logs.append(" ".join([str(value) for value in values]))
             if debug.logging:
@@ -422,6 +441,7 @@ class Api:
                 yield self._format_json(
                     "parameters", provider_handler.get_parameters(as_json=True)
                 )
+        result: Any = None
         try:
             result = iter_run_tools(
                 provider_handler,
@@ -565,12 +585,9 @@ class Api:
                 "error", type(e).__name__, message=get_error_message(e)
             )
         finally:
-            yield from self._yield_logs()
-            for tempfile in tempfiles:
-                try:
-                    os.remove(tempfile)
-                except Exception as e:
-                    logger.exception(e)
+            # The reader can leave at any chunk: stop the provider then.
+            safe_close(result)
+        yield from self._yield_logs()
 
     def _yield_logs(self) -> Iterator[Any]:
         if debug.logs:
