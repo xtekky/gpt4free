@@ -119,7 +119,7 @@ class ProviderHealth:
             latency_score = 100.0 - 50.0 * math.log10(max(latency_ms, 1.0) / 200.0)
             latency_score = max(0.0, min(100.0, latency_score))
         # Latency only modulates reliability: failing fast is not healthy.
-        return round(reliability * (0.7 + 0.3 * latency_score / 100.0), 2)
+        return float(round(reliability * (0.7 + 0.3 * latency_score / 100.0), 2))
 
     @classmethod
     def order(cls, names: Iterable[str]) -> list[str]:
