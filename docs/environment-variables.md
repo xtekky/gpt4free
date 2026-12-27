@@ -478,5 +478,3 @@ environment variables; it *sets* `G4F_CONTAINER`, `G4F_WEBVIEW_*`,
 | `G4F_SANDBOX_MAX_OUTPUT_BYTES` | Cap on captured stdout/stderr per sandbox command, clamped to 256–1000000 | `40000` | `g4f/mcp/sandbox.py` |
 | `G4F_SANDBOX_MEMORY_MB` | Address-space limit (`RLIMIT_AS`) per sandbox command in MiB, clamped to 32–8192 | `512` | `g4f/mcp/sandbox.py` |
 | `G4F_SANDBOX_UNSHARE` | `0` disables the `unshare -rn` network-namespace isolation probe/use | enabled | `g4f/mcp/sandbox.py` |
-| `G4F_DISABLE_HEALTH_SCORING` | Truthy (`1`/`true`/`yes`/`on`): disable provider health scoring (neutral score for all) | scoring enabled | `g4f/providers/provider_health.py` |
-| `G4F_HEALTH_ALPHA` | EWMA smoothing factor for provider health scores, clamped to 0.01–1.0 | `0.3` | `g4f/providers/provider_health.py` |
