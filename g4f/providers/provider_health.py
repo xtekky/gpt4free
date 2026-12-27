@@ -16,7 +16,8 @@ default.  Latency is scored on a log scale: ~200 ms is excellent, ~2 s is
 mediocre, >= 20 s is terrible.  Error rate dominates: a provider failing
 half its calls can never outrank a reliable one just by being fast.
 
-Disable with ``G4F_DISABLE_HEALTH_SCORING=1`` (score always neutral).
+Set ``G4F_DISABLE_HEALTH_SCORING`` to ``1``, ``true``, ``yes`` or ``on``
+(case-insensitive) to disable scoring (score always neutral).
 Tune responsiveness with ``G4F_HEALTH_ALPHA`` (0..1, default 0.3).
 """
 
@@ -37,7 +38,9 @@ def _alpha() -> float:
 
 
 def _disabled() -> bool:
-    return os.environ.get("G4F_DISABLE_HEALTH_SCORING", "").lower() in ("1", "true")
+    return os.environ.get("G4F_DISABLE_HEALTH_SCORING", "").lower() in (
+        "1", "true", "yes", "on"
+    )
 
 
 class ProviderHealth:
@@ -107,8 +110,8 @@ class ProviderHealth:
             entry = cls._stats.get(name)
             if entry is None or entry["successes"] + entry["failures"] == 0:
                 return NEUTRAL_SCORE
-            error_rate = entry["error_rate"]
-            latency_ms = entry["latency_ms"]
+            error_rate: float = entry["error_rate"]
+            latency_ms: Optional[float] = entry["latency_ms"]
         # Reliability: 100 at 0% errors, 0 at 100% errors (quadratic so a
         # few percent of errors barely hurt but 50% is already bad).
         reliability = 100.0 * (1.0 - error_rate) ** 2
@@ -127,13 +130,59 @@ class ProviderHealth:
         return sorted(names, key=cls.score, reverse=True)
 
     @classmethod
+    def _decorate(cls, name: str, entry: dict[str, Any]) -> dict[str, Any]:
+        attempts = int(entry["successes"]) + int(entry["failures"])
+        entry["attempts"] = attempts
+        # Raw success share over all recorded attempts (the EWMA
+        # ``error_rate`` is the recency-weighted counterpart).
+        entry["success_rate"] = (
+            round(entry["successes"] / attempts, 4) if attempts else None
+        )
+        if entry["latency_ms"] is not None:
+            entry["latency_ms"] = round(float(entry["latency_ms"]), 1)
+        entry["score"] = cls.score(name)
+        return entry
+
+    @classmethod
+    def stats(cls, name: str) -> dict[str, Any]:
+        """Stats for one provider; unmeasured providers report neutral.
+
+        Always returns the same shape so API/debug callers do not need a
+        special case for "no samples yet" (``measured`` says which).
+        """
+        with cls._lock:
+            raw = cls._stats.get(name)
+            entry = dict(raw) if raw is not None else None
+        if entry is None:
+            entry = {
+                "latency_ms": None,
+                "error_rate": 0.0,
+                "successes": 0,
+                "failures": 0,
+                "updated": 0.0,
+            }
+        entry = cls._decorate(name, entry)
+        entry["measured"] = entry["attempts"] > 0
+        return entry
+
+    @classmethod
     def snapshot(cls) -> dict[str, dict[str, Any]]:
         """Copy of all stats plus the computed score, for APIs/dashboards."""
         with cls._lock:
             stats = {name: dict(entry) for name, entry in cls._stats.items()}
         for name, entry in stats.items():
-            entry["score"] = cls.score(name)
+            cls._decorate(name, entry)
+            entry["measured"] = entry["attempts"] > 0
         return stats
+
+    @classmethod
+    def stats_list(cls) -> list[dict[str, Any]]:
+        """Measured providers as a list, best health score first."""
+        rows = [
+            {"provider": name, **entry} for name, entry in cls.snapshot().items()
+        ]
+        rows.sort(key=lambda row: (-float(row["score"]), str(row["provider"])))
+        return rows
 
     @classmethod
     def reset(cls) -> None:

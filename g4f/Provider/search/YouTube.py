@@ -10,6 +10,7 @@ try:
 except ImportError:
     has_yt_dlp = False
 
+from ...media_provider import INSTALL_HINT, MediaDependencyError
 from ...typing import AsyncResult, Messages
 from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
 from ...providers.response import AudioResponse, VideoResponse, YouTubeResponse
@@ -84,6 +85,8 @@ class YouTubeProvider:
 
         Returns a list of dicts with keys: title, url, id, duration
         """
+        if not has_yt_dlp:
+            raise MediaDependencyError(INSTALL_HINT)
         ydl_opts = {
             "quiet": True,
             "extract_flat": True,
@@ -115,6 +118,8 @@ class YouTubeProvider:
         :param output_dir: Download location
         :return: The path to the downloaded file
         """
+        if not has_yt_dlp:
+            raise MediaDependencyError(INSTALL_HINT)
         ydl_opts = {
             "outtmpl": f"{output_dir}/%(title)s{'' if model == 'mp3' else (' ' + model)}.%(ext)s",
             "quiet": True,

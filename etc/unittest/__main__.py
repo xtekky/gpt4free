@@ -47,6 +47,7 @@ from .test_explicit_auth_siblings import *
 from .test_github_copilot_responses import *
 from .test_local_llamacpp import *
 from .test_cli_cmd import *
+from .test_cli_agent import *
 from .test_apply_patch import *
 from .test_office_files import *
 from .test_harness_opencode import *
@@ -77,6 +78,7 @@ except ImportError:
 from .test_provider_routing import *
 from .test_provider_health import *
 from .test_observability import *
+from .test_sandbox_executor import *
 try:
     from .test_harness_protocols import *
 except ImportError:
@@ -186,6 +188,7 @@ except ImportError:
 # test_secret_user_binding skips its cryptography/fastapi tests when
 # those optional dependencies are absent (minimum-requirements job).
 from .test_ci_collection import *
+from .test_media_provider import *
 from .test_har_log_guard import *
 from .test_secret_user_binding import *
 try:

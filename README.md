@@ -294,6 +294,9 @@ python -m g4f.cli gui --port 8080 --debug
 g4f cmd "show directory"          # proposes `ls`, asks, then runs it
 g4f cmd --yes "free disk space"   # execute without confirmation
 g4f cmd --provider Ollama "list the 5 largest files here"
+g4f agent "fix the failing test and rerun it"   # multi-step plan, confirm each command
+g4f agent --dry-run "show what would change"    # plan only, execute nothing
+g4f agent --status                              # container / GPU / VNC status, no model
 ```
   The default is gpt4free's own local model stack (the `Local`
   provider, GPT4All GGUF models; needs `pip install -U "g4f[local]"`),
@@ -302,6 +305,14 @@ g4f cmd --provider Ollama "list the 5 largest files here"
   `G4F_CMD_PROVIDER`/`G4F_CMD_MODEL`) select another local provider such
   as `Ollama` or `LlamaCpp`. The proposed command is shown and confirmed
   before it runs; on failure the model gets one corrected attempt.
+  `g4f agent` (also `g4f cmd --agent`) asks for a multi-step plan
+  instead and confirms every command separately -- Enter skips a step,
+  `q` stops, and there is deliberately no `--yes`. It first probes the
+  environment (container markers such as `G4F_CONTAINER=1`, `DISPLAY`,
+  `G4F_VNC_PORT`/`G4F_NOVNC_DIR`, Xvnc/XFCE tools, GPU device nodes)
+  and puts that status in the prompt, so inside the Android desktop
+  container it knows whether a display/VNC/GPU is actually present;
+  detection is not proof a GPU is usable from inside the container.
 
 ### MCP Server
 GPT4Free now includes a Model Context Protocol (MCP) server that allows AI assistants like Claude to access web search, scraping, and image generation capabilities.
