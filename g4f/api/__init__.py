@@ -3471,53 +3471,21 @@ class Api:
 
         @self.app.websocket("/mcp")
         async def mcp_websocket(websocket: WebSocket) -> None:
-            from g4f.mcp.server import parse_error_response, response_to_dict
+            from g4f.mcp.server import MCPConnection
 
-            server = self.get_mcp_server()
             await websocket.accept()
+            connection = MCPConnection(
+                self.get_mcp_server(),
+                websocket.send_text,
+                lambda data: mcp_request_from_data(websocket, data),
+            )
             try:
                 while True:
-                    try:
-                        text = await websocket.receive_text()
-                    except WebSocketDisconnect:
-                        break
-                    try:
-                        data = json.loads(text)
-                    except ValueError:
-                        await websocket.send_json(
-                            parse_error_response(
-                                "Parse error: invalid JSON frame"
-                            )
-                        )
-                        continue
-                    if not isinstance(data, dict):
-                        await websocket.send_json(
-                            parse_error_response(
-                                "Invalid Request: expected a JSON-RPC object",
-                                -32600,
-                            )
-                        )
-                        continue
-                    try:
-                        response = await server.handle_request(
-                            mcp_request_from_data(websocket, data)
-                        )
-                    except Exception as error:
-                        await websocket.send_json(
-                            {
-                                "jsonrpc": "2.0",
-                                "id": data.get("id"),
-                                "error": {
-                                    "code": -32603,
-                                    "message": f"Internal error: {error}",
-                                },
-                            }
-                        )
-                        continue
-                    if response is not None:
-                        await websocket.send_json(response_to_dict(response))
+                    connection.receive(await websocket.receive_text())
             except (WebSocketDisconnect, RuntimeError):
                 pass
+            finally:
+                await connection.close()
 
         @self.app.websocket("/mcp/ws")
         async def mcp_websocket_alias(websocket: WebSocket) -> None:
