@@ -1832,6 +1832,75 @@ class Api:
                     "Failed to retrieve provider health", HTTP_500_INTERNAL_SERVER_ERROR
                 )
 
+        # Aggregate in-memory provider health (success rate / EWMA
+        # latency / score from real attempts) plus circuit-breaker
+        # state.  Read-only and offline: unlike /api/{provider}/health
+        # this never probes an upstream, so it is empty until this
+        # process has served traffic.
+        @self.app.get("/v1/providers/health")
+        async def providers_health() -> RouteResult:
+            from g4f.providers.provider_health import ProviderHealth
+            from g4f.providers.retry_provider import ProviderCircuitBreaker
+
+            breakers = ProviderCircuitBreaker.snapshot()
+            rows = []
+            seen = set()
+            for row in ProviderHealth.stats_list():
+                seen.add(row["provider"])
+                rows.append(
+                    {**row, "circuit_breaker": breakers.get(row["provider"]) or ProviderCircuitBreaker.snapshot(row["provider"])}
+                )
+            # Providers with breaker failures but no health samples
+            # (e.g. auth failures) still belong in the picture.
+            for name in sorted(set(breakers) - seen):
+                rows.append(
+                    {
+                        "provider": name,
+                        **ProviderHealth.stats(name),
+                        "circuit_breaker": breakers[name],
+                    }
+                )
+            return {
+                "object": "provider_health",
+                "data": rows,
+                "measured_providers": len(seen),
+                "note": (
+                    "In-memory stats from attempts served by this process; "
+                    "empty until traffic has run. Per-provider upstream "
+                    "probing: GET /api/{provider}/health."
+                ),
+            }
+
+        # Why a model would pick/skip each provider: the ordered
+        # auto-fallback chain from the static model map, ranked by the
+        # same ProviderRouter logic a request uses (availability,
+        # health, auth), with a reason per provider.  Offline: no
+        # catalogue discovery or probing happens here.
+        @self.app.get("/v1/models/{model_name:path}/fallback")
+        async def model_fallback_chain(
+            model_name: str,
+            tools: bool = False,
+            ignored: str = "",
+            credentials: Annotated[
+                Optional[HTTPAuthorizationCredentials], Depends(Api.security)
+            ] = None,
+        ) -> RouteResult:
+            from g4f.providers.provider_router import ProviderRouter
+
+            api_key = None
+            if credentials is not None and credentials.credentials != "secret":
+                # Only the auth *source* is reported, never the key.
+                api_key = credentials.credentials
+            result = ProviderRouter.fallback_chain(
+                model_name,
+                has_tools=tools,
+                api_key=api_key,
+                ignored=[name for name in ignored.split(",") if name],
+            )
+            if not result["found"]:
+                return JSONResponse(result, status_code=HTTP_404_NOT_FOUND)
+            return result
+
         @self.app.get(
             "/v1/models/{model_name}",
             response_model=ModelResponseModel,

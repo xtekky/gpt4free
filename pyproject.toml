@@ -171,6 +171,12 @@ wasmtime = [
 duckduckgo = [
     "pythonmonkey",
 ]
+# Media search / stream metadata (g4f.media_provider, YouTube provider).
+# Optional and key-free: yt-dlp is imported lazily and its absence raises
+# MediaDependencyError with this install hint instead of breaking import.
+media = [
+    "yt-dlp",
+]
 
 [project.scripts]
 g4f = "g4f.cli:main"
