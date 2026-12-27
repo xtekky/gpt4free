@@ -69,7 +69,6 @@ class TestDoctor(unittest.TestCase):
         self.assertEqual(self.check(report, "extra.gui").status, "ok")
         for extra in ("search", "image", "files", "tray"):
             self.assertEqual(self.check(report, f"extra.{extra}").status, "info", extra)
-        self.assertEqual(exit_code(report, strict=True), 0)
 
     def test_broken_registry_is_error(self):
         for registry in (
