@@ -22,6 +22,11 @@
 #   G4F_DESKTOP_ETC_DIR        Account database dir (default: /etc; tests)
 #   G4F_DESKTOP_VAR_DIR        dpkg/apt state root (default: /var; tests)
 #   G4F_DESKTOP_RETRY_SLEEP    Seconds between retries (default: 5; tests)
+#   G4F_DESKTOP_BINARIES       Executables that must exist afterwards
+#                              (default: Xvnc; dpkg status alone can lie
+#                              when an overlay shipped the database but
+#                              not the binaries, and apt then exits 0
+#                              with "already the newest version")
 #   G4F_DESKTOP_ACCOUNT_LOCK_WAIT
 #                              Seconds to wait for a live account-lock
 #                              holder before treating it as stale (default: 5)
@@ -39,6 +44,7 @@ ETC_DIR="${G4F_DESKTOP_ETC_DIR:-/etc}"
 VAR_DIR="${G4F_DESKTOP_VAR_DIR:-/var}"
 RETRY_SLEEP="${G4F_DESKTOP_RETRY_SLEEP:-5}"
 ACCOUNT_LOCK_WAIT="${G4F_DESKTOP_ACCOUNT_LOCK_WAIT:-5}"
+BINARIES="${G4F_DESKTOP_BINARIES:-Xvnc}"
 
 export DEBIAN_FRONTEND=noninteractive
 
@@ -257,6 +263,30 @@ packages_configured() {
     return 0
 }
 
+# dpkg can report a package installed while its binaries never landed
+# (prebuilt overlay with the dpkg database but missing/broken files, or
+# symlink loops from overlay extraction). apt then exits 0 and the old
+# flow wrote the provisioned marker, after which the app reported
+# "Desktop setup failed (exit 0)". Check the actual executables.
+missing_binaries() {
+    missing=''
+    set -f
+    for binary in $BINARIES; do
+        command -v "$binary" >/dev/null 2>&1 || missing="$missing $binary"
+    done
+    set +f
+    printf '%s' "${missing# }"
+}
+
+binaries_present() {
+    missing=$(missing_binaries)
+    if [ -n "$missing" ]; then
+        log "desktop binaries missing despite dpkg state: $missing"
+        return 1
+    fi
+    return 0
+}
+
 verify_configured() {
     packages_configured && return 0
     # An unconfigured novnc means its postinst will run groupadd again;
@@ -336,9 +366,23 @@ while [ "$attempt" -le "$INSTALL_ATTEMPTS" ]; do
     # shellcheck disable=SC2086
     if apt-get install -y --no-install-recommends $PACKAGES; then
         set +f
-        if verify_configured; then
+        if verify_configured && binaries_present; then
             installed=1
             break
+        fi
+        if packages_configured && ! binaries_present; then
+            # dpkg thinks everything is installed but the binaries are
+            # gone: a plain install is a no-op exit 0, only --reinstall
+            # unpacks the files again.
+            log "reinstalling desktop packages to restore missing binaries"
+            set -f
+            # shellcheck disable=SC2086
+            apt-get install -y --reinstall --no-install-recommends $PACKAGES || true
+            set +f
+            if verify_configured && binaries_present; then
+                installed=1
+                break
+            fi
         fi
         log "desktop packages unpacked but not configured" \
             "($attempt/$INSTALL_ATTEMPTS), retrying"
@@ -378,4 +422,8 @@ if [ -n "$NOVNC_ASSETS" ] && [ -d "$NOVNC_ASSETS" ]; then
     chmod -R a+rX /usr/share/novnc
 fi
 
+if ! binaries_present; then
+    log "desktop installation incomplete: missing $(missing_binaries)"
+    exit 1
+fi
 log "desktop packages installed"

@@ -5,7 +5,11 @@ data and scripts that drive its installer and provisioning flow.
 """
 
 import json
+import os
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -1024,7 +1028,7 @@ class AndroidContainerCatalogTests(unittest.TestCase):
                        'if (!manager.isProvisioned()) {',
                        'provisionDesktopOnly()',
                        'isProvisioningRunning()',
-                       'Desktop setup failed'):
+                       'Desktop setup ', 'incomplete (exit 0)'):
             with self.subTest(needle=needle):
                 self.assertIn(needle, service)
 
@@ -1208,6 +1212,74 @@ if __name__ == "__main__":
 
 
 class DesktopExitTest(unittest.TestCase):
+    def test_desktop_setup_exit_zero_without_binaries_is_not_success(self):
+        # Device report: "Desktop setup failed (exit 0)". apt exits 0
+        # with "already the newest version" when the dpkg database says
+        # installed but the binaries never landed (overlay), the script
+        # wrote its marker, and only the app's binary check failed.
+        installer = (REPO / "bin" / "install-desktop.sh").read_text(
+            encoding="utf-8")
+        for needle in ("G4F_DESKTOP_BINARIES", "missing_binaries()",
+                       "binaries_present()", "--reinstall",
+                       "desktop installation incomplete: missing"):
+            self.assertIn(needle, installer)
+        provision = (ASSETS / "scripts" / "provision-desktop.sh").read_text(
+            encoding="utf-8")
+        self.assertIn("G4F_DESKTOP_BINARIES='Xvnc startxfce4'", provision)
+        # Marker is written only after the binary check.
+        self.assertLess(provision.index("desktop provisioning incomplete"),
+                        provision.index(".provisioned-desktop"))
+        manager = (JAVA / "ContainerManager.java").read_text(encoding="utf-8")
+        self.assertIn("desktopInstallProblem()", manager)
+        self.assertIn("Xvnc missing", manager)
+        service = (JAVA / "ContainerService.java").read_text(encoding="utf-8")
+        self.assertIn('"incomplete (exit 0): " + problem', service)
+        self.assertNotIn('"Desktop setup failed (exit "', service)
+
+    @unittest.skipUnless(shutil.which("sh"), "needs sh")
+    def test_installer_reinstalls_when_binaries_missing(self):
+        # Simulate the overlay state: dpkg says installed, apt install
+        # is a no-op exit 0, Xvnc/startxfce4 do not exist. Only
+        # --reinstall creates them; the installer must use it and then
+        # exit 0 with the binaries present.
+        with tempfile.TemporaryDirectory() as tmp:
+            fakebin = Path(tmp) / "bin"
+            fakebin.mkdir()
+            (fakebin / "apt-get").write_text(
+                "#!/bin/sh\n"
+                "case \" $* \" in\n"
+                "  *\" --reinstall \"*)\n"
+                "    for b in Xvnc startxfce4; do\n"
+                "      printf '#!/bin/sh\\nexit 0\\n' > \"$FAKEBIN/$b\"\n"
+                "      chmod +x \"$FAKEBIN/$b\"\n"
+                "    done ;;\n"
+                "esac\n"
+                "exit 0\n", encoding="utf-8")
+            (fakebin / "dpkg-query").write_text(
+                "#!/bin/sh\necho 'install ok installed'\n",
+                encoding="utf-8")
+            for name in ("apt-get", "dpkg-query"):
+                (fakebin / name).chmod(0o755)
+            env = dict(os.environ)
+            env.update({
+                "PATH": f"{fakebin}:{env['PATH']}",
+                "FAKEBIN": str(fakebin),
+                "G4F_DESKTOP_PACKAGES": "xfce4 tigervnc-standalone-server",
+                "G4F_DESKTOP_BINARIES": "Xvnc startxfce4",
+                "G4F_DESKTOP_REPAIR": "0",
+                "G4F_DESKTOP_LOCK_FILE": str(Path(tmp) / "provision.lock"),
+                "G4F_DESKTOP_ETC_DIR": tmp,
+                "G4F_DESKTOP_VAR_DIR": tmp,
+                "G4F_DESKTOP_RETRY_SLEEP": "0",
+            })
+            result = subprocess.run(
+                ["sh", str(REPO / "bin" / "install-desktop.sh")],
+                capture_output=True, text=True, env=env, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertIn("reinstalling desktop packages", result.stdout)
+            self.assertTrue((fakebin / "Xvnc").exists())
+            self.assertTrue((fakebin / "startxfce4").exists())
+
     def test_desktop_failure_surfaces_log_tail(self):
         manager = (JAVA / "ContainerManager.java").read_text(encoding="utf-8")
         service = (JAVA / "ContainerService.java").read_text(encoding="utf-8")

@@ -509,8 +509,22 @@ public final class ContainerService extends Service {
                                 }
                                 autoStartServices();
                             } else {
-                                provisioningError = "Desktop setup failed (exit " + exitCode +
-                                        ") — tap Desktop to retry";
+                                // Exit 0 without the binaries is not a
+                                // failure of the script's exit status:
+                                // apt was a no-op over a dpkg database
+                                // whose files never landed. Say what is
+                                // missing instead of "failed (exit 0)".
+                                String problem = manager.desktopInstallProblem();
+                                String reason = exitCode == 0
+                                        ? "incomplete (exit 0): " + problem
+                                        : "failed (exit " + exitCode + "): " + problem;
+                                provisioningError = "Desktop setup " + reason +
+                                        " — tap Desktop to retry";
+                                String tail = manager.provisionDesktopLogTail();
+                                notifyProgress(provisioningError
+                                        + (tail.isEmpty() ? "" : ": " + tail)
+                                        + " (log: /g4f-scripts/provision-desktop.log)");
+                                notifyState(provisioningError);
                             }
                         }
                         // Refresh after every setup/desktop-setup exit. A
