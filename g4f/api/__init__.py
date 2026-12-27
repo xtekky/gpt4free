@@ -1643,6 +1643,11 @@ class Api:
 
         register_browsing_routes(self.app)
 
+        # Liveness + provider-health/trace endpoints (admin-gated details).
+        from .health_routes import register_health_routes
+
+        register_health_routes(self.app)
+
         if not AppConfig.gui:
 
             @self.app.get("/")
