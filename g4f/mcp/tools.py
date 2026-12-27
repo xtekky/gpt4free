@@ -447,6 +447,10 @@ class PythonExecuteTool(MCPTool):
                         f"(max {30.0}s; ignored in safe mode)"
                     ),
                 },
+                "allow_network": {
+                    "type": "boolean",
+                    "description": "Allow network modules (aiohttp/requests/urllib/g4f). Default false in safe mode.",
+                },
                 "max_depth": {
                     "type": "integer",
                     "description": (
@@ -470,12 +474,19 @@ class PythonExecuteTool(MCPTool):
         if not code:
             return {"error": "code parameter is required"}
 
+        from .sandbox import _env_flag
+        env_network = _env_flag("G4F_SANDBOX_ALLOW_NETWORK")
         if self.safe_mode:
-            # In safe mode the caller cannot override any security parameters
+            # In safe mode the caller cannot override any security parameters;
+            # network modules are off unless the operator opted in via env.
             allowed = SAFE_MODULES
             timeout = MAX_EXEC_TIMEOUT
             max_depth = MAX_RECURSION_DEPTH
+            allow_network = env_network is True
         else:
+            allow_network = bool(arguments.get("allow_network", True))
+            if env_network is False:
+                allow_network = False
             extra_names = arguments.get("allowed_extra_modules") or []
             allowed = SAFE_MODULES | frozenset(extra_names)
             # Allow callers to reduce (but not exceed) the defaults
@@ -502,6 +513,7 @@ class PythonExecuteTool(MCPTool):
                 allowed_modules=allowed,
                 timeout=timeout,
                 max_depth=max_depth,
+                allow_network=allow_network,
             )
             return exec_result.to_dict()
         except Exception as exc:
@@ -576,6 +588,14 @@ class ShellExecuteTool(MCPTool):
                         f"default {SHELL_DEFAULT_TIMEOUT:.0f}s)"
                     ),
                 },
+                "allow_network": {
+                    "type": "boolean",
+                    "description": "Allow network access (default true unless G4F_SANDBOX_ALLOW_NETWORK=0; false uses a network namespace when available)",
+                },
+                "memory_mb": {
+                    "type": "integer",
+                    "description": "Memory limit in MiB (can only lower the operator ceiling, default 512)",
+                },
             },
             "required": ["command"],
         }
@@ -615,50 +635,20 @@ class ShellExecuteTool(MCPTool):
                 return {"error": f"Directory not found: {rel_cwd}"}
             cwd = candidate
 
+        from .sandbox import SandboxLimits, run_sandboxed_shell
+
+        memory_mb = arguments.get("memory_mb")
         try:
-            process = await asyncio.create_subprocess_shell(
-                str(command),
-                cwd=str(cwd),
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                stdin=asyncio.subprocess.DEVNULL,
-                # Own process group, so a timeout kills the command's
-                # children too, not only the shell.
-                start_new_session=os.name == "posix",
-            )
-        except (OSError, ValueError) as exc:
-            return {"error": f"Failed to start command: {exc}"}
-
-        try:
-            stdout, stderr = await asyncio.wait_for(
-                process.communicate(), timeout=timeout
-            )
-        except asyncio.TimeoutError:
-            await _kill_process_tree(process)
-            return {
-                "error": f"Command timed out after {timeout:g}s and was killed",
-                "command": str(command),
-                "timed_out": True,
-            }
-        except Exception as exc:
-            await _kill_process_tree(process)
-            return {"error": f"Command execution failed: {exc}"}
-
-        def _decode(data: Optional[bytes]) -> str:
-            text = (data or b"").decode("utf-8", errors="replace")
-            if len(text) > SHELL_MAX_OUTPUT:
-                omitted = len(text) - SHELL_MAX_OUTPUT
-                text = text[:SHELL_MAX_OUTPUT] + f"\n… [{omitted} characters truncated]"
-            return text
-
-        return {
-            "command": str(command),
-            "cwd": str(cwd),
-            "exit_code": process.returncode,
-            "stdout": _decode(stdout),
-            "stderr": _decode(stderr),
-        }
-
+            memory_mb = int(memory_mb) if memory_mb is not None else None
+        except (TypeError, ValueError):
+            return {"error": "memory_mb must be an integer"}
+        limits = SandboxLimits.from_env(
+            timeout=timeout,
+            allow_network=arguments.get("allow_network"),
+            memory_mb=memory_mb,
+            max_output_bytes=SHELL_MAX_OUTPUT,
+        )
+        return await run_sandboxed_shell(str(command), str(cwd), limits)
 
 #: Maximum wall-clock seconds a Pollinations site deploy may run.
 POLLI_MAX_TIMEOUT = 900.0
