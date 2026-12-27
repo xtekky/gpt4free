@@ -59,10 +59,25 @@ class TestProviderHealth(unittest.TestCase):
         self.assertLess(latency, 1000)
 
     def test_disabled_scoring_is_neutral(self):
-        with patch.dict(os.environ, {"G4F_DISABLE_HEALTH_SCORING": "1"}):
-            ProviderHealth.record_failure("P", 0.1)
-            self.assertEqual(ProviderHealth.score("P"), NEUTRAL_SCORE)
-        self.assertEqual(ProviderHealth.snapshot(), {})
+        for value in ("1", "true", "yes", "on", "TRUE", "YES", "ON"):
+            with self.subTest(value=value):
+                ProviderHealth.reset()
+                with patch.dict(os.environ, {"G4F_DISABLE_HEALTH_SCORING": "0"}):
+                    ProviderHealth.record_failure("Existing", 0.1)
+                    self.assertLess(ProviderHealth.score("Existing"), NEUTRAL_SCORE)
+                with patch.dict(os.environ, {"G4F_DISABLE_HEALTH_SCORING": value}):
+                    ProviderHealth.record_failure("New", 0.1)
+                    self.assertEqual(ProviderHealth.score("Existing"), NEUTRAL_SCORE)
+                    self.assertNotIn("New", ProviderHealth.snapshot())
+
+    def test_other_values_keep_scoring_enabled(self):
+        for value in ("", "0", "false", "no", "off"):
+            with self.subTest(value=value):
+                ProviderHealth.reset()
+                with patch.dict(os.environ, {"G4F_DISABLE_HEALTH_SCORING": value}):
+                    ProviderHealth.record_failure("P", 0.1)
+                    self.assertLess(ProviderHealth.score("P"), NEUTRAL_SCORE)
+                    self.assertIn("P", ProviderHealth.snapshot())
 
     def test_router_ranks_healthy_provider_first(self):
         for _ in range(5):

@@ -37,7 +37,9 @@ def _alpha() -> float:
 
 
 def _disabled() -> bool:
-    return os.environ.get("G4F_DISABLE_HEALTH_SCORING", "").lower() in ("1", "true")
+    return os.environ.get("G4F_DISABLE_HEALTH_SCORING", "").lower() in (
+        "1", "true", "yes", "on"
+    )
 
 
 class ProviderHealth:
