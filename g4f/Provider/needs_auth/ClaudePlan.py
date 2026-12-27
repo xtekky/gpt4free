@@ -230,14 +230,14 @@ class ClaudePlan(AsyncGeneratorProvider, ProviderModelMixin):
     models = [
         "claude-opus-5-6",
         "claude-sonnet-5-6",
-        "claude-haiku-5-6",
+        "claude-haiku-5-5",
         "claude-fable-5-2",
     ]
     vision_models = models
     model_aliases = {
         "opus": "claude-opus-5-6",
         "sonnet": "claude-sonnet-5-6",
-        "haiku": "claude-haiku-5-6",
+        "haiku": "claude-haiku-5-5",
         "fable": "claude-fable-5-2",
     }
 
