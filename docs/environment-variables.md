@@ -96,7 +96,7 @@ default-on feature. The tables note which is which.
 | `G4F_LOGIN_TIMEOUT` | Seconds to wait for a browser login (OpenAI account; `0` gives up immediately, invalid/negative/`nan`/`inf` fall back to the default) | `300` | `g4f/Provider/needs_auth/OpenaiChat.py` |
 | `G4F_GEMINI_LOGIN` | `1`/`true`/`yes`: ask for a Google login even on a first Gemini turn | off | `g4f/Provider/needs_auth/Gemini.py` |
 | `G4F_GEMINI_CDP_LOGIN` | `1`/`true`/`yes`: force "a visible CDP browser is available for Gemini login" | auto-detected | `g4f/Provider/needs_auth/Gemini.py` |
-| `G4F_CONTAINER` | `1`: running inside the Android app's container (set by the app) | — | `g4f/requests/cdp.py` |
+| `G4F_CONTAINER` | `1`: running inside the Android app's container (set by the app) | — | `g4f/requests/cdp.py`, `g4f/cli/agent.py` |
 | `G4F_WEBVIEW_DEVTOOLS_SOCKET` | Android WebView DevTools socket name handed over by the app (set by the app) | auto-detected | `g4f/requests/cdp.py` |
 | `G4F_WEBVIEW_PID` | Android app pid, used to derive the WebView socket name (older launchers) | own pid | `g4f/requests/cdp.py` |
 | `DBUS_SESSION_BUS_ADDRESS` | Presence check only: `/dev/null` (or unset) disables the Linux password-manager cookie backend | `/dev/null` | `g4f/cookies.py` |
@@ -234,8 +234,8 @@ time by the domain router (see sandbox section).
 | `OPENCODE_CLI_PATH` | Path to the `opencode` CLI (OpenCodeFree provider) | `opencode` on `PATH`, else `~/.opencode/bin/opencode` | `g4f/Provider/local/OpenCodeFree.py` |
 | `OPENCODE_CONFIG_CONTENT` | JSON merged into the opencode CLI config passed to the subprocess | built-in config | `g4f/Provider/local/OpenCodeFree.py` |
 | `G4F_LLAMA` | `0` skips building llama-server in the Android prepare script | build | `projects/android/prepare_llama.py` |
-| `G4F_CMD_PROVIDER` | Provider `g4f cmd` asks for the command (`--provider` wins) | `Local` | `g4f/cli/cmd.py` |
-| `G4F_CMD_MODEL` | Model `g4f cmd` asks (`--model` wins) | Llama 3.2 3B for `Local`, else the provider default | `g4f/cli/cmd.py` |
+| `G4F_CMD_PROVIDER` | Provider `g4f cmd` / `g4f agent` asks (`--provider` wins) | `Local` | `g4f/cli/cmd.py`, `g4f/cli/agent.py` |
+| `G4F_CMD_MODEL` | Model `g4f cmd` / `g4f agent` asks (`--model` wins) | Llama 3.2 3B for `Local`, else the provider default | `g4f/cli/cmd.py`, `g4f/cli/agent.py` |
 
 ## Sandbox / domain routing / desktop
 
@@ -244,9 +244,9 @@ time by the domain router (see sandbox section).
 | `G4F_DOMAIN_ROUTER` | `0`/`false`/`no`/`off` disables `<app>.g4f.local` host routing | on | `g4f/api/domain_router.py` |
 | `G4F_DOMAIN_SUFFIX` | Host-routing suffix | `g4f.local` | `g4f/api/domain_router.py` |
 | `G4F_DOMAIN_AUTOSTART` | `0`/`false`/`no`/`off` disables installing/starting a routed app on demand via `sandbox-cli` | on | `g4f/api/sandbox_apps.py` |
-| `G4F_VNC_PORT` | VNC server TCP port; setting it enables the `/desktop` noVNC relay | — (relay off) | `g4f/api/vnc_relay.py` |
-| `G4F_VNC_HOST` | VNC server host | `127.0.0.1` | `g4f/api/vnc_relay.py` |
-| `G4F_NOVNC_DIR` | Directory with the noVNC web client | `/usr/share/novnc` | `g4f/api/vnc_relay.py` |
+| `G4F_VNC_PORT` | VNC server TCP port; setting it enables the `/desktop` noVNC relay | — (relay off) | `g4f/api/vnc_relay.py`, `g4f/cli/agent.py` |
+| `G4F_VNC_HOST` | VNC server host | `127.0.0.1` | `g4f/api/vnc_relay.py`, `g4f/cli/agent.py` |
+| `G4F_NOVNC_DIR` | Directory with the noVNC web client | `/usr/share/novnc` | `g4f/api/vnc_relay.py`, `g4f/cli/agent.py` |
 | `DISPLAY` | Presence check: auto-started GUI apps open in a desktop terminal only when an X display exists | — | `g4f/api/sandbox_apps.py` |
 | `SANDBOX_BIND_ADDR` | Interface the sandbox desktop/API ports are published on | `127.0.0.1` | `bin/start-sandbox-desktop.sh`, Rust launcher |
 | `SANDBOX_BLOCK_LOCAL_NETWORK` | `0` disables the sandbox egress filter for local networks | `1` (filter on) | `bin/sandbox-entrypoint.sh`, `bin/sandbox-firewall.sh`, Rust launcher |

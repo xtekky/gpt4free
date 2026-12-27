@@ -21,6 +21,10 @@ models via ``g4f[local]``) with Llama 3.2 3B as the default model
 Any provider name works, e.g. ``Ollama`` or ``LlamaCpp`` for other
 local servers. There is no command allowlist: the confirmation prompt
 is the guard.
+
+``--agent`` switches to the multi-step coding agent (``g4f agent``,
+see ``g4f/cli/agent.py``): a plan confirmed step by step, with
+container/GPU/VNC status in the prompt and no ``--yes``.
 """
 
 from __future__ import annotations
@@ -83,6 +87,14 @@ def get_cmd_parser(exit_on_error: bool = True) -> argparse.ArgumentParser:
         "--yes",
         action="store_true",
         help="Execute without asking for confirmation",
+    )
+    parser.add_argument(
+        "--agent",
+        action="store_true",
+        help=(
+            "Multi-step coding agent (same as g4f agent): propose a "
+            "plan, confirm every command separately; --yes is refused"
+        ),
     )
     parser.add_argument(
         "--no-retry",
@@ -176,7 +188,9 @@ def resolve_cmd_model(
     return DEFAULT_MODEL, None
 
 
-def default_ask_model(provider: str, model: Optional[str]) -> AskModel:
+def default_ask_model(
+    provider: str, model: Optional[str], max_tokens: int = 64
+) -> AskModel:
     def ask(messages: list[dict[str, str]]) -> str:
         from ..client import Client
         from ..client.service import convert_to_provider
@@ -188,18 +202,21 @@ def default_ask_model(provider: str, model: Optional[str]) -> AskModel:
             # One short command: near-greedy, capped output. Small
             # local models otherwise ramble to the token limit.
             temperature=0.1,
-            max_tokens=64,
+            max_tokens=max_tokens,
         )
         return response.choices[0].message.content or ""
 
     return ask
 
 
-def run_command(command: str) -> tuple[int, str]:
+def run_command(
+    command: str, cwd: Optional[str] = None
+) -> tuple[int, str]:
     """Run *command* in the shell, streaming output; return (exit, output)."""
     process = subprocess.Popen(
         command,
         shell=True,
+        cwd=cwd,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -222,6 +239,31 @@ def run_cmd_args(
     out: Any = None,
 ) -> int:
     out = out if out is not None else sys.stdout
+    if getattr(args, "agent", False):
+        if args.yes:
+            print(
+                "g4f cmd --agent: --yes is refused; every plan step is "
+                "confirmed separately (use g4f agent --dry-run to only "
+                "see the plan).",
+                file=sys.stderr,
+            )
+            return 2
+        from .agent import DEFAULT_MAX_STEPS, run_agent_args
+
+        agent_args = argparse.Namespace(
+            task=list(args.description),
+            provider=args.provider,
+            model=args.model,
+            status=False,
+            dry_run=False,
+            max_steps=DEFAULT_MAX_STEPS,
+            keep_going=False,
+            cwd=None,
+        )
+        return run_agent_args(
+            agent_args, ask_model=ask_model, input_fn=input_fn,
+            runner=runner, out=out,
+        )
     description = " ".join(args.description)
     if ask_model is None:
         model, note = resolve_cmd_model(args.provider, args.model)
