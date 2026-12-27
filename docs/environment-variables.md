@@ -46,6 +46,7 @@ default-on feature. The tables note which is which.
 | `G4F_CONFIG_DIR` | Config directory (cookies, cache, secrets) | `~/.g4f` if it exists, else platform config dir (`%APPDATA%/g4f`, `~/Library/Application Support/g4f`, `~/.config/g4f`) | `g4f/config.py` |
 | `G4F_CACHE_DIR` | Central cache directory (model lists, scrape caches, usage logs) | `<config dir>/cache` | `g4f/config.py` |
 | `G4F_DISABLE_HEALTH_SCORING` | `1`/`true`: disable provider health scoring (score always neutral, provider order unchanged) | off | `g4f/providers/provider_health.py` |
+| `G4F_HEALTH_ALPHA` | Provider health scoring responsiveness, 0..1 (clamped to 0.01..1) | `0.3` | `g4f/providers/provider_health.py` |
 | `G4F_IGNORED_PROVIDERS` | Comma-separated providers `AnyProvider` must skip | — | `g4f/api/__init__.py` |
 | `G4F_CORS_ORIGINS` | Comma-separated CORS origins, replacing the built-in list (`https://g4f.dev`, `https://g4f.space`, sandbox `*.g4f.local`) | built-in list | `g4f/api/__init__.py` |
 | `G4F_BACKEND_URL` | Fallback backend that missing media files are fetched from (`<url>/media/<file>`) | — | `g4f/api/__init__.py` |
