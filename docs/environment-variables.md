@@ -62,6 +62,8 @@ default-on feature. The tables note which is which.
 | `G4F_MODELS_CACHE_TTL` | Seconds an OpenAI-template provider's model catalogue stays cached (read at import; invalid values fall back to the default, empty catalogues expire after 300s) | `3600` | `g4f/Provider/template/OpenaiTemplate.py` |
 | `G4F_MODELS_CACHE_FILE` | File that catalogue cache is persisted to; empty string keeps it in memory only | `<cache dir>/models_cache.json` | `g4f/Provider/template/OpenaiTemplate.py` |
 | `G4F_DISABLE_CIRCUIT_BREAKER` | `1`/`true`: never skip a provider for repeated failures | off | `g4f/providers/retry_provider.py` |
+| `G4F_HEALTH_ALPHA` | EWMA smoothing factor (0.01–1) for provider health scoring; higher reacts faster to recent successes/failures | `0.3` | `g4f/providers/provider_health.py` |
+| `G4F_DISABLE_HEALTH_SCORING` | `1`/`true`: disable provider health scoring (every provider scores neutral) | off | `g4f/providers/provider_health.py` |
 | `G4F_RETRY_FAILED_REQUESTS` | `1`/`true`/`yes`: turn **off** the fail-fast memory of recently failed identical requests (Retry-After handling) | memory on | `g4f/providers/retry_after.py` |
 | `G4F_TOOL_EMULATION` | `1`/`true`/`yes`: emulate tool calls in text for providers without native tools | off | `g4f/tools/run_tools.py` |
 | `G4F_HEADROOM` | `0`/`false`/`no`/`off` disables the optional Headroom prompt compression (when the package is installed) | on if installed | `g4f/tools/headroom.py` |
