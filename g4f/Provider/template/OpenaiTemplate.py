@@ -530,8 +530,12 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
             headers=cls.get_headers(bool(stream), api_key, headers),
             impersonate=impersonate,
         ) as session:
-            if not model and cls.default_image_model and _has_image_in_messages(messages):
+            if not model and prompt and cls.default_image_model:
+                # Image generation (text -> image)
                 model = cls.default_image_model
+            elif not model and cls.default_vision_model and _has_image_in_messages(messages):
+                # Vision input (image -> text), not image generation
+                model = cls.default_vision_model
             if cls.models:
                 model = cls.get_model(model, api_key=api_key, base_url=base_url)
             else:
