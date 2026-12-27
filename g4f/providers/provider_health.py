@@ -16,7 +16,8 @@ default.  Latency is scored on a log scale: ~200 ms is excellent, ~2 s is
 mediocre, >= 20 s is terrible.  Error rate dominates: a provider failing
 half its calls can never outrank a reliable one just by being fast.
 
-Disable with ``G4F_DISABLE_HEALTH_SCORING=1`` (score always neutral).
+Set ``G4F_DISABLE_HEALTH_SCORING`` to ``1``, ``true``, ``yes`` or ``on``
+(case-insensitive) to disable scoring (score always neutral).
 Tune responsiveness with ``G4F_HEALTH_ALPHA`` (0..1, default 0.3).
 """
 
