@@ -1,0 +1,49 @@
+name: Diff docs
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: diff-docs-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  suggest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install -r requirements-min.txt
+      - name: Suggest README updates
+        id: suggest
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python etc/tool/diff_docs.py --base "$BASE_SHA" --head "$HEAD_SHA" > suggestion.md
+          cat suggestion.md
+      - name: Comment suggestion
+        if: steps.suggest.outcome == 'success' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ ! -s suggestion.md ] || grep -qx "No README update needed." suggestion.md; then
+            echo "No README update needed; skipping comment."
+            exit 0
+          fi
+          { echo "<!-- diff-docs -->"; echo "## README update suggestion"; echo; cat suggestion.md; } > comment.md
+          gh pr comment "$PR_NUMBER" --body-file comment.md
