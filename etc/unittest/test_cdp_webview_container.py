@@ -118,5 +118,51 @@ class WebViewContainerSocketTests(unittest.TestCase):
             self.assertTrue(cdp._find_webview_devtools_socket_exists())
 
 
+class AndroidBackgroundWindowTests(unittest.TestCase):
+    """New CDP targets process in their own background window on Android:
+    attached + INVISIBLE behind the UI, never brought to front/focused;
+    showTarget() is the only path that surfaces one (for logins)."""
+
+    ROOT = Path(__file__).resolve().parents[2]
+    ACTIVITIES = (
+        "projects/android/app/src/main/java/dev/g4f/android/MainActivity.java",
+        "projects/android/app/src/main/java/dev/g4f/android/container/"
+        "ContainerActivity.java",
+    )
+
+    def _source(self, rel):
+        return (self.ROOT / rel).read_text(encoding="utf-8")
+
+    def test_targets_open_in_background_window(self):
+        for rel in self.ACTIVITIES:
+            src = self._source(rel)
+            with self.subTest(activity=rel):
+                self.assertIn("automationWindows", src)
+                self.assertIn("container.setVisibility(View.INVISIBLE)", src)
+                self.assertIn("container.setFocusable(false)", src)
+                self.assertIn("FOCUS_BLOCK_DESCENDANTS", src)
+                # Added as first child: behind the chat/stage UI.
+                self.assertRegex(src, r"addView\(container, 0,")
+                # createTarget must not surface the window: the only
+                # bringToFront on an automation window is in show*.
+                create = src.split("private void createAutomationWebView", 1)[1]
+                create = create.split("private void showAutomationWebView", 1)[0]
+                self.assertNotIn("bringToFront", create)
+                self.assertNotIn("requestFocus", create)
+
+    def test_show_hide_bridge(self):
+        for rel in self.ACTIVITIES:
+            src = self._source(rel)
+            with self.subTest(activity=rel):
+                self.assertIn("public void showTarget", src)
+                self.assertIn("public void hideTarget", src)
+                show = src.split("private void showAutomationWebView", 1)[1][:600]
+                self.assertIn("View.VISIBLE", show)
+                self.assertIn("bringToFront", show)
+                hide = src.split("private void hideAutomationWebView", 1)[1][:600]
+                self.assertIn("View.INVISIBLE", hide)
+                self.assertIn("clearFocus", hide)
+
+
 if __name__ == "__main__":
     unittest.main()

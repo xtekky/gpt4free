@@ -855,10 +855,14 @@ def offscreen_window() -> bool:
 
 
 def create_target_params(url: str = "about:blank") -> dict[str, Any]:
-    """Target.createTarget params; background in offscreen mode so a new
-    tab doesn't raise/activate the window (#3639)."""
+    """Target.createTarget params for a processing target.
+
+    Offscreen mode opens it in a new background window (``newWindow`` +
+    ``background``) so processing neither raises nor activates the
+    user's window (#3639). Normal mode keeps a plain new tab."""
     params: dict[str, Any] = {"url": url}
     if offscreen_window():
+        params["newWindow"] = True
         params["background"] = True
     return params
 
@@ -1877,8 +1881,10 @@ class CDPSession:
         control = next((t for t in pages if _is_control_page(t)), None)
 
         # Prefer a dedicated automation WebView (a new CDP target) created via
-        # the app's JS bridge: it is shown in front of the chat UI and keeps
-        # the chat UI itself untouched. Parallel sessions each get their own.
+        # the app's JS bridge: it runs in its own background window behind
+        # the chat UI (invisible, no focus steal) and keeps the chat UI
+        # itself untouched. Parallel sessions each get their own window;
+        # G4FAutomation.showTarget(id) surfaces one for a login.
         target = None
         if control is not None:
             target = await self._create_webview_target(socket_name, control, targets)
@@ -1905,8 +1911,15 @@ class CDPSession:
         self._closing = False
         self._receive_task = asyncio.create_task(self._receiver_loop())
 
-        # Enable essential domains (no viewport/UA overrides — the WebView is
-        # a real, visible browser and the app already configured it).
+        # Enable essential domains (no viewport/UA overrides — the WebView
+        # is a real browser and the app already configured it). The target
+        # processes in a background window, so emulate focus instead of
+        # activating/surfacing it: document.hasFocus() stays true for
+        # Turnstile-style checks without stealing the screen.
+        try:
+            await self.call("Emulation.setFocusEmulationEnabled", enabled=True)
+        except Exception as e:
+            debug.log(f"CDP: focus emulation not supported: {e}")
         await self.call("Page.enable")
         await self.call("DOM.enable")
         await self.call("Runtime.enable")
@@ -2645,11 +2658,12 @@ return (
         """Execute a sequence of anti-detect actions to bypass Cloudflare Turnstile."""
         import random
 
-        # 1. Force the tab to be active — unless offscreen, where
-        # activating steals OS focus from the user's apps (#3639).
+        # 1. Force the tab to be active — unless it processes in the
+        # background (offscreen desktop window, or an Android WebView
+        # background window), where activating steals focus (#3639).
         # CDP input events don't need OS focus; focus emulation keeps
         # document.hasFocus() true for Turnstile.
-        if offscreen_window():
+        if offscreen_window() or getattr(self, "_via_webview", False):
             try:
                 await self.call("Emulation.setFocusEmulationEnabled", enabled=True)
             except Exception:

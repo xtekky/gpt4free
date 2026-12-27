@@ -98,7 +98,12 @@ public final class ContainerActivity extends Activity {
     // The app's WebView DevTools socket is the only browser available in the
     // container. The hidden content WebView exposes window.G4FAutomation so
     // the container's CDPSession can create dedicated automation WebViews.
+    // Each target gets its own background window: attached (real layout
+    // size, keeps processing) but INVISIBLE behind the stage UI, never
+    // brought to front, never focused — no focus steal while processing.
+    // showTarget() surfaces it only when a login needs the user.
     private final Map<String, WebView> automationWebViews = new LinkedHashMap<>();
+    private final Map<String, ViewGroup> automationWindows = new LinkedHashMap<>();
     private int automationRefCount = 0;
 
     private final ServiceConnection connection = new ServiceConnection() {
@@ -1275,10 +1280,11 @@ public final class ContainerActivity extends Activity {
                 }
             });
 
-            // Browser window: address bar (back/forward/reload/URL/close)
-            // on top, the automation WebView below it. The address bar
-            // matters most for provider logins, where the user must see
-            // which site they are signing in to.
+            // Own browser window for processing: address bar
+            // (back/forward/reload/URL/close) on top, WebView below it.
+            // Background by default; the address bar matters when the
+            // window is surfaced for a provider login, where the user must
+            // see which site they are signing in to.
             LinearLayout container = new LinearLayout(this);
             container.setOrientation(LinearLayout.VERTICAL);
             container.setBackgroundColor(Color.parseColor("#101411"));
@@ -1292,21 +1298,53 @@ public final class ContainerActivity extends Activity {
                     LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
             automationWebViews.put(targetId, aw);
+            automationWindows.put(targetId, container);
             if (automationRefCount == 0 && isWebViewDebugEnabled()) {
                 WebView.setWebContentsDebuggingEnabled(true);
             }
             automationRefCount++;
-            stage.addView(container, new FrameLayout.LayoutParams(
+            // Background window: first child = behind the stage UI,
+            // INVISIBLE (not GONE, so it keeps full layout size and keeps
+            // processing), not focusable, never brought to front.
+            container.setVisibility(View.INVISIBLE);
+            container.setFocusable(false);
+            container.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+            stage.addView(container, 0, new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-            container.bringToFront();
+            aw.onResume();
             aw.loadUrl(url);
-            Log.i("g4f-automation", "container created target " + targetId + " -> " + url);
+            Log.i("g4f-automation",
+                    "container created background target " + targetId + " -> " + url);
+        });
+    }
+
+    /** Surface an automation window for a user login — the only path
+    *  that brings a processing target to front / gives it focus. */
+    private void showAutomationWebView(final String targetId) {
+        runOnUiThread(() -> {
+            ViewGroup window = automationWindows.get(targetId);
+            if (window == null) return;
+            window.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+            window.setVisibility(View.VISIBLE);
+            window.bringToFront();
+        });
+    }
+
+    /** Send an automation window back to background processing. */
+    private void hideAutomationWebView(final String targetId) {
+        runOnUiThread(() -> {
+            ViewGroup window = automationWindows.get(targetId);
+            if (window == null) return;
+            if (window.hasFocus()) window.clearFocus();
+            window.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+            window.setVisibility(View.INVISIBLE);
         });
     }
 
     private void destroyAutomationWebView(final String targetId) {
         runOnUiThread(() -> {
             WebView aw = automationWebViews.remove(targetId);
+            automationWindows.remove(targetId);
             if (aw == null) return;
             automationRefCount = Math.max(0, automationRefCount - 1);
             if (automationRefCount == 0) {
@@ -1322,12 +1360,26 @@ public final class ContainerActivity extends Activity {
 
     /** JS bridge used by the container's CDPSession via the DevTools socket. */
     public final class AutomationBridge {
+        /** New CDP target in its own background window for processing:
+        *  invisible, behind the UI, no focus steal. Returns its id. */
         @JavascriptInterface
         public String createTarget(final String url) {
             final String targetId = "auto-" + System.nanoTime();
             createAutomationWebView(targetId,
                     url != null && url.length() > 0 ? url : "about:blank");
             return targetId;
+        }
+
+        /** Surface a background target's window (e.g. for a login). */
+        @JavascriptInterface
+        public void showTarget(final String targetId) {
+            if (targetId != null) showAutomationWebView(targetId);
+        }
+
+        /** Return a surfaced target to background processing. */
+        @JavascriptInterface
+        public void hideTarget(final String targetId) {
+            if (targetId != null) hideAutomationWebView(targetId);
         }
 
         @JavascriptInterface
