@@ -39,6 +39,7 @@ git clone --depth 1 https://github.com/gpt4free/g4f.dev.git ../g4f.dev
 - [Coding-agent harnesses & native APIs (Claude Code, Codex, Gemini, ...)](harnesses.md)
 - [AnonDrop file drops (`bin/anondrop`)](anondrop.md)
 - [Media provider (yt-dlp)](media-provider.md) — search, stream candidates with exact headers, download metadata
+- [Conversation export & usage stats (optional addon)](conversation-export.md) — `g4f[export]`, `g4f export` (md/txt/json/html), `g4f stats`
 - [Reasoning standardization](reasoning-standardization.md)
 - [Android container app](android-container.md) — rootless Debian, optional desktop, in-app PTY terminal
 - [Build workflow](build-workflow.md)

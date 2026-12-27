@@ -177,6 +177,14 @@ duckduckgo = [
 media = [
     "yt-dlp",
 ]
+# Optional conversation-export / usage-stats addon
+# (g4f.conversation_export, `g4f export`, `g4f stats`). Opt-in and
+# disabled by default: export and text/JSON stats are standard-library
+# only; rich is imported lazily solely for `g4f stats --format rich`.
+# Kept out of "all"/"slim" like "media" above.
+export = [
+    "rich",
+]
 
 [project.scripts]
 g4f = "g4f.cli:main"

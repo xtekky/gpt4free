@@ -583,7 +583,7 @@ def main() -> None:
     mode_parser.add_argument(
         "mode",
         nargs="?",
-        choices=["api", "gui", "client", "mcp", "auth", "dev", "systray", "tray", "pa", "harness", "test", "version", "cmd", "agent"],
+        choices=["api", "gui", "client", "mcp", "auth", "dev", "systray", "tray", "pa", "harness", "test", "version", "cmd", "agent", "export", "stats"],
         default="api",
         help="Mode to run g4f in (default: api).",
     )
@@ -652,6 +652,14 @@ def main() -> None:
             from .agent import get_agent_parser, run_agent_args
 
             sys.exit(run_agent_args(get_agent_parser().parse_args(remaining)))
+        elif mode == "export":
+            from .export import get_export_parser, run_export_args
+
+            sys.exit(run_export_args(get_export_parser().parse_args(remaining)))
+        elif mode == "stats":
+            from .export import get_stats_parser, run_stats_args
+
+            sys.exit(run_stats_args(get_stats_parser().parse_args(remaining)))
         elif mode == "harness":
             from ..harness import parse_harness_args, run_harness_args
 
@@ -691,7 +699,7 @@ def main() -> None:
 
 def generate_autocomplete() -> None:
     # Top-level commands and their subcommands/options
-    commands = ["api", "gui", "client", "mcp", "auth", "pa", "harness", "version", "cmd", "agent"]
+    commands = ["api", "gui", "client", "mcp", "auth", "pa", "harness", "version", "cmd", "agent", "export", "stats"]
     auth_providers = ["gemini-cli", "antigravity", "qwencode", "github-copilot"]
     auth_subcommands = ["status", "login"]
     # Options for each command
