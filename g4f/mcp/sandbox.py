@@ -32,7 +32,7 @@ Environment overrides:
 from __future__ import annotations
 
 import os
-from typing import List, Optional, Tuple
+from typing import Callable, List, Optional, Tuple
 
 _TRUE_VALUES = ("1", "true", "yes", "on")
 _FALSE_VALUES = ("0", "false", "no", "off")
@@ -187,3 +187,248 @@ def shell_tool_enabled() -> bool:
     if safe_mode_override() is True:
         return False
     return shell_override() is True
+
+
+# ---------------------------------------------------------------------------
+# Hardened subprocess executor (resource limits / output cap / no network)
+# ---------------------------------------------------------------------------
+
+import asyncio
+import re
+import shutil
+import signal
+import subprocess
+from dataclasses import dataclass, field
+from typing import Any, Dict
+
+#: Modules that give sandboxed Python network access.
+NETWORK_MODULES = frozenset(
+    {"aiohttp", "requests", "urllib", "urllib3", "http", "socket", "ssl", "g4f"}
+)
+
+_SECRET_ENV_RE = re.compile(
+    r"(KEY|TOKEN|SECRET|PASSWORD|PASSWD|AUTH|CREDENTIAL|COOKIE|SESSION|PRIVATE)",
+    re.IGNORECASE,
+)
+_ENV_ALLOWLIST = (
+    "PATH", "HOME", "LANG", "TERM", "USER", "LOGNAME", "SHELL", "TMPDIR",
+    "TZ", "SYSTEMROOT", "WINDIR", "PATHEXT", "COMSPEC",
+)
+
+
+def _env_number(name: str, default: float, low: float, high: float) -> float:
+    try:
+        return min(max(float(os.environ[name]), low), high)
+    except (KeyError, TypeError, ValueError):
+        return default
+
+
+@dataclass
+class SandboxLimits:
+    """Resource limits for one sandboxed subprocess execution.
+
+    Callers may only tighten these; environment overrides
+    (``G4F_SANDBOX_MEMORY_MB``, ``G4F_SANDBOX_CPU_SECONDS``,
+    ``G4F_SANDBOX_MAX_OUTPUT_BYTES``, ``G4F_SANDBOX_ALLOW_NETWORK=0``)
+    set the operator ceiling.
+    """
+
+    timeout: float = 30.0
+    memory_mb: int = 512
+    cpu_seconds: int = 35
+    max_output_bytes: int = 40_000
+    max_file_mb: int = 64
+    allow_network: bool = True
+
+    @classmethod
+    def from_env(cls, timeout: float = 30.0, allow_network: Optional[bool] = None,
+                 memory_mb: Optional[int] = None,
+                 max_output_bytes: Optional[int] = None) -> "SandboxLimits":
+        env_network = _env_flag("G4F_SANDBOX_ALLOW_NETWORK")
+        network = True if env_network is None else env_network
+        if allow_network is not None:
+            network = network and bool(allow_network)
+        mem_cap = int(_env_number("G4F_SANDBOX_MEMORY_MB", 512, 32, 8192))
+        out_cap = int(_env_number("G4F_SANDBOX_MAX_OUTPUT_BYTES", 40_000, 256, 1_000_000))
+        return cls(
+            timeout=min(max(float(timeout), 0.1), 60.0),
+            memory_mb=min(mem_cap, memory_mb) if memory_mb else mem_cap,
+            cpu_seconds=int(_env_number("G4F_SANDBOX_CPU_SECONDS", 35, 1, 300)),
+            max_output_bytes=min(out_cap, max_output_bytes) if max_output_bytes else out_cap,
+            allow_network=network,
+        )
+
+
+def scrubbed_env(allow_network: bool = True) -> Dict[str, str]:
+    """Minimal environment for sandboxed processes: no secrets inherited."""
+    env = {k: os.environ[k] for k in _ENV_ALLOWLIST if k in os.environ}
+    env.update({k: v for k, v in os.environ.items() if k.startswith("LC_")})
+    env = {k: v for k, v in env.items() if not _SECRET_ENV_RE.search(k)}
+    env.setdefault("PATH", os.defpath)
+    if not allow_network:
+        # Best-effort when netns isolation is unavailable: blackhole proxies.
+        for key in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY",
+                    "ALL_PROXY", "all_proxy"):
+            env[key] = "http://127.0.0.1:9"
+        env["no_proxy"] = env["NO_PROXY"] = ""
+    return env
+
+
+def _preexec_limits(limits: SandboxLimits) -> Optional[Callable[[], None]]:
+    """Return a preexec_fn applying POSIX rlimits, or None off POSIX."""
+    if os.name != "posix":
+        return None
+    try:
+        import resource
+    except ImportError:
+        return None
+
+    def apply() -> None:  # runs in the child before exec
+        def set_limit(kind: int, value: int) -> None:
+            try:
+                _, hard = resource.getrlimit(kind)
+                if hard != resource.RLIM_INFINITY:
+                    value = min(value, hard)
+                resource.setrlimit(kind, (value, value))
+            except (ValueError, OSError):
+                pass
+
+        set_limit(resource.RLIMIT_AS, limits.memory_mb * 1024 * 1024)
+        set_limit(resource.RLIMIT_CPU, limits.cpu_seconds)
+        set_limit(resource.RLIMIT_FSIZE, limits.max_file_mb * 1024 * 1024)
+        set_limit(resource.RLIMIT_NOFILE, 256)
+        set_limit(resource.RLIMIT_CORE, 0)
+
+    return apply
+
+
+_unshare_ok: Optional[bool] = None
+
+
+def _network_namespace_available() -> bool:
+    """Probe (once) whether unprivileged ``unshare -rn`` works here."""
+    global _unshare_ok
+    if _unshare_ok is None:
+        _unshare_ok = False
+        unshare = shutil.which("unshare")
+        if unshare and os.name == "posix" and _env_flag("G4F_SANDBOX_UNSHARE") is not False:
+            try:
+                _unshare_ok = subprocess.run(
+                    [unshare, "-rn", "true"], timeout=3,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                ).returncode == 0
+            except (OSError, subprocess.SubprocessError):
+                _unshare_ok = False
+    return _unshare_ok
+
+
+async def _read_capped(stream: Optional[asyncio.StreamReader], cap: int,
+                       state: Dict[str, Any]) -> bytes:
+    """Read a stream keeping at most *cap* bytes; count (and flag) the rest.
+
+    Never buffers unbounded output in memory (the old communicate() path
+    did, truncating only afterwards).
+    """
+    kept = bytearray()
+    total = 0
+    while stream is not None:
+        chunk = await stream.read(8192)
+        if not chunk:
+            break
+        total += len(chunk)
+        if len(kept) < cap:
+            kept.extend(chunk[: cap - len(kept)])
+        if total > max(cap * 10, 1_000_000):
+            state["output_flood"] = True
+            break
+    state["total"] = total
+    return bytes(kept)
+
+
+async def run_sandboxed_shell(command: str, cwd: str,
+                              limits: Optional[SandboxLimits] = None) -> Dict[str, Any]:
+    """Run *command* with timeout/memory/CPU/output limits and a scrubbed env.
+
+    With ``allow_network=False`` the command runs in a fresh network
+    namespace when ``unshare -rn`` is available (``network_isolated`` in the
+    result says whether that actually happened; otherwise proxy blackholing
+    is applied and isolation is honestly reported as False).
+    """
+    limits = limits or SandboxLimits.from_env()
+    isolated = False
+    argv: Optional[List[str]] = None
+    if not limits.allow_network and await asyncio.to_thread(_network_namespace_available):
+        argv = [shutil.which("unshare") or "unshare", "-rn", "/bin/sh", "-c", command]
+        isolated = True
+    kwargs: Dict[str, Any] = dict(
+        cwd=cwd,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        stdin=asyncio.subprocess.DEVNULL,
+        env=scrubbed_env(limits.allow_network),
+        start_new_session=os.name == "posix",
+        preexec_fn=_preexec_limits(limits),
+    )
+    try:
+        if argv is not None:
+            process = await asyncio.create_subprocess_exec(*argv, **kwargs)
+        else:
+            process = await asyncio.create_subprocess_shell(command, **kwargs)
+    except (OSError, ValueError) as exc:
+        return {"error": f"Failed to start command: {exc}"}
+
+    out_state: Dict[str, Any] = {}
+    err_state: Dict[str, Any] = {}
+
+    async def collect() -> Any:
+        out, err = await asyncio.gather(
+            _read_capped(process.stdout, limits.max_output_bytes, out_state),
+            _read_capped(process.stderr, limits.max_output_bytes, err_state),
+        )
+        await process.wait()
+        return out, err
+
+    timed_out = False
+    try:
+        stdout, stderr = await asyncio.wait_for(collect(), timeout=limits.timeout)
+    except asyncio.TimeoutError:
+        timed_out = True
+        stdout = stderr = b""
+    if timed_out or out_state.get("output_flood") or err_state.get("output_flood"):
+        try:
+            if os.name == "posix":
+                os.killpg(process.pid, signal.SIGKILL)
+            else:
+                process.kill()
+        except (OSError, ProcessLookupError):
+            pass
+        try:
+            await asyncio.wait_for(process.wait(), timeout=5)
+        except (asyncio.TimeoutError, OSError):
+            pass
+    if timed_out:
+        return {"error": f"Command timed out after {limits.timeout:g}s and was killed",
+                "command": command, "timed_out": True,
+                "network_isolated": isolated}
+
+    def decode(data: bytes, state: Dict[str, Any]) -> str:
+        text = data.decode("utf-8", errors="replace")
+        omitted = state.get("total", len(data)) - len(data)
+        if omitted > 0:
+            text += f"\n… [{omitted} bytes truncated]"
+        return text
+
+    return {
+        "command": command,
+        "cwd": cwd,
+        "exit_code": process.returncode,
+        "stdout": decode(stdout, out_state),
+        "stderr": decode(stderr, err_state),
+        "network_isolated": isolated,
+        "limits": {
+            "timeout": limits.timeout, "memory_mb": limits.memory_mb,
+            "cpu_seconds": limits.cpu_seconds,
+            "max_output_bytes": limits.max_output_bytes,
+            "allow_network": limits.allow_network,
+        },
+    }

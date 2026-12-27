@@ -1523,6 +1523,7 @@ def execute_safe_code(
     timeout: Optional[float] = MAX_EXEC_TIMEOUT,
     max_depth: int = MAX_RECURSION_DEPTH,
     file_path: "Optional[str | Path]" = None,
+    allow_network: bool = True,
 ) -> SafeExecutionResult:
     """Execute *code* inside a safe sandbox with whitelisted module imports.
 
@@ -1547,6 +1548,12 @@ def execute_safe_code(
         :class:`SafeExecutionResult` containing captured stdout/stderr, any
         ``result`` variable assigned in the code, or error information.
     """
+    if len(code) > 262_144:
+        return SafeExecutionResult(success=False, error="Code exceeds 256 KiB sandbox limit")
+    if not allow_network:
+        from .sandbox import NETWORK_MODULES
+        allowed_modules = frozenset(m for m in allowed_modules
+                                    if m.split(".")[0] not in NETWORK_MODULES)
     stdout_buf = _LimitedStringIO(MAX_OUTPUT_BYTES)
     stderr_buf = _LimitedStringIO(MAX_OUTPUT_BYTES)
 
