@@ -14,7 +14,11 @@ runtime function depending on the CLI arguments.
 
 import argparse
 import os
+import socket
 import sys
+import threading
+import time
+import webbrowser
 from typing import Any
 from argparse import ArgumentParser
 
@@ -212,6 +216,53 @@ def get_api_parser(exit_on_error: bool = True) -> ArgumentParser:
     )
 
     return api_parser
+
+
+# --------------------------------------------------------------
+#  WINDOWS DEFAULTS (g4f started without arguments)
+# --------------------------------------------------------------
+# A double-clicked g4f.exe gets no arguments and has no shell to read --help
+# in: show the help, start the API/GUI and open it in the browser.
+WINDOWS_DEFAULT_PORT = 8080
+WINDOWS_DEFAULT_ARGS = ["--port", str(WINDOWS_DEFAULT_PORT), "--debug"]
+
+
+def _is_listening(port: int) -> bool:
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=1):
+            return True
+    except OSError:
+        return False
+
+
+def open_browser_when_ready(port: int, timeout: float = 120) -> threading.Thread | None:
+    """
+    Opens the chat in the default browser as soon as the server on *port*
+    accepts connections. Does nothing if another program already uses the port.
+    """
+    if _is_listening(port):
+        return None
+
+    def wait_and_open() -> None:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if _is_listening(port):
+                webbrowser.open(f"http://127.0.0.1:{port}/chat/")
+                return
+            time.sleep(0.3)
+
+    thread = threading.Thread(target=wait_and_open, name="g4f-open-browser", daemon=True)
+    thread.start()
+    return thread
+
+
+def run_windows_default() -> None:
+    parser = get_api_parser()
+    parser.print_help()
+    print(flush=True)
+    args = parser.parse_args(WINDOWS_DEFAULT_ARGS)
+    open_browser_when_ready(WINDOWS_DEFAULT_PORT)
+    run_api_args(args)
 
 
 # --------------------------------------------------------------
@@ -551,6 +602,10 @@ def main() -> None:
     Main entry function exposed via CLI (e.g. g4f).
     Handles selecting: api / gui / client / mcp
     """
+    if sys.platform == "win32" and not sys.argv[1:]:
+        run_windows_default()
+        return
+
     parser = argparse.ArgumentParser(
         prog="g4f", description="Run gpt4free", exit_on_error=False, add_help=False
     )
