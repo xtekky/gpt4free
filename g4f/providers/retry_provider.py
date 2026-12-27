@@ -4,6 +4,7 @@ import time
 import os
 import random
 
+from .provider_health import ProviderHealth
 from .retry_after import retry_after_of
 from ..typing import Dict, Type, List, Messages, AsyncResult
 from .types import BaseProvider, BaseRetryProvider as BaseRetryProvider, ProviderType
@@ -142,6 +143,7 @@ class RotatedProvider(BaseRetryProvider):
                 provider, api_key, conversation, kwargs
             )
 
+            attempt_started = time.monotonic()
             try:
                 method = get_async_provider_method(provider)
                 response = method(model=alias, messages=messages, **extra_body)
@@ -159,12 +161,18 @@ class RotatedProvider(BaseRetryProvider):
                 if started:
                     provider.live += 1
                     ProviderCircuitBreaker.record_success(provider.__name__)
+                    ProviderHealth.record_success(
+                        provider.__name__, time.monotonic() - attempt_started
+                    )
                     return  # Success
             except Exception as e:
                 provider.live -= 1
                 if not isinstance(e, (MissingAuthError, NoValidHarFileError)):
                     ProviderCircuitBreaker.record_failure(
                         provider.__name__, retry_after_of(e)
+                    )
+                    ProviderHealth.record_failure(
+                        provider.__name__, time.monotonic() - attempt_started
                     )
                 exceptions[provider.__name__] = e
                 debug.error(f"{provider.__name__} failed: {e}")
@@ -257,6 +265,7 @@ class IterListProvider(BaseRetryProvider):
             extra_body = _prepare_provider_kwargs(
                 provider, api_key, conversation, kwargs
             )
+            attempt_started = time.monotonic()
             try:
                 method = get_async_provider_method(provider)
                 response = method(model=alias, messages=messages, **extra_body)
@@ -272,9 +281,16 @@ class IterListProvider(BaseRetryProvider):
                             started = True
                 if started:
                     ProviderCircuitBreaker.record_success(provider.__name__)
+                    ProviderHealth.record_success(
+                        provider.__name__, time.monotonic() - attempt_started
+                    )
                     return
             except Exception as e:
                 ProviderCircuitBreaker.record_failure(provider.__name__, retry_after_of(e))
+                if not isinstance(e, (MissingAuthError, NoValidHarFileError)):
+                    ProviderHealth.record_failure(
+                        provider.__name__, time.monotonic() - attempt_started
+                    )
                 exceptions[provider.__name__] = e
                 debug.error(f"{provider.__name__}:", e)
                 if started:
