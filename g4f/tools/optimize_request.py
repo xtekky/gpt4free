@@ -23,6 +23,7 @@ _TOOL_RESULT_CAP = 4096  # bytes per tool result
 _OLD_TOOL_RESULT_CAP = 1200  # stricter cap for results older than 2 turns
 
 _BLANK_RUN_RE = re.compile(r"\n{3,}")
+_INDENTED_LINE_RE = re.compile(r"^(?: {2,}|\t)\S", re.MULTILINE)
 _MAX_TURNS = 40  # target number of non-system messages to keep
 
 # Cap on how many bytes of a *single* tool-result message we keep.
@@ -606,6 +607,14 @@ _COSMETIC_SCHEMA_KEYS = frozenset(
     }
 )
 
+# Keys whose value maps names to schemas. The names are the author's own: a
+# parameter called "title" or "default" is no cosmetic key.
+_SCHEMA_MAP_KEYS = frozenset(
+    {"properties", "patternProperties", "$defs", "definitions", "dependentSchemas"}
+)
+# Keys whose value is data, not a schema.
+_SCHEMA_DATA_KEYS = frozenset({"enum", "const", "required", "dependentRequired"})
+
 # Nested parameter descriptions are truncated to this many characters. The
 # top-level tool description is left untouched (it is condensed separately).
 _MAX_PARAM_DESC = 160
@@ -630,6 +639,14 @@ def _compact_schema(node: Any, depth: int = 0) -> Any:
             if len(value) > _MAX_PARAM_DESC:
                 value = value[: _MAX_PARAM_DESC - 1].rstrip() + "…"
             compacted[key] = value
+            continue
+        if key in _SCHEMA_DATA_KEYS:
+            compacted[key] = value
+            continue
+        if key in _SCHEMA_MAP_KEYS and isinstance(value, dict):
+            compacted[key] = {
+                name: _compact_schema(schema, depth + 2) for name, schema in value.items()
+            }
             continue
         compacted[key] = _compact_schema(value, depth + 1)
     return compacted
@@ -696,8 +713,6 @@ def optimize_tools(tools: List[dict[str, Any]]) -> Tuple[List[dict[str, Any]], i
 
 def _dump_tools(tools: List[dict[str, Any]]) -> str:
     """Stable serialization for length comparison."""
-    import json
-
     return json.dumps(tools, ensure_ascii=False, sort_keys=True)
 
 
@@ -738,15 +753,9 @@ def _msg_signature(msg: Any) -> Tuple[str, int]:
     if isinstance(content, str):
         return (role, hash(content))
     if isinstance(content, list):
-        # Hash the concatenated text of all parts so structurally identical
-        # multi-part messages compare equal.
-        parts = []
-        for part in content:
-            if isinstance(part, dict):
-                text = part.get("text")
-                if isinstance(text, str):
-                    parts.append(text)
-        return (role, hash("\n".join(parts)))
+        # All parts, not only the text: two different images with the same
+        # caption are two messages.
+        return (role, hash(json.dumps(content, sort_keys=True, default=repr)))
     return (role, 0)
 
 
@@ -762,6 +771,8 @@ def _is_empty_content(msg: Any) -> bool:
     if isinstance(content, list):
         for part in content:
             if isinstance(part, dict):
+                if part.get("type", "text") != "text":
+                    return False  # An image, a file, a tool result, ...
                 text = part.get("text")
                 if isinstance(text, str) and text.strip():
                     return False
@@ -1189,19 +1200,26 @@ def _strip_redundant_tool_fields(messages: Messages) -> int:
 
 
 def _collapse_message_whitespace(messages: Messages) -> int:
-    """Normalize trailing whitespace and repeated blank lines in all messages.
+    """Normalize trailing whitespace and repeated blank lines in prose.
+
+    Tool results and code stay as they are: agents edit files by quoting the
+    exact text they were shown, and Python code has two blank lines between
+    functions.
 
     Returns bytes saved.
     """
     if not messages:
         return 0
 
+    def is_exact(text: str) -> bool:
+        return "```" in text or _INDENTED_LINE_RE.search(text) is not None
+
     saved_bytes = 0
     for msg in messages:
-        if not isinstance(msg, dict):
+        if not isinstance(msg, dict) or msg.get("role") in ("tool", "function"):
             continue
         content = msg.get("content")
-        if isinstance(content, str) and len(content) > 64:
+        if isinstance(content, str) and len(content) > 64 and not is_exact(content):
             original = len(content.encode("utf-8", errors="replace"))
             new = "\n".join(line.rstrip(" \t") for line in content.split("\n"))
             new = _BLANK_RUN_RE.sub("\n\n", new)
@@ -1212,7 +1230,7 @@ def _collapse_message_whitespace(messages: Messages) -> int:
             for part in content:
                 if isinstance(part, dict):
                     text = part.get("text")
-                    if isinstance(text, str) and len(text) > 64:
+                    if isinstance(text, str) and len(text) > 64 and not is_exact(text):
                         original = len(text.encode("utf-8", errors="replace"))
                         new = "\n".join(line.rstrip(" \t") for line in text.split("\n"))
                         new = _BLANK_RUN_RE.sub("\n\n", new)

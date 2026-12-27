@@ -21,11 +21,12 @@ This module provides MCP tool implementations that wrap gpt4free capabilities:
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, TYPE_CHECKING, cast
+from typing import Any, Dict, Iterator, List, Optional, Tuple, TYPE_CHECKING, cast
 from abc import ABC, abstractmethod
 import asyncio
 import base64
 import fnmatch
+import inspect
 import json
 import math
 import os
@@ -85,6 +86,19 @@ class MCPTool(ABC):
     def is_hidden_file(self, file: str) -> bool:
         """Check if a file is hidden"""
         return any((self.safe_mode and part.startswith(".")) or part in ["__pycache__", ".git"] for part in str(file).replace("\\", "/").split("/"))
+
+
+    def walk_files(self, start: "Path | str") -> Iterator[Tuple[str, List[str], List[str]]]:
+        """os.walk() without dependency, cache and hidden folders."""
+        for dirpath, dirnames, filenames in os.walk(start, followlinks=False):
+            # Prune heavy directories instead of descending into them.
+            dirnames[:] = sorted(
+                name
+                for name in dirnames
+                if name not in SKIP_SCAN_DIRS
+                and not (self.safe_mode and name.startswith("."))
+            )
+            yield dirpath, dirnames, sorted(filenames)
 
 
 class WebSearchTool(MCPTool):
@@ -305,21 +319,24 @@ class MarkItDownTool(MCPTool):
             # Initialize MarkItDown
             md = MarkItDown()
 
-            # Convert URL to markdown
-            result = md.convert_url(url)
-
-            if not result:
+            # Loads the page and converts it: not on the event loop.
+            result = await asyncio.to_thread(md.convert_url, url)
+            text = result.text_content
+            if inspect.isawaitable(text):
+                text = await text
+            if not text:
                 return {"error": "Failed to convert URL to markdown"}
 
             # Truncate if content exceeds max length
-            if len(result) > max_content_length:
-                result = result[:max_content_length] + "\n\n[Content truncated...]"
+            truncated = len(text) > max_content_length
+            if truncated:
+                text = text[:max_content_length] + "\n\n[Content truncated...]"
 
             return {
                 "url": url,
-                "markdown_content": result,
-                "content_length": len(result),
-                "truncated": len(result) > max_content_length,
+                "markdown_content": text,
+                "content_length": len(text),
+                "truncated": truncated,
             }
 
         except Exception as e:
@@ -508,7 +525,9 @@ class PythonExecuteTool(MCPTool):
                 max_depth = MAX_RECURSION_DEPTH
 
         try:
-            exec_result = execute_safe_code(
+            # Waits for the snippet, up to the timeout: not on the event loop.
+            exec_result = await asyncio.to_thread(
+                execute_safe_code,
                 code,
                 allowed_modules=allowed,
                 timeout=timeout,
@@ -1002,6 +1021,48 @@ class FileListTool(MCPTool):
             "required": [],
         }
 
+    def _list(
+        self, target: "Path", workspace: "Path", recursive: bool
+    ) -> Tuple[List[Dict[str, Any]], int]:
+        """The entries of a folder and the number of unreadable ones."""
+        if recursive:
+            # Dependency folders are listed, their content is not.
+            paths = [
+                os.path.join(dirpath, name)
+                for dirpath, _, filenames in self.walk_files(target)
+                for name in [*filenames, *self._folders(dirpath)]
+            ]
+        else:
+            paths = [str(entry) for entry in target.iterdir()]
+        entries: List[Dict[str, Any]] = []
+        skipped = 0
+        for path in sorted(map(Path, paths)):
+            try:
+                rel = str(path.relative_to(workspace))
+                if self.is_hidden_file(rel):
+                    continue
+                if self.safe_mode and target == workspace:
+                    if path.name != "pa-providers" and (
+                        not path.is_file() or path.suffix.lower() != ".md"
+                    ):
+                        continue
+                is_file = path.is_file()
+                info: Dict[str, Any] = {
+                    "path": rel,
+                    "type": "file" if is_file else "directory",
+                }
+                if is_file:
+                    info["size"] = path.stat().st_size
+                entries.append(info)
+            except Exception:
+                skipped += 1
+        return entries, skipped
+
+    @staticmethod
+    def _folders(dirpath: str) -> List[str]:
+        with os.scandir(dirpath) as entries:
+            return [entry.name for entry in entries if entry.is_dir()]
+
     async def execute(self, arguments: Dict[str, Any]) -> Dict[str, Any]:
         from .pa_provider import get_workspace_dir, get_secret_workspace_dir
 
@@ -1023,28 +1084,9 @@ class FileListTool(MCPTool):
                 return {"error": f"Directory not found: {rel_path or '/'}"}
             if not target.is_dir():
                 return {"error": f"Path is not a directory: {rel_path}"}
-            entries = []
-            skipped = 0
-            iterator = target.rglob("*") if recursive else target.iterdir()
-            for entry in sorted(iterator):
-                try:
-                    rel = str(entry.relative_to(workspace))
-                    if self.is_hidden_file(rel):
-                        continue
-                    if self.safe_mode and target == workspace:
-                        if entry.name != "pa-providers" and (not entry.is_file() or entry.suffix.lower() != ".md"):
-                            continue
-                    info: Dict[str, Any] = {
-                        "path": rel,
-                        "type": "file" if entry.is_file() else "directory",
-                    }
-                    if entry.is_file():
-                        info["size"] = entry.stat().st_size
-                    entries.append(info)
-                except Exception:
-                    skipped += 1
-                    continue
-
+            entries, skipped = await asyncio.to_thread(
+                self._list, target, workspace, recursive
+            )
             result: Dict[str, Any] = {
                 "workspace": "" if self.safe_mode else str(workspace),
                 "path": rel_path or "/",
@@ -1333,7 +1375,7 @@ class ReplaceStringInFileTool(MCPTool):
 
         if not rel_path:
             return {"error": "filePath parameter is required"}
-        if old_string is None:
+        if not old_string:
             return {"error": "oldString parameter is required"}
         if new_string is None:
             return {"error": "newString parameter is required"}
@@ -1351,14 +1393,19 @@ class ReplaceStringInFileTool(MCPTool):
             if not target.is_file():
                 return {"error": f"Path is not a file: {rel_path}"}
 
-            content = target.read_text(encoding="utf-8")
+            # Bytes: text mode would rewrite Windows line endings.
+            content = target.read_bytes().decode("utf-8")
+            if "\r\n" in content and content.count("\r\n") == content.count("\n"):
+                # file_read returns plain newlines, so the strings have them too.
+                old_string = re.sub(r"\r?\n", "\r\n", old_string)
+                new_string = re.sub(r"\r?\n", "\r\n", new_string)
             if old_string not in content:
                 return {
                     "error": "oldString not found in file. Include more surrounding context to uniquely identify the location."
                 }
 
             new_content = content.replace(old_string, new_string, 1)
-            target.write_text(new_content, encoding="utf-8")
+            target.write_bytes(new_content.encode("utf-8"))
             return {
                 "filePath": rel_path,
                 "replaced": True,
@@ -1413,27 +1460,29 @@ class FetchWebpageTool(MCPTool):
         if not query:
             return {"error": "query parameter is required"}
 
-        results = []
+        limit = asyncio.Semaphore(5)
         async with ClientSession() as session:
-            for url in urls:
-                try:
-                    content = await fetch_and_scrape(
-                        session=session,
-                        url=url,
-                        max_words=max_words,
-                        add_metadata=True,
-                    )
-                    results.append(
-                        {
-                            "url": url,
-                            "content": content or "",
-                            "word_count": len((content or "").split()),
-                        }
-                    )
-                except Exception as exc:
-                    results.append({"url": url, "error": str(exc)})
 
-        return {"query": query, "results": results}
+            async def fetch(url: str) -> Dict[str, Any]:
+                try:
+                    async with limit:
+                        content = await fetch_and_scrape(
+                            session=session,
+                            url=url,
+                            max_words=max_words,
+                            add_metadata=True,
+                        )
+                    return {
+                        "url": url,
+                        "content": content or "",
+                        "word_count": len((content or "").split()),
+                    }
+                except Exception as exc:
+                    return {"url": url, "error": str(exc)}
+
+            results = await asyncio.gather(*[fetch(url) for url in urls])
+
+        return {"query": query, "results": list(results)}
 
 
 #: Directories that recursive workspace searches never descend into.  They
@@ -1463,6 +1512,10 @@ SKIP_SCAN_DIRS = frozenset(
 #: returning the matches found so far.  Prevents an MCP call from hanging on
 #: very large trees (for example a 20 GB media directory).
 GLOB_SEARCH_TIMEOUT = 10.0
+#: The same for a text search, which has to read the files.
+GREP_SEARCH_TIMEOUT = 30.0
+#: Longest line a text search returns.
+GREP_MAX_LINE = 2000
 
 _GLOB_META = re.compile(r"[*?[]")
 
@@ -1482,6 +1535,19 @@ def _static_glob_prefix(pattern: str) -> str:
             break
         prefix.append(part)
     return "/".join(prefix)
+
+
+def _glob_regex(pattern: str) -> "re.Pattern[str]":
+    """A glob for relative paths, where "**/" also stands for no folder.
+
+    Plain fnmatch needs a "/" for it, so "**/*.py" missed the files in the
+    top folder.
+    """
+    folders = "\ue000"  # A private character that translate() keeps as it is.
+    pattern = pattern.replace("\\", "/").removeprefix("./").replace("**/", folders)
+    return re.compile(
+        fnmatch.translate(os.path.normcase(pattern)).replace(folders, "(?:.*/)?")
+    )
 
 
 class FileSearchGlobTool(MCPTool):
@@ -1551,16 +1617,9 @@ class FileSearchGlobTool(MCPTool):
 
         deadline = time.monotonic() + GLOB_SEARCH_TIMEOUT
         timed_out = False
+        matcher = _glob_regex(pattern)
 
-        for dirpath, dirnames, filenames in os.walk(start, followlinks=False):
-            # Prune heavy directories instead of descending into them.
-            dirnames[:] = [
-                name
-                for name in dirnames
-                if name not in SKIP_SCAN_DIRS
-                and not (self.safe_mode and name.startswith("."))
-            ]
-
+        for dirpath, _, filenames in self.walk_files(start):
             rel_dir = os.path.relpath(dirpath, workspace)
             for name in filenames:
                 scanned += 1
@@ -1574,8 +1633,8 @@ class FileSearchGlobTool(MCPTool):
                     else f"{rel_dir.replace(os.sep, '/')}/{name}"
                 )
                 if not (
-                    fnmatch.fnmatch(rel_str, pattern)
-                    or fnmatch.fnmatch(name, pattern)
+                    matcher.match(os.path.normcase(rel_str).replace(os.sep, "/"))
+                    or matcher.match(os.path.normcase(name))
                 ):
                     continue
                 if self.is_hidden_file(rel_str):
@@ -1687,13 +1746,77 @@ class GrepSearchTool(MCPTool):
             "required": ["query", "isRegexp"],
         }
 
+    def _search(
+        self,
+        workspace: "Path",
+        pattern: str,
+        compiled: "Optional[re.Pattern[str]]",
+        include_pattern: Optional[str],
+        max_results: int,
+    ) -> Dict[str, Any]:
+        needle = pattern.lower()
+        included = _glob_regex(include_pattern) if include_pattern else None
+        matches: List[Dict[str, Any]] = []
+        deadline = time.monotonic() + GREP_SEARCH_TIMEOUT
+        timed_out = False
+        for dirpath, _, filenames in self.walk_files(workspace):
+            for name in filenames:
+                if len(matches) >= max_results:
+                    break
+                if time.monotonic() >= deadline:
+                    timed_out = True
+                    break
+                path = Path(dirpath, name)
+                rel_str = path.relative_to(workspace).as_posix()
+                if self.is_hidden_file(rel_str):
+                    continue
+                if included and not included.match(os.path.normcase(rel_str).replace(os.sep, "/")):
+                    continue
+                for lineno, line in self._matching_lines(path, needle, compiled):
+                    if len(line) > GREP_MAX_LINE:
+                        # E.g. a minified script: all of it is one line.
+                        line = line[:GREP_MAX_LINE] + "…"
+                    matches.append({"path": rel_str, "line": lineno, "text": line})
+                    if len(matches) >= max_results:
+                        break
+            if timed_out or len(matches) >= max_results:
+                break
+        result: Dict[str, Any] = {
+            "pattern": pattern, "matches": matches, "count": len(matches)
+        }
+        if timed_out:
+            result["truncated"] = True
+        return result
+
+    @staticmethod
+    def _matching_lines(
+        path: "Path", needle: str, compiled: "Optional[re.Pattern[str]]"
+    ) -> Iterator[Tuple[int, str]]:
+        try:
+            if not path.is_file():
+                return
+            data = path.read_bytes()
+        except OSError:
+            return
+        if b"\0" in data[:8192]:
+            return  # Not a text file.
+        text = data.decode("utf-8", errors="ignore")
+        if compiled is None and needle not in text.lower():
+            return
+        for lineno, line in enumerate(text.splitlines(), 1):
+            if compiled.search(line) if compiled else needle in line.lower():
+                yield lineno, line
+
     async def execute(self, arguments: Dict[str, Any]) -> Dict[str, Any]:
         from .pa_provider import get_workspace_dir, get_secret_workspace_dir
 
         pattern = arguments.get("query", "")
         is_regexp = bool(arguments.get("isRegexp", False))
         include_pattern = arguments.get("includePattern")
-        max_results = int(arguments.get("maxResults", 100))
+        try:
+            max_results = int(arguments.get("maxResults", 100))
+        except (TypeError, ValueError):
+            return {"error": "maxResults must be a number"}
 
         if not pattern:
             return {"error": "query parameter is required"}
@@ -1711,40 +1834,10 @@ class GrepSearchTool(MCPTool):
             else:
                 compiled = None
 
-            matches = []
-            for entry in sorted(workspace.rglob("*")):
-                if not entry.is_file():
-                    continue
-                rel_str = entry.relative_to(workspace).as_posix()
-                if self.is_hidden_file(rel_str):
-                    continue
-                if include_pattern and not fnmatch.fnmatch(rel_str, include_pattern):
-                    continue
-                try:
-                    lines = entry.read_text(
-                        encoding="utf-8", errors="ignore"
-                    ).splitlines()
-                except Exception:
-                    continue
-                for lineno, line in enumerate(lines, 1):
-                    if is_regexp and compiled is not None:
-                        hit = bool(compiled.search(line))
-                    else:
-                        hit = pattern.lower() in line.lower()
-                    if hit:
-                        matches.append(
-                            {
-                                "path": rel_str,
-                                "line": lineno,
-                                "text": line,
-                            }
-                        )
-                    if len(matches) >= max_results:
-                        break
-                if len(matches) >= max_results:
-                    break
-
-            return {"pattern": pattern, "matches": matches, "count": len(matches)}
+            # Reading a whole workspace takes a while: not on the event loop.
+            return await asyncio.to_thread(
+                self._search, workspace, pattern, compiled, include_pattern, max_results
+            )
         except Exception as exc:
             return {"error": f"Grep search failed: {exc}"}
 
@@ -2051,7 +2144,21 @@ class ApplyPatchTool(MCPTool):
         except Exception as exc:
             return {"error": f"Invalid target path: {exc}"}
 
-        return apply_patch_with_fallback(patch_content, str(target), backup, dry_run)
+        # Not given: git style names ("a/file") first, then plain ones.
+        strip = arguments.get("strip")
+        try:
+            strips = (1, 0) if strip is None else (max(0, int(strip)),)
+        except (TypeError, ValueError):
+            return {"error": "strip must be a number"}
+        result: Dict[str, Any] = {}
+        for level in strips:
+            attempt = await asyncio.to_thread(
+                apply_patch_with_fallback, patch_content, str(target), backup, dry_run, level
+            )
+            if attempt["success"]:
+                return attempt
+            result = result or attempt
+        return result
 
 
 class TokenOptimizerTool(MCPTool):
@@ -2417,7 +2524,7 @@ class BrowserScreenshotTool(MCPTool):
             filepath = _save_screenshot(image_bytes, state.get("url") or url)
             basename = os.path.basename(filepath)
             origin = arguments.get("origin")
-            screenshot_url = f"{origin}/media/screenshots/{basename}" if origin else None
+            screenshot_url = f"{origin}/screenshot/{basename}" if origin else None
             return {
                 "url": state.get("url") or url,
                 "title": state.get("title"),

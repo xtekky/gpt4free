@@ -312,8 +312,9 @@ def caller_authorized(
     expected = str(api_key).strip() if api_key else ""
     if expected:
         candidate = _api_key_candidate(headers)
+        # As bytes: strings with non-ASCII letters raise a TypeError.
         return candidate is not None and secrets.compare_digest(
-            str(candidate), expected
+            str(candidate).encode(errors="surrogateescape"), expected.encode()
         )
     return is_loopback_peer(peer)
 

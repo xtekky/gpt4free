@@ -378,8 +378,9 @@ def _parse_har_file(path: str) -> Dict[str, Dict[str, str]]:
                 }
                 if v_cookies:
                     cookies_by_domain[domain] = v_cookies
-    except (json.JSONDecodeError, FileNotFoundError):
-        pass
+    except (ValueError, OSError, KeyError, TypeError, AttributeError) as e:
+        # One damaged file must not keep the others from loading.
+        debug.error(f"Cannot read .har file {path}:", e)
     return cookies_by_domain
 
 
@@ -525,10 +526,11 @@ def _parse_json_cookie_file(path: str) -> Dict[str, Dict[str, str]]:
             return {}
         debug.log(f"Read cookie file: {path}")
         for c in cookie_file:
-            if isinstance(c, dict) and "domain" in c:
+            if isinstance(c, dict) and c.get("domain") and c.get("name") and "value" in c:
                 cookies_by_domain.setdefault(c["domain"], {})[c["name"]] = c["value"]
-    except (json.JSONDecodeError, FileNotFoundError):
-        pass
+    except (ValueError, OSError) as e:
+        # One damaged file must not keep the others from loading.
+        debug.error(f"Cannot read cookie file {path}:", e)
     return cookies_by_domain
 
 

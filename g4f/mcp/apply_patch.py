@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+from functools import lru_cache
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
@@ -41,6 +42,17 @@ def _find_patch_command() -> Optional[str]:
                 return loc
 
     return None
+
+
+@lru_cache(maxsize=None)
+def _is_gnu_patch(patch_cmd: str) -> bool:
+    try:
+        version = subprocess.run(
+            [patch_cmd, "--version"], capture_output=True, text=True, timeout=5
+        ).stdout
+    except (OSError, subprocess.SubprocessError, UnicodeDecodeError):
+        return False
+    return "GNU patch" in version
 
 
 def patch_is_available() -> bool:
@@ -101,11 +113,12 @@ def _apply_patch_system(
             f.write(normalized)
             patch_file = f.name
 
-        cmd = [patch_cmd, "--binary"]
-        if dry_run:
-            cmd.append("--dry-run")
+        cmd = [patch_cmd, "--binary", "--forward"]
         if backup:
             cmd.append("--backup")
+        elif _is_gnu_patch(patch_cmd):
+            # Otherwise it leaves a .orig file when the lines have moved.
+            cmd.append("--no-backup-if-mismatch")
 
         cmd.extend(["-p", str(strip)])
         cmd.extend(["-i", patch_file])
@@ -115,13 +128,23 @@ def _apply_patch_system(
         else:
             cmd.append(str(target_path))
 
-        process = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=30,
-            cwd=str(target_path.parent) if target_path.is_file() else None,
-        )
+        def run(*options: str) -> "subprocess.CompletedProcess[str]":
+            return subprocess.run(
+                [*cmd, *options],
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=30,
+                # It asks for a file name when it finds none: no one answers.
+                stdin=subprocess.DEVNULL,
+                cwd=str(target_path.parent) if target_path.is_file() else None,
+            )
+
+        # Try it first: patch applies the hunks it can and leaves the file
+        # half changed, with the others in a .rej file.
+        process = run("--dry-run")
+        if process.returncode == 0 and not dry_run:
+            process = run()
 
         output = process.stdout + process.stderr
 
@@ -176,7 +199,8 @@ def _apply_patch_python(
 
     try:
         # Read original content
-        original = target_path.read_text(encoding="utf-8")
+        # (bytes: text mode would rewrite Windows line endings)
+        original = target_path.read_bytes().decode("utf-8")
         original_lines = original.splitlines(True)
 
         # Parse the unified diff
@@ -205,9 +229,9 @@ def _apply_patch_python(
         # Apply changes
         if backup:
             backup_path = target_path.with_suffix(target_path.suffix + ".orig")
-            backup_path.write_text(original, encoding="utf-8")
+            backup_path.write_bytes(original.encode("utf-8"))
 
-        target_path.write_text("".join(patched_lines), encoding="utf-8")
+        target_path.write_bytes("".join(patched_lines).encode("utf-8"))
 
         return PatchResult(
             success=True,
@@ -236,6 +260,8 @@ def _parse_and_apply_unified_diff(
     Minimal unified diff parser and applier.
     Returns patched lines or None on failure.
     """
+    diff_text = diff_text.replace("\r\n", "\n")
+    newline = "\r\n" if original_lines and original_lines[0].endswith("\r\n") else "\n"
     # Split the diff into hunks. Only a line that starts with "@@" is a header:
     # the lines of a hunk are prefixed and may contain "@@" themselves.
     hunks: list[tuple[re.Match[str], list[str]]] = []
@@ -279,7 +305,7 @@ def _parse_and_apply_unified_diff(
                 line = " "
             if line.startswith("+"):
                 new_lines.append(line[1:])
-                hunk_result.append(line[1:] + "\n")
+                hunk_result.append(line[1:] + newline)
             elif line.startswith("-"):
                 old_lines.append(line[1:])
             elif line.startswith(" "):
@@ -323,7 +349,11 @@ def _extract_error(output: str) -> str:
 
 
 def apply_patch_with_fallback(
-    patch_content: str, target_file: str, backup: bool = True, dry_run: bool = False
+    patch_content: str,
+    target_file: str,
+    backup: bool = True,
+    dry_run: bool = False,
+    strip: int = 0,
 ) -> dict[str, Any]:
     """
     Apply patch with automatic fallback detection.
@@ -335,12 +365,12 @@ def apply_patch_with_fallback(
 
     if using_python:
         # System patch not available, use Python directly
-        result = apply_patch(patch_content, target_file, backup, dry_run)
+        result = apply_patch(patch_content, target_file, backup, dry_run, strip)
     else:
         # Try system patch first
-        result = apply_patch(patch_content, target_file, backup, dry_run)
+        result = apply_patch(patch_content, target_file, backup, dry_run, strip)
         # If system patch failed, try Python fallback
-        if not result.success:
+        if not result.success and Path(target_file).is_file():
             result = _apply_patch_python(patch_content, target_file, backup, dry_run)
             using_python = True
 

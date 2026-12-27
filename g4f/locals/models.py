@@ -9,7 +9,7 @@ from typing import Any, Optional
 
 
 def load_models() -> dict[str, Any]:
-    response = requests.get("https://gpt4all.io/models/models3.json")
+    response = requests.get("https://gpt4all.io/models/models3.json", timeout=30)
     raise_for_status(response)
     return format_models(response.json())
 

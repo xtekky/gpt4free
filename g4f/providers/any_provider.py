@@ -126,12 +126,13 @@ class AnyModelProviderMixin(ProviderModelMixin):
     @classmethod
     def extend_ignored(cls, ignored: list[str]) -> list[str]:
         """Extend the ignored list with parent providers."""
-        for ignored_provider in ignored:
-            if ignored_provider in parents:
-                ignored.extend(
-                    child for child in parents[ignored_provider] if child not in ignored
-                )
-        return ignored
+        extended = list(ignored)
+        # Iterates the growing list: a child can be a parent itself.
+        for ignored_provider in extended:
+            for child in parents.get(ignored_provider, ()):
+                if child not in extended:
+                    extended.append(child)
+        return extended
 
     @classmethod
     async def get_models(  # type: ignore[override]  # async: callers await it
@@ -325,9 +326,7 @@ class AnyModelProviderMixin(ProviderModelMixin):
                             if alias in cls.model_map:
                                 cls.model_map[alias].update({provider.__name__: model_name})
             except Exception as e:
-                debug.error(
-                    f"Error getting models for provider {provider.__name__}:", e
-                )
+                debug.error(f"Error getting models for provider {provider_name}:", e)
                 continue
 
         # Process audio providers
@@ -513,8 +512,9 @@ class DefaultProvider(AsyncGeneratorProvider, AnyModelProviderMixin):
                         has_audio = True
                         break
                     has_image = True
-            if "audio" in kwargs or "audio" in kwargs.get("modalities", []):
-                if kwargs.get("audio", {}).get("language") is None:
+            audio = kwargs.get("audio")
+            if audio is not None or "audio" in (kwargs.get("modalities") or ()):
+                if (audio or {}).get("language") is None:
                     providers = [
                         ProviderLoader.from_name("PollinationsAudio"),
                         ProviderLoader.from_name("OpenAIFM"),
@@ -604,8 +604,9 @@ class DefaultProvider(AsyncGeneratorProvider, AnyModelProviderMixin):
                         if model not in aliases:
                             provider_cls.model_aliases = {**aliases, model: alias}
                         providers.append(provider_cls)
-                    except KeyError:
-                        pass
+                    except (KeyError, ImportError) as e:
+                        # E.g. an optional package of that provider is missing.
+                        debug.log(f"{cls.__name__}: skipping {provider_name}: {e}")
             # The map is generated at import time and cannot know the model
             # catalogue of keyed gateways (Anthropic, APIRoute, xAI, ...).
             # Probe configured/static providers for an additional match.

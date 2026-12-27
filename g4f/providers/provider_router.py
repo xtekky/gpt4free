@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import os
+import threading
 import time
 from typing import Any, Iterable, Mapping, Optional, Sequence, Tuple, Type, Union
 
@@ -161,16 +162,26 @@ class ProviderRouter:
         cls.save_caches()
 
     @classmethod
-    def save_caches(cls) -> None:
+    def _save(cls, path: str, data: Any) -> None:
+        """Replace *path* in one step: other processes read it at any time."""
+        temporary = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
         try:
-            cls._ensure_dir(_MODELS_CACHE_FILE)
-            with open(_MODELS_CACHE_FILE, "w", encoding="utf-8") as f:
-                json.dump(cls._models_cache, f)
-            cls._ensure_dir(_LATELY_USED_FILE)
-            with open(_LATELY_USED_FILE, "w", encoding="utf-8") as f:
-                json.dump(cls._lately_used, f)
+            cls._ensure_dir(path)
+            with open(temporary, "w", encoding="utf-8") as f:
+                json.dump(data, f)
+            os.replace(temporary, path)
         except Exception as e:
             debug.log(f"ProviderRouter: cache save failed: {e}")
+            try:
+                os.remove(temporary)
+            except OSError:
+                pass
+
+    @classmethod
+    def save_caches(cls) -> None:
+        # Copies: other threads add entries while they are written.
+        cls._save(_MODELS_CACHE_FILE, dict(cls._models_cache))
+        cls._save(_LATELY_USED_FILE, list(cls._lately_used))
 
     @classmethod
     def record_used(cls, model: str, provider: str) -> None:
@@ -178,7 +189,8 @@ class ProviderRouter:
         cls._lately_used = [e for e in cls._lately_used if not (e.get("model") == model and e.get("provider") == provider)]
         cls._lately_used.insert(0, entry)
         cls._lately_used = cls._lately_used[:50]
-        cls.save_caches()
+        # Runs after every answer: the model lists have not changed.
+        cls._save(_LATELY_USED_FILE, cls._lately_used)
 
     @classmethod
     def lately_used(cls) -> list[dict[str, Any]]:
@@ -358,7 +370,12 @@ class ProviderRouter:
             # Dedupe concurrent revalidations of the same key: N requests
             # past expiry (or with refresh=True) share one upstream fetch.
             task = cls._models_refresh_tasks.get(cache_key)
-            if task is None or task.done():
+            if (
+                task is None
+                or task.done()
+                # A task of another thread's event loop cannot be awaited here.
+                or task.get_loop() is not asyncio.get_running_loop()
+            ):
                 task = asyncio.create_task(_load())
                 cls._models_refresh_tasks[cache_key] = task
 

@@ -58,6 +58,21 @@ def _prepare_provider_kwargs(
     return extra_body
 
 
+async def _close(response: Any) -> None:
+    """Close a provider's stream now instead of whenever it is collected.
+
+    The caller can stop reading at any chunk; the provider then keeps its
+    connection open until its generator is closed.
+    """
+    aclose = getattr(response, "aclose", None)
+    if aclose is None:
+        return
+    try:
+        await aclose()
+    except Exception as e:
+        debug.log(f"Error while closing a provider stream: {e}")
+
+
 class RotatedProvider(BaseRetryProvider):
     """
     A provider that rotates through a list of providers, attempting one provider per
@@ -78,7 +93,8 @@ class RotatedProvider(BaseRetryProvider):
         if not isinstance(providers, list) or len(providers) == 0:
             raise ValueError("RotatedProvider requires a non-empty list of providers.")
 
-        self.providers = providers
+        # A copy: the list belongs to the caller and may be shared.
+        self.providers = list(providers)
         if shuffle:
             random.shuffle(self.providers)
 
@@ -131,7 +147,7 @@ class RotatedProvider(BaseRetryProvider):
             self._rotate_provider()
             self.last_provider = provider
 
-            if provider.get_parent() in ignored:
+            if provider.get_parent() in ignored or provider.__name__ in ignored:
                 continue
 
             alias = _resolve_model(provider, model)
@@ -144,10 +160,11 @@ class RotatedProvider(BaseRetryProvider):
             )
 
             attempt_started = time.monotonic()
+            started = False
+            response: Any = None
             try:
                 method = get_async_provider_method(provider)
                 response = method(model=alias, messages=messages, **extra_body)
-                started = False
                 async for chunk in response:
                     if isinstance(chunk, JsonConversation):
                         if conversation is None:
@@ -177,7 +194,9 @@ class RotatedProvider(BaseRetryProvider):
                 exceptions[provider.__name__] = e
                 debug.error(f"{provider.__name__} failed: {e}")
                 if started:
-                    raise e
+                    raise
+            finally:
+                await _close(response)
 
         raise_exceptions(exceptions)
 
@@ -260,7 +279,7 @@ class ProviderCircuitBreaker:
 
 class IterListProvider(BaseRetryProvider):
     def __init__(
-        self, providers: List[Any] = [], shuffle: bool = True
+        self, providers: Optional[List[Any]] = None, shuffle: bool = True
     ) -> None:
         """
         Initialize the BaseRetryProvider.
@@ -270,7 +289,7 @@ class IterListProvider(BaseRetryProvider):
             single_provider_retry (bool): Whether to retry a single provider if it fails.
             max_retries (int): Maximum number of retries for a single provider.
         """
-        self.providers = providers
+        self.providers = [] if providers is None else providers
         self.shuffle = shuffle
         self.working = True
         self.last_provider: Optional[Any] = None
@@ -296,6 +315,7 @@ class IterListProvider(BaseRetryProvider):
                 provider, api_key, conversation, kwargs
             )
             attempt_started = time.monotonic()
+            response: Any = None
             try:
                 method = get_async_provider_method(provider)
                 response = method(model=alias, messages=messages, **extra_body)
@@ -324,7 +344,9 @@ class IterListProvider(BaseRetryProvider):
                 exceptions[provider.__name__] = e
                 debug.error(f"{provider.__name__}:", e)
                 if started:
-                    raise e
+                    raise
+            finally:
+                await _close(response)
 
         raise_exceptions(exceptions)
 
@@ -399,6 +421,7 @@ class RetryProvider(IterListProvider):
             provider = providers[0]
             self.last_provider = provider
             for attempt in range(self.max_retries):
+                response: Any = None
                 try:
                     debug.log(
                         f"Using {provider.__name__} provider (attempt {attempt + 1})"
@@ -420,6 +443,12 @@ class RetryProvider(IterListProvider):
                     exceptions[provider.__name__] = e
                     if debug.logging:
                         print(f"{provider.__name__}: {e.__class__.__name__}: {e}")
+                    if started:
+                        # Text already reached the caller: another attempt
+                        # would repeat it from the start.
+                        raise
+                finally:
+                    await _close(response)
             raise_exceptions(exceptions)
         else:
             async for chunk in super().create_async_generator(

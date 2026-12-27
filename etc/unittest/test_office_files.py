@@ -34,6 +34,19 @@ class OfficeFileTests(unittest.TestCase):
         document.save(str(self.bucket / "a.odt"))
         self.assertIn("First paragraph.\nSecond paragraph.\n", self.read("a.odt"))
 
+    @unittest.skipUnless(files.has_odfpy, "odfpy is not installed")
+    def test_odt_formatted_text_is_kept(self):
+        from odf.opendocument import OpenDocumentText
+        from odf.text import Span
+
+        document = OpenDocumentText()
+        paragraph = files.P()
+        paragraph.addElement(Span(text="Bold"))
+        paragraph.addText(" and plain.")
+        document.text.addElement(paragraph)
+        document.save(str(self.bucket / "a.odt"))
+        self.assertIn("Bold and plain.\n", self.read("a.odt"))
+
     @unittest.skipUnless(files.has_openpyxl, "pandas is not installed")
     def test_xlsx_rows_are_on_separate_lines_with_header(self):
         try:

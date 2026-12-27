@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import re
 import json
+from email.message import Message
 from pathlib import Path
 from typing import Any, Iterator, Optional, AsyncIterator
 from aiohttp import ClientSession, ClientError, ClientResponse, ClientTimeout
@@ -47,6 +48,7 @@ try:
 except ImportError:
     has_docx2txt = False
 try:
+    from odf import teletype
     from odf.opendocument import load
     from odf.text import P
 
@@ -183,9 +185,27 @@ def spacy_refine_chunks(source_iterator: Iterator[str]) -> Iterator[str]:
 def get_filenames(bucket_dir: Path) -> list[str]:
     files = bucket_dir / FILE_LIST
     if files.exists():
-        with files.open("r") as f:
-            return [filename.strip() for filename in f.readlines()]
+        with files.open("r", encoding="utf-8") as f:
+            return [filename.strip() for filename in f if filename.strip()]
     return []
+
+
+def read_pdf(file_path: Path) -> Iterator[str]:
+    """The text of a PDF, from the first installed library that can read it."""
+    if has_pypdf2:
+        try:
+            pages = [page.extract_text() or "" for page in PyPDF2.PdfReader(file_path).pages]
+        except PdfReadError as e:
+            debug.log(f"PyPDF2 cannot read {file_path.name}: {e}")
+        else:
+            yield from pages
+            return
+    if has_pdfplumber:
+        with pdfplumber.open(file_path) as pdf:
+            for page in pdf.pages:
+                yield page.extract_text() or ""
+    elif has_pdfminer:
+        yield extract_text(file_path)
 
 
 def stream_read_files(
@@ -220,20 +240,8 @@ def stream_read_files(
                                     os.unlink(filepath)
             continue
         yield f"<!-- File: {filename} -->\n"
-        if has_pypdf2 and filename.endswith(".pdf"):
-            try:
-                reader = PyPDF2.PdfReader(file_path)
-                for page_num in range(len(reader.pages)):
-                    page = reader.pages[page_num]
-                    yield page.extract_text()
-            except PdfReadError:
-                continue
-        if has_pdfplumber and filename.endswith(".pdf"):
-            with pdfplumber.open(file_path) as pdf:
-                for plumber_page in pdf.pages:
-                    yield plumber_page.extract_text() or ""
-        if has_pdfminer and filename.endswith(".pdf"):
-            yield extract_text(file_path)
+        if filename.endswith(".pdf"):
+            yield from read_pdf(file_path)
         elif has_docx and filename.endswith(".docx"):
             doc = Document(str(file_path))
             for para in doc.paragraphs:
@@ -244,7 +252,8 @@ def stream_read_files(
             textdoc = load(file_path)
             allparas = textdoc.getElementsByType(P)
             for p in allparas:
-                yield f"{p.firstChild.data if p.firstChild else ''}\n"
+                # Includes formatted parts, which are elements of their own.
+                yield f"{teletype.extractText(p)}\n"
         elif has_ebooklib and filename.endswith(".epub"):
             book = epub.read_epub(file_path)
             for doc_item in book.get_items():
@@ -271,11 +280,15 @@ def cache_stream(stream: Iterator[str], bucket_dir: Path) -> Iterator[str]:
         for chunk in read_path_chunked(cache_file):
             yield chunk
         return
-    with open(tmp_file, "wb") as f:
-        for chunk in stream:
-            f.write(chunk.encode(errors="replace"))
-            yield chunk
-    tmp_file.rename(cache_file)
+    try:
+        with open(tmp_file, "wb") as f:
+            for chunk in stream:
+                f.write(chunk.encode(errors="replace"))
+                yield chunk
+        tmp_file.replace(cache_file)
+    finally:
+        # Still there when reading failed or the reader left.
+        tmp_file.unlink(missing_ok=True)
 
 
 def is_complete(data: str) -> bool:
@@ -398,6 +411,8 @@ def get_filename_from_url(url: str, extension: str = ".md") -> str:
     url_hash = base32_encoded[:24].lower()
     host = _INVALID_FILENAME_CHARS.sub("_", parsed_url.netloc)
     path = _INVALID_FILENAME_CHARS.sub("_", parsed_url.path[1:])
+    # File systems allow 255 bytes; the hash keeps shortened names apart.
+    path = path.encode()[:120].decode(errors="ignore")
     return f"{host}+{path}+{url_hash}{extension}"
 
 
@@ -414,12 +429,14 @@ async def get_filename(response: ClientResponse) -> Optional[str]:
 
     content_disposition = response.headers.get("Content-Disposition")
     if content_disposition:
-        try:
-            filename = content_disposition.split("filename=")[1].strip('"')
-            if filename:
-                return secure_filename(filename)
-        except IndexError:
-            pass
+        # Handles more parameters, quotes and encoded names (filename*=).
+        message = Message()
+        message["Content-Disposition"] = content_disposition.encode(
+            "utf-8", "surrogateescape"
+        ).decode("utf-8", "replace")
+        filename = secure_filename(message.get_filename() or "")
+        if filename:
+            return filename
 
     content_type = response.headers.get("Content-Type")
     url = str(response.url)
@@ -496,113 +513,101 @@ async def download_urls(
     bucket_dir: Path,
     urls: list[str],
     max_depth: int = 0,
-    loading_urls: Optional[set[str]] = None,
-    lock: Optional[asyncio.Lock] = None,
     delay: int = 3,
-    new_urls: Optional[list[str]] = None,
     group_size: int = 5,
     timeout: int = 10,
     proxy: Optional[str] = None,
 ) -> AsyncIterator[str]:
-    loading_urls_set: set[str] = loading_urls if loading_urls is not None else set()
-    new_urls_list: list[str] = new_urls if new_urls is not None else []
-    if lock is None:
-        lock = asyncio.Lock()
-    md = MarkItDown() if has_markitdown else None
+    """Save *urls* to the bucket and yield the names of the new files.
+
+    With *max_depth* the links of each HTML page are followed that many
+    levels deep, *group_size* at a time with *delay* seconds between the
+    groups. Every address is requested once.
+    """
+    # The converter returns text only, so pages whose links are needed are
+    # saved as HTML (and converted when the bucket is read).
+    md = MarkItDown() if has_markitdown and max_depth <= 0 else None
+
+    async def convert(url: str) -> Optional[str]:
+        if md is None:
+            return None
+        try:
+            # Blocking: loads the page and converts it.
+            text_content = (await asyncio.to_thread(md.convert_url, url)).text_content
+            if not text_content:
+                return None
+            filename = get_filename_from_url(url)
+            (bucket_dir / filename).write_text(
+                f"{text_content.strip()}\n\nSource: {url}\n",
+                encoding="utf-8",
+                errors="replace",
+            )
+            return filename
+        except Exception as e:
+            debug.log(f"Failed to convert URL to text: {type(e).__name__}: {e}")
+            return None
+
+    async def download(session: ClientSession, url: str, links: Optional[set[str]]) -> Optional[str]:
+        filename = await convert(url)
+        if filename:
+            return filename
+        try:
+            async with session.get(url) as response:
+                response.raise_for_status()
+                filename = await get_filename(response)
+                if not filename:
+                    debug.log(f"Failed to get filename for {url}")
+                    return None
+                if (
+                    not is_allowed_extension(filename)
+                    and not supports_filename(filename)
+                    or filename == DOWNLOADS_FILE
+                ):
+                    return None
+                if links is not None and filename.endswith(".html"):
+                    links.update(read_links(await response.text(), str(response.url)))
+                if is_allowed_extension(filename):
+                    target = bucket_dir / "media" / filename
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                else:
+                    target = bucket_dir / filename
+                if filename.endswith(".html"):
+                    html = await response.read()
+                    if b'<link rel="canonical"' not in html:
+                        canonical = f'<link rel="canonical" href="{response.url}">\n</head>'
+                        html = html.replace(b"</head>", canonical.encode(), 1)
+                    target.write_bytes(html)
+                else:
+                    with target.open("wb") as f:
+                        async for chunk in response.content.iter_any():
+                            f.write(chunk)
+                return filename
+        except (ClientError, asyncio.TimeoutError, OSError, MissingRequirementsError) as e:
+            debug.log(f"Download failed: {e.__class__.__name__}: {e}")
+        return None
+
+    level = list(dict.fromkeys(urls))
+    seen = set(level)
+    # The given addresses are loaded together, the found ones in groups.
+    size = max(1, len(level))
     async with ClientSession(
         connector=get_connector(proxy=proxy), timeout=ClientTimeout(timeout)
     ) as session:
-
-        async def download_url(url: str, max_depth: int) -> Optional[str]:
-            text_content = None
-            if md is not None:
-                try:
-                    text_content = md.convert_url(url).text_content
-                    if text_content:
-                        md_filename = get_filename_from_url(url)
-                        target = bucket_dir / md_filename
-                        text_content = f"{text_content.strip()}\n\nSource: {url}\n"
-                        target.write_text(text_content, errors="replace")
-                        return md_filename
-                except Exception as e:
-                    debug.log(f"Failed to convert URL to text: {type(e).__name__}: {e}")
-            try:
-                async with session.get(url) as response:
-                    response.raise_for_status()
-                    filename = await get_filename(response)
-                    if not filename:
-                        debug.log(f"Failed to get filename for {url}")
-                        return None
-                    if (
-                        not is_allowed_extension(filename)
-                        and not supports_filename(filename)
-                        or filename == DOWNLOADS_FILE
-                    ):
-                        return None
-                    if filename.endswith(".html") and max_depth > 0:
-                        add_urls = read_links(await response.text(), str(response.url))
-                        if add_urls:
-                            async with lock:
-                                filtered_urls = [
-                                    add_url
-                                    for add_url in add_urls
-                                    if add_url not in loading_urls_set
-                                ]
-                                for add_url in filtered_urls:
-                                    loading_urls_set.add(add_url)
-                                for add_url in filtered_urls:
-                                    if add_url not in new_urls_list:
-                                        new_urls_list.append(add_url)
-                    if is_allowed_extension(filename):
-                        target = bucket_dir / "media" / filename
-                        target.parent.mkdir(parents=True, exist_ok=True)
-                    else:
-                        target = bucket_dir / filename
-                    with target.open("wb") as f:
-                        async for chunk in response.content.iter_any():
-                            if (
-                                filename.endswith(".html")
-                                and b'<link rel="canonical"' not in chunk
-                            ):
-                                f.write(
-                                    chunk.replace(
-                                        b"</head>",
-                                        f'<link rel="canonical" href="{response.url}">\n</head>'.encode(),
-                                    )
-                                )
-                            else:
-                                f.write(chunk)
-                    return filename
-            except (ClientError, asyncio.TimeoutError) as e:
-                debug.log(f"Download failed: {e.__class__.__name__}: {e}")
-            return None
-
-        for filename in await asyncio.gather(
-            *[download_url(url, max_depth) for url in urls]
-        ):
-            if filename:
-                yield filename
-            else:
-                await asyncio.sleep(delay)
-        while new_urls_list:
-            next_urls: list[str] = []
-            for i in range(0, len(new_urls_list), group_size):
-                chunked_urls = new_urls_list[i : i + group_size]
-                async for filename in download_urls(
-                    bucket_dir,
-                    chunked_urls,
-                    max_depth - 1,
-                    loading_urls_set,
-                    lock,
-                    delay + 1,
-                    next_urls,
-                    group_size=group_size,
-                    timeout=timeout,
-                    proxy=proxy,
+        for depth in range(max(0, max_depth) + 1):
+            links: Optional[set[str]] = set() if depth < max_depth else None
+            for start in range(0, len(level), size):
+                if depth or start:
+                    await asyncio.sleep(delay)
+                for filename in await asyncio.gather(
+                    *[download(session, url, links) for url in level[start : start + size]]
                 ):
-                    yield filename
-                await asyncio.sleep(delay)
-            new_urls_list = next_urls
+                    if filename:
+                        yield filename
+            level = sorted((links or set()) - seen)
+            if not level:
+                break
+            seen.update(level)
+            size = max(1, group_size)
 
 
 def get_downloads_urls(
@@ -628,7 +633,7 @@ def read_and_download_urls(
     urls = get_downloads_urls(bucket_dir, delete_files)
     if urls:
         count = 0
-        with open(os.path.join(bucket_dir, FILE_LIST), "a") as f:
+        with open(os.path.join(bucket_dir, FILE_LIST), "a", encoding="utf-8") as f:
             for url in urls:
                 for filename in to_sync_generator(download_urls(bucket_dir, **url)):
                     f.write(f"{filename}\n")
@@ -643,7 +648,7 @@ async def async_read_and_download_urls(
     urls = get_downloads_urls(bucket_dir, delete_files)
     if urls:
         count = 0
-        with open(os.path.join(bucket_dir, FILE_LIST), "a") as f:
+        with open(os.path.join(bucket_dir, FILE_LIST), "a", encoding="utf-8") as f:
             for url in urls:
                 async for filename in download_urls(bucket_dir, **url):
                     f.write(f"{filename}\n")
@@ -680,7 +685,7 @@ def stream_chunks(
         files_txt = os.path.join(bucket_dir, FILE_LIST)
         if os.path.exists(files_txt):
             for filename in get_filenames(bucket_dir):
-                if is_allowed_extension(filename):
+                if event_stream and is_allowed_extension(filename):
                     yield f'data: {json.dumps({"action": "media", "filename": filename})}\n\n'
                 if delete_files and os.path.exists(os.path.join(bucket_dir, filename)):
                     os.remove(os.path.join(bucket_dir, filename))

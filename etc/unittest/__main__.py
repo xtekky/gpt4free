@@ -18,6 +18,7 @@ from .models import *
 from .mcp import *
 from .tool_support_provider import *
 from .config_provider import *
+from .test_config_routing import *
 from .test_gemini import *
 from .test_registry import *
 from .test_duckduckgo_solver import *
@@ -38,6 +39,9 @@ from .test_issue_3547_providers import *
 from .test_muse_provider import *
 from .test_models_cache import *
 from .test_find_stop import *
+from .test_request_path import *
+from .test_tool_emulation import *
+from .test_cookie_files import *
 from .test_last_message import *
 from .test_retry_after import *
 from .test_cache_tools_opencode import *
@@ -51,6 +55,8 @@ from .test_cli_agent import *
 from .test_hoerspiel import *
 from .test_apply_patch import *
 from .test_office_files import *
+from .test_file_tools import *
+from .test_mcp_file_tools import *
 from .test_harness_opencode import *
 try:
     from .test_api_auth import *
@@ -58,6 +64,10 @@ except ImportError:
     pass
 try:
     from .test_api_error_shape import *
+except ImportError:
+    pass
+try:
+    from .test_api_media import *
 except ImportError:
     pass
 try:
@@ -165,6 +175,10 @@ from .test_diff_docs import *
 from .test_sandbox_cli_nodejs import *
 try:
     from .test_gui_performance import *
+except ImportError:
+    pass
+try:
+    from .test_gui_backend import *
 except ImportError:
     pass
 try:
