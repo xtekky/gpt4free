@@ -138,21 +138,26 @@ COPY --from=node-dist /usr/local/lib/node_modules /usr/local/lib/node_modules
 
 # Display stack: TigerVNC plus the Xfce components a launcher starts
 # individually, never xfce4-session. Installed in the apt layer above.
-# noVNC client files, fetched straight from the latest upstream release instead of Debian's `novnc` package, whose dependency chain
+# noVNC client files, fetched straight from a pinned upstream release instead of Debian's `novnc` package, whose dependency chain
 # drags in websockify -- the standalone bridge the API's custom /desktop/ +
 # /desktop/websockify routes replace. The tag tarball's tree is the same noVNC
 # layout Debian packages, so novnc-brand.sh's verified patches below apply
 # unchanged. It ships no index.html (Debian's package didn't either), so
 # docker/novnc-index.html is copied on top by the branding step.
+# Pinned rather than looked up through api.github.com, whose anonymous rate
+# limit (shared by CI runners) fails the build with a 403. Keep it in step with
+# the version novnc-brand.sh is written against and the Android catalog.json.
+ARG NOVNC_VERSION=1.7.0
+ARG NOVNC_SHA256=b1003a11b6e6e8d8f7f5e5586daae7f8ca651d8aee0aa155ff9ac841c48f52c6
 RUN ln -sf /usr/local/bin/node /usr/local/bin/nodejs && \
     ln -sf ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
     ln -sf ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx && \
     ln -sf ../lib/node_modules/corepack/dist/corepack.js /usr/local/bin/corepack && \
     rm -rf /usr/local/lib/node_modules/npm/docs \
            /usr/local/lib/node_modules/npm/man && \
-    NOVNC_TAG="$(curl -fsSL --connect-timeout 15 https://api.github.com/repos/novnc/noVNC/releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)" && \
-    curl -fsSL --connect-timeout 15 -o /tmp/novnc.tar.gz \
-        "https://github.com/novnc/noVNC/archive/refs/tags/${NOVNC_TAG}.tar.gz" && \
+    curl -fsSL --connect-timeout 15 --retry 5 --retry-all-errors -o /tmp/novnc.tar.gz \
+        "https://github.com/novnc/noVNC/archive/refs/tags/v${NOVNC_VERSION}.tar.gz" && \
+    echo "${NOVNC_SHA256}  /tmp/novnc.tar.gz" | sha256sum -c - && \
     mkdir -p /usr/share/novnc && \
     tar -xzf /tmp/novnc.tar.gz -C /usr/share/novnc --strip-components=1 && \
     rm /tmp/novnc.tar.gz
