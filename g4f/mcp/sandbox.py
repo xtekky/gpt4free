@@ -32,7 +32,7 @@ Environment overrides:
 from __future__ import annotations
 
 import os
-from typing import List, Optional, Tuple
+from typing import Callable, List, Optional, Tuple
 
 _TRUE_VALUES = ("1", "true", "yes", "on")
 _FALSE_VALUES = ("0", "false", "no", "off")
@@ -274,7 +274,7 @@ def scrubbed_env(allow_network: bool = True) -> Dict[str, str]:
     return env
 
 
-def _preexec_limits(limits: SandboxLimits):
+def _preexec_limits(limits: SandboxLimits) -> Optional[Callable[[], None]]:
     """Return a preexec_fn applying POSIX rlimits, or None off POSIX."""
     if os.name != "posix":
         return None
@@ -322,7 +322,7 @@ def _network_namespace_available() -> bool:
     return _unshare_ok
 
 
-async def _read_capped(stream: asyncio.StreamReader, cap: int,
+async def _read_capped(stream: Optional[asyncio.StreamReader], cap: int,
                        state: Dict[str, Any]) -> bytes:
     """Read a stream keeping at most *cap* bytes; count (and flag) the rest.
 
@@ -331,7 +331,7 @@ async def _read_capped(stream: asyncio.StreamReader, cap: int,
     """
     kept = bytearray()
     total = 0
-    while True:
+    while stream is not None:
         chunk = await stream.read(8192)
         if not chunk:
             break
