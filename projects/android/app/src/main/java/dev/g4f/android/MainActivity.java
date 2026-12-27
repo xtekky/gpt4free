@@ -25,6 +25,7 @@ import android.webkit.WebBackForwardList;
 import android.webkit.WebSettings;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.FrameLayout;
@@ -93,12 +94,16 @@ public class MainActivity extends Activity {
 
     // ── Automation WebViews (CDP targets) ─────────────────────────────
     // Dedicated WebViews created on demand for provider browser automation.
-    // Each one shows up as its own "page" target on the app's WebView
-    // DevTools socket, so CDPSession can attach to it without hijacking the
-    // chat UI. It is shown in front of the chat UI (with a close button) and
+    // Each one is its own "page" target on the app's WebView DevTools
+    // socket, in its own background window: attached (so it keeps a real
+    // layout size and keeps processing) but INVISIBLE behind the chat UI,
+    // never brought to front and never given focus, so CDP processing does
+    // not steal the screen from the chat. showTarget() surfaces the window
+    // (address bar + close button) only when a login needs the user.
     // WebView debugging is enabled while at least one automation target
     // exists — and disabled again when the last one is closed.
     private final Map<String, WebView> automationWebViews = new LinkedHashMap<>();
+    private final Map<String, ViewGroup> automationWindows = new LinkedHashMap<>();
     private int automationRefCount = 0;
 
     @Override
@@ -276,7 +281,8 @@ public class MainActivity extends Activity {
         rootLayout = new FrameLayout(this);
         // Address bar above the chat window (back/forward/reload/URL/Go),
         // like the automation browser windows. Automation windows are
-        // added to rootLayout later and overlay this container.
+        // added to rootLayout later, behind this container (background
+        // processing; see createAutomationWebView).
         LinearLayout chatContainer = new LinearLayout(this);
         chatContainer.setOrientation(LinearLayout.VERTICAL);
         chatContainer.setBackgroundColor(Color.parseColor("#101411"));
@@ -398,11 +404,12 @@ public class MainActivity extends Activity {
 
     // ── Automation WebView management (called from the JS bridge) ──────
 
-    /** Create a visible automation WebView in front of the chat UI and start
+    /** Create an automation WebView in its own background window and start
     *  loading {@code url}. It appears as its own CDP target on the app's
-    *  DevTools socket. A close button lets the user dismiss it; WebView
-    *  debugging is enabled while any automation target exists. Runs on the
-    *  UI thread. */
+    *  DevTools socket. The window stays INVISIBLE behind the chat UI and
+    *  never takes focus while processing; {@link #showAutomationWebView}
+    *  surfaces it for logins. WebView debugging is enabled while any
+    *  automation target exists. Runs on the UI thread. */
     private void createAutomationWebView(final String targetId, final String url) {
         runOnUiThread(() -> {
             if (automationWebViews.containsKey(targetId)) return;
@@ -463,8 +470,9 @@ public class MainActivity extends Activity {
                 }
             });
 
-            // Browser window in front of the chat UI: address bar
+            // Own browser window for processing: address bar
             // (back/forward/reload/URL/close) on top, WebView below it.
+            // Background by default — see below.
             LinearLayout container = new LinearLayout(this);
             container.setOrientation(LinearLayout.VERTICAL);
             container.setBackgroundColor(Color.parseColor("#101411"));
@@ -478,15 +486,46 @@ public class MainActivity extends Activity {
                     LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
             automationWebViews.put(targetId, aw);
+            automationWindows.put(targetId, container);
             if (automationRefCount == 0 && isWebViewDebugEnabled()) {
                 WebView.setWebContentsDebuggingEnabled(true);
             }
             automationRefCount++;
-            rootLayout.addView(container, new FrameLayout.LayoutParams(
+            // Background window: first child = behind the chat UI, INVISIBLE
+            // (not GONE, so it keeps full layout size and keeps processing),
+            // not focusable and never brought to front — no focus steal.
+            container.setVisibility(View.INVISIBLE);
+            container.setFocusable(false);
+            container.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+            rootLayout.addView(container, 0, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-            container.bringToFront();
+            aw.onResume();
             aw.loadUrl(url);
-            android.util.Log.i("g4f-automation", "created target " + targetId + " -> " + url);
+            android.util.Log.i("g4f-automation",
+                "created background target " + targetId + " -> " + url);
+        });
+    }
+
+    /** Surface an automation window for a user login. This is the only
+    *  path that brings a processing target to front / gives it focus. */
+    private void showAutomationWebView(final String targetId) {
+        runOnUiThread(() -> {
+            ViewGroup window = automationWindows.get(targetId);
+            if (window == null) return;
+            window.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+            window.setVisibility(View.VISIBLE);
+            window.bringToFront();
+        });
+    }
+
+    /** Send an automation window back to background processing. */
+    private void hideAutomationWebView(final String targetId) {
+        runOnUiThread(() -> {
+            ViewGroup window = automationWindows.get(targetId);
+            if (window == null) return;
+            if (window.hasFocus()) window.clearFocus();
+            window.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+            window.setVisibility(View.INVISIBLE);
         });
     }
 
@@ -496,6 +535,7 @@ public class MainActivity extends Activity {
     private void destroyAutomationWebView(final String targetId) {
         runOnUiThread(() -> {
             WebView aw = automationWebViews.remove(targetId);
+            automationWindows.remove(targetId);
             if (aw != null) {
                 automationRefCount = Math.max(0, automationRefCount - 1);
                 if (automationRefCount == 0) {
@@ -517,13 +557,26 @@ public class MainActivity extends Activity {
     /** JS bridge: lets the embedded Python server create/close automation
     *  WebViews from the chat UI (window.G4FAutomation.*). */
     class AutomationBridge {
-        /** Create a new offscreen automation WebView (a new CDP target).
-        *  Returns a unique target id used later for closing. */
+        /** Create a new automation WebView (a new CDP target) in its own
+        *  background window for processing — invisible, behind the chat,
+        *  no focus steal. Returns a unique target id for show/hide/close. */
         @JavascriptInterface
         public String createTarget(final String url) {
             final String targetId = "auto-" + System.nanoTime();
             createAutomationWebView(targetId, url != null && url.length() > 0 ? url : "about:blank");
             return targetId;
+        }
+
+        /** Surface a background target's window (e.g. for a login). */
+        @JavascriptInterface
+        public void showTarget(final String targetId) {
+            if (targetId != null) showAutomationWebView(targetId);
+        }
+
+        /** Return a surfaced target to background processing. */
+        @JavascriptInterface
+        public void hideTarget(final String targetId) {
+            if (targetId != null) hideAutomationWebView(targetId);
         }
 
         /** Close a previously created automation WebView by target id. */
@@ -894,6 +947,7 @@ public class MainActivity extends Activity {
             aw.destroy();
         }
         automationWebViews.clear();
+        automationWindows.clear();
         automationRefCount = 0;
         super.onDestroy();
     }
@@ -901,11 +955,17 @@ public class MainActivity extends Activity {
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
-            // Back closes the most recently opened automation WebView first
-            if (!automationWebViews.isEmpty()) {
-                String lastId = null;
-                for (String id : automationWebViews.keySet()) lastId = id;
-                destroyAutomationWebView(lastId);
+            // Back closes the most recently surfaced automation window
+            // first. Background processing targets are invisible, so back
+            // must keep navigating the chat instead of killing them.
+            String lastVisibleId = null;
+            for (Map.Entry<String, ViewGroup> e : automationWindows.entrySet()) {
+                if (e.getValue().getVisibility() == View.VISIBLE) {
+                    lastVisibleId = e.getKey();
+                }
+            }
+            if (lastVisibleId != null) {
+                destroyAutomationWebView(lastVisibleId);
                 return true;
             }
             if (webView != null && webView.canGoBack()) {

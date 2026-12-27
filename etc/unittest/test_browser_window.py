@@ -89,8 +89,23 @@ class OffscreenFocusTest(unittest.IsolatedAsyncioTestCase):
         from g4f.requests.cdp import create_target_params
 
         BrowserConfig.window, BrowserConfig.headless = "offscreen", False
+        # Processing target: own new window, in the background.
         self.assertEqual(
-            create_target_params(), {"url": "about:blank", "background": True}
+            create_target_params(),
+            {"url": "about:blank", "newWindow": True, "background": True},
         )
         BrowserConfig.window = "normal"
         self.assertEqual(create_target_params(), {"url": "about:blank"})
+
+    async def test_bypass_turnstile_skips_activation_in_webview(self):
+        # Android: the target processes in a background window; activating
+        # it would surface it over the chat UI.
+        BrowserConfig.window, BrowserConfig.headless = "normal", False
+        session, calls = self._session()
+        session._via_webview = True
+        await session.bypass_turnstile()
+        methods = [m for m, _ in calls]
+        self.assertNotIn("Target.activateTarget", methods)
+        self.assertIn(
+            ("Emulation.setFocusEmulationEnabled", {"enabled": True}), calls
+        )

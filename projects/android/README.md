@@ -324,7 +324,7 @@ installable Chrome, so `CDPSession` attaches to the app's own **WebView**:
   `/g4f-scripts/webview-devtools-socket`; `ContainerActivity` provides the same
   `window.G4FAutomation` bridge as Classic mode
 - On close, the session destroys its automation WebView (or navigates the fallback page back)
-- Automation browser windows have an address bar (back/forward/reload, editable URL with search fallback, close) so login flows show which site is asking for credentials and can be navigated manually
+- Each new CDP target opens in its own **background window** for processing: attached at full size but invisible behind the chat UI, never brought to front or focused, so automation does not steal the screen. `window.G4FAutomation.showTarget(id)` surfaces the window (address bar: back/forward/reload, editable URL with search fallback, close) when a login needs the user, and `hideTarget(id)` sends it back to the background
 - Limitation: automation needs the app UI/activity to be running, and sessions cannot run
   in parallel tabs when the app falls back to the single WebView
 
