@@ -583,7 +583,7 @@ def main() -> None:
     mode_parser.add_argument(
         "mode",
         nargs="?",
-        choices=["api", "gui", "client", "mcp", "auth", "dev", "systray", "tray", "pa", "harness", "test", "version", "cmd", "agent", "prompt", "hoerspiel],
+        choices=["api", "gui", "client", "mcp", "auth", "dev", "systray", "tray", "pa", "harness", "test", "version", "cmd", "agent", "prompt", "hoerspiel"],
         default="api",
         help="Mode to run g4f in (default: api).",
     )
@@ -699,7 +699,7 @@ def main() -> None:
 
 def generate_autocomplete() -> None:
     # Top-level commands and their subcommands/options
-    commands = ["api", "gui", "client", "mcp", "auth", "pa", "harness", "version", "cmd", "agent", "prompt", "hoerspiel]
+    commands = ["api", "gui", "client", "mcp", "auth", "pa", "harness", "version", "cmd", "agent", "prompt", "hoerspiel"]
     auth_providers = ["gemini-cli", "antigravity", "qwencode", "github-copilot"]
     auth_subcommands = ["status", "login"]
     # Options for each command
