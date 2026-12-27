@@ -8,6 +8,7 @@ Live extraction against a real site stays untested here.
 from __future__ import annotations
 
 import asyncio
+import json
 import sys
 import types
 import unittest
@@ -221,6 +222,55 @@ class TestMediaProvider(unittest.TestCase):
         media, _ = provider({"id": "x", "formats": []})
         with self.assertRaises(MediaExtractionError):
             media.stream_candidates("u")
+
+    def test_extraction_failure_is_media_error(self):
+        def boom(target):
+            raise RuntimeError("ERROR: Video unavailable")
+
+        media, _ = provider(boom)
+        with self.assertRaises(MediaExtractionError) as ctx:
+            media.info("https://example.invalid/v")
+        self.assertIn("Video unavailable", str(ctx.exception))
+        self.assertIsInstance(ctx.exception.__cause__, RuntimeError)
+
+    def test_invalid_inputs_raise_value_error(self):
+        media, _ = provider(VIDEO_INFO)
+        for call in (
+            lambda: media.search(None),
+            lambda: media.search("x", max_results="5"),
+            lambda: media.search("x", max_results=True),
+            lambda: media.info("  "),
+            lambda: media.stream_candidates("u", max_height=0),
+            lambda: media.stream_candidates("u", max_height=-720),
+            lambda: media.download_metadata("u", max_height="720"),
+            lambda: YtDlpMediaProvider(socket_timeout=0),
+            lambda: YtDlpMediaProvider(socket_timeout=float("inf")),
+            lambda: YtDlpMediaProvider(player_clients=("",)),
+        ):
+            with self.assertRaises(ValueError):
+                call()
+
+    def test_player_clients_bare_string_is_one_client(self):
+        media, calls = provider(VIDEO_INFO, player_clients="ios")
+        media.info("u")
+        self.assertEqual(
+            calls[0]["extractor_args"],
+            {"youtube": {"player_client": ["ios"]}},
+        )
+
+    def test_non_finite_and_bool_numbers_are_dropped(self):
+        info = dict(VIDEO_INFO, formats=[{
+            "format_id": "x", "url": "https://cdn/x", "ext": "mp4",
+            "width": True, "height": 720, "fps": float("nan"),
+            "tbr": float("inf"), "vcodec": "avc1", "acodec": "mp4a",
+        }])
+        media, _ = provider(info)
+        candidate = media.stream_candidates("u")[0]
+        self.assertIsNone(candidate.width)
+        self.assertIsNone(candidate.fps)
+        self.assertIsNone(candidate.tbr)
+        # to_dict() must stay strict-JSON serializable.
+        json.dumps(candidate.to_dict(), allow_nan=False)
 
     def test_async_wrappers(self):
         media, _ = provider(

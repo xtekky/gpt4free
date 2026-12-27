@@ -48,6 +48,7 @@ from .test_github_copilot_responses import *
 from .test_local_llamacpp import *
 from .test_cli_cmd import *
 from .test_cli_agent import *
+from .test_hoerspiel import *
 from .test_apply_patch import *
 from .test_office_files import *
 from .test_harness_opencode import *
@@ -77,6 +78,7 @@ except ImportError:
     pass
 from .test_provider_routing import *
 from .test_provider_health import *
+from .test_observability import *
 from .test_sandbox_executor import *
 try:
     from .test_harness_protocols import *

@@ -211,3 +211,14 @@ class AudioSpeechConfig(BaseModel):
     response_format: Optional[str] = None
     language: Optional[str] = None
     download_media: bool = True
+
+
+class HoerspielConfig(BaseModel):
+    """Multi-voice Hörspiel: script text (or dict) -> segments + manifest."""
+
+    script: Union[str, dict[str, Any]]
+    provider: Optional[str] = None
+    language: Optional[str] = None
+    response_format: Optional[str] = None
+    narrate_directions: bool = False
+    dry_run: bool = False
