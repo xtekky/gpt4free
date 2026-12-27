@@ -43,6 +43,7 @@ import re
 import shutil
 import socket
 import sys
+import unicodedata
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Optional
 
@@ -218,17 +219,32 @@ def format_status(status: EnvironmentStatus) -> str:
     return "\n".join(lines)
 
 
+def _is_hidden(char: str) -> bool:
+    """Control characters, and characters that change the order of a text."""
+    return (unicodedata.category(char) == "Cc" and char != "\t") or (
+        "\u202a" <= char <= "\u202e" or "\u2066" <= char <= "\u2069"
+    )
+
+
 def _clean_step(description: str, command: str) -> Optional[PlanStep]:
-    command = command.strip().strip("`").strip()
+    command = command.strip()
+    # `command`, but not: echo `date`
+    quoted = re.fullmatch(r"(`+)([^`]+)\1", command)
+    if quoted:
+        command = quoted.group(2).strip()
     command = re.sub(r"^\$\s+", "", command)
     # One shell line per step: a multi-line command would run parts the
     # confirmation prompt did not show as one step. Control characters
     # (\r, escape sequences, ...) could hide parts of it on screen.
-    if not command or any(
-        ord(char) < 32 and char != "\t" for char in command
-    ):
+    if not command or any(map(_is_hidden, command)):
         return None
+    description = "".join(" " if _is_hidden(char) else char for char in description)
     return PlanStep(description.strip() or command, command)
+
+
+_COMMAND_LINE_RE = re.compile(
+    r"^[ \t]*(?:[-*]|\d+[.)])?[ \t]*\$[ \t]+(.+)$", re.MULTILINE
+)
 
 
 def parse_plan(text: str, max_steps: int = DEFAULT_MAX_STEPS) -> list[PlanStep]:
@@ -248,8 +264,10 @@ def parse_plan(text: str, max_steps: int = DEFAULT_MAX_STEPS) -> list[PlanStep]:
     # JSON plan: decode the first JSON array/object that yields steps.
     # raw_decode (not a greedy regex) so trailing prose containing
     # brackets, e.g. "[{...}] note [done]", cannot swallow the plan.
+    # Not for a plan in the format of the prompt: its commands can have JSON.
     decoder = json.JSONDecoder()
-    for match in re.finditer(r"[\[{]", text):
+    json_starts = [] if _COMMAND_LINE_RE.search(text) else re.finditer(r"[\[{]", text)
+    for match in json_starts:
         try:
             items, _end = decoder.raw_decode(text[match.start():])
         except ValueError:
@@ -273,9 +291,12 @@ def parse_plan(text: str, max_steps: int = DEFAULT_MAX_STEPS) -> list[PlanStep]:
         if steps:
             return steps[:max_steps]
 
-    fence = re.search(r"```(?:\w+)?\s*\n?(.*?)```", text, re.DOTALL)
-    if fence:
-        text = fence.group(1)
+    fences = re.findall(r"```(?:\w+)?\s*\n?(.*?)```", text, re.DOTALL)
+    if len(fences) == 1:
+        text = fences[0]
+    elif fences:
+        # One block per step: the descriptions are between them.
+        text = re.sub(r"^\s*```.*$", "", text, flags=re.MULTILINE)
     pending = ""
     for raw in text.splitlines():
         line = raw.strip()
@@ -285,7 +306,9 @@ def parse_plan(text: str, max_steps: int = DEFAULT_MAX_STEPS) -> list[PlanStep]:
         if step_match:
             pending = step_match.group(1).strip()
             continue
-        if "::" in line and not line.startswith("$"):
+        command_match = _COMMAND_LINE_RE.match(line)
+        # With a "$" it is a command: $ pytest test_a.py::test_b
+        if "::" in line and not command_match:
             description, _, command = line.partition("::")
             description = re.sub(r"^(?:[-*]|\d+[.)])\s*", "", description.strip())
             step = _clean_step(description, command)
@@ -293,7 +316,6 @@ def parse_plan(text: str, max_steps: int = DEFAULT_MAX_STEPS) -> list[PlanStep]:
                 steps.append(step)
                 pending = ""
             continue
-        command_match = re.match(r"^(?:[-*]|\d+[.)])?\s*\$\s+(.+)$", line)
         if command_match:
             step = _clean_step(pending, command_match.group(1))
             if step:

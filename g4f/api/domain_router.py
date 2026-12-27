@@ -38,7 +38,7 @@ import os
 import re
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from starlette.requests import Request
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -339,7 +339,9 @@ class DomainRouterMiddleware:
             new_path = f"{route.prefix}{path}"
             scope = dict(scope)
             scope["path"] = new_path
-            scope["raw_path"] = new_path.encode("utf-8")
+            # As sent by the client, or else quoted like that.
+            raw_path = scope.get("raw_path") or quote(path).encode()
+            scope["raw_path"] = route.prefix.encode() + raw_path
             logger.debug("Domain router: %s%s -> %s", host, path, new_path)
             await self.app(scope, receive, send)
             return
@@ -348,10 +350,10 @@ class DomainRouterMiddleware:
         logger.debug("Domain router: %s%s -> %s", host, path, route.label)
         if scope["type"] == "websocket":
             await proxy.forward_websocket(
-                WebSocket(scope, receive, send), path.lstrip("/")
+                WebSocket(scope, receive, send), path.removeprefix("/")
             )
             return
-        response = await proxy.forward(Request(scope, receive), path.lstrip("/"))
+        response = await proxy.forward(Request(scope, receive), path.removeprefix("/"))
         await response(scope, receive, send)
 
 

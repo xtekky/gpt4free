@@ -50,11 +50,15 @@ _SNAPSHOT_JS = r"""
     });
     doc.querySelectorAll('script, noscript, object, embed, audio, noscript, video, template').forEach(el => el.remove());
     doc.querySelectorAll('link\[rel=\"modulepreload\"\], link\[rel=\"preload\"\]').forEach(el => el.remove());
-    for (const el of doc.getElementsByTagName("use")) el.remove();
+    for (const el of [...doc.getElementsByTagName("use")]) el.remove();
     return doc;
   }
-  const doc = stripDocument(document.cloneNode(true), frameHtml, document);
+  const doc = document.cloneNode(true);
+  // Before anything is removed: click and type count the elements of the live
+  // page, which has the links inside of <video> and <object> as well.
   let index = 0;
+  doc.querySelectorAll('[data-index]').forEach(el => el.removeAttribute('data-index'));
+  doc.querySelectorAll(%s).forEach(el => el.setAttribute('data-index', index++));
   // Live form state is not part of the cloned markup.
   const liveFields = document.querySelectorAll('textarea,input,select');
   doc.querySelectorAll('textarea,input,select').forEach((el, i) => {
@@ -65,12 +69,12 @@ _SNAPSHOT_JS = r"""
     else if (live.type === 'checkbox' || live.type === 'radio') el.toggleAttribute('checked', live.checked);
     else el.setAttribute('value', live.value);
   });
+  stripDocument(doc, frameHtml, document);
   // Keep hidden textareas (height: 0, overflow: hidden) visible in the copy.
   doc.querySelectorAll('textarea').forEach(el => {
     el.style.height = '';
     el.style.overflow = '';
   });
-  doc.querySelectorAll(%s).forEach(el => el.setAttribute('data-index', index++));
   const pageUrl = new URL(location.href);
   pageUrl.hash = '';
   if (!doc.head.querySelector('link[rel="canonical"]')) {
@@ -252,9 +256,11 @@ def type_js(index: int, text: str, clear: bool = True, submit: bool = False) -> 
         }
       }
       if (submit) {
+        // A page that handles the key itself must not get the form as well.
+        let handled = false;
         for (const type of ['keydown', 'keypress', 'keyup'])
-          target.dispatchEvent(new KeyboardEvent(type, {key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true}));
-        if (target.form) target.form.requestSubmit ? target.form.requestSubmit() : target.form.submit();
+          handled = !target.dispatchEvent(new KeyboardEvent(type, {key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true, cancelable: true})) || handled;
+        if (target.form && !handled) target.form.requestSubmit ? target.form.requestSubmit() : target.form.submit();
       }
       return {ok: true, tag: target.tagName.toLowerCase()};
     })()""" % (json.dumps(text), json.dumps(clear), json.dumps(submit))
@@ -353,9 +359,11 @@ def selector_type_js(selector: str, text: str, clear: bool = True, submit: bool 
         }
       }
       if (submit) {
+        // A page that handles the key itself must not get the form as well.
+        let handled = false;
         for (const type of ['keydown', 'keypress', 'keyup'])
-          target.dispatchEvent(new KeyboardEvent(type, {key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true}));
-        if (target.form) target.form.requestSubmit ? target.form.requestSubmit() : target.form.submit();
+          handled = !target.dispatchEvent(new KeyboardEvent(type, {key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true, cancelable: true})) || handled;
+        if (target.form && !handled) target.form.requestSubmit ? target.form.requestSubmit() : target.form.submit();
       }
       return {ok: true, tag: target.tagName.toLowerCase()};
     """ % (json.dumps(text), json.dumps(clear), json.dumps(submit)))
@@ -389,7 +397,7 @@ def selector_scrape_js(selector: str, attribute: str = "") -> str:
         return {ok: true, value: String(value).trim(), tag: el.tagName.toLowerCase()};
       }
       // Minimal HTML → Markdown converter (DOM walker, no dependencies).
-      const SKIP = /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|IFRAME|SVG|CANVAS)$/;
+      const SKIP = /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|IFRAME|SVG|CANVAS)$/i;
       const BLOCK = /^(P|DIV|SECTION|ARTICLE|HEADER|FOOTER|MAIN|NAV|ASIDE|FIGURE|FIGCAPTION|DL|DT|DD|FORM|FIELDSET|ADDRESS|DETAILS|SUMMARY)$/;
       const md = (node) => {
         if (node.nodeType === Node.TEXT_NODE) return node.textContent.replace(/\\s+/g, ' ');

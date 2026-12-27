@@ -114,7 +114,7 @@ def _admin_error(request: Request) -> Optional[JSONResponse]:
         if not candidate and auth.lower().startswith("bearer "):
             candidate = auth[7:].strip()
         if getattr(request.state, "g4f_authenticated", False) or (
-            candidate and hmac.compare_digest(candidate, api_key)
+            candidate and hmac.compare_digest(candidate.encode(), api_key.encode())
         ):
             return None
         return JSONResponse({"error": "API key required"}, status_code=401,

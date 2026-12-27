@@ -153,6 +153,7 @@ from .test_sandbox_images import *
 from .test_sandbox_menu import *
 from .test_sandbox_settings import *
 from .test_tool_loop_detection import *
+from .test_terminal_and_gateway import *
 from .test_tool_support_enhanced import *
 from .test_cache_control_models_refresh import *
 try:

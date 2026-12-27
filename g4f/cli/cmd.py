@@ -228,11 +228,22 @@ def run_command(
     )
     chunks: list[str] = []
     assert process.stdout is not None
-    for line in process.stdout:
-        sys.stdout.write(line)
-        sys.stdout.flush()
-        chunks.append(line)
-    return process.wait(), "".join(chunks)
+    try:
+        for line in process.stdout:
+            sys.stdout.write(line)
+            sys.stdout.flush()
+            chunks.append(line)
+        return process.wait(), "".join(chunks)
+    except KeyboardInterrupt:
+        # Ctrl+C is for the command, which got it as well.
+        try:
+            process.wait(timeout=5)
+        except (subprocess.TimeoutExpired, KeyboardInterrupt):
+            process.kill()
+            process.wait()
+        return 130, "".join(chunks)
+    finally:
+        process.stdout.close()
 
 
 def run_cmd_args(
@@ -307,7 +318,7 @@ def run_cmd_args(
                 print("Aborted.", file=out)
                 return 130
         exit_code, error_output = runner(command)
-        if exit_code == 0:
-            return 0
+        if exit_code in (0, 130):  # Done, or stopped with Ctrl+C.
+            return exit_code
         failed_command = command
     return exit_code
