@@ -463,3 +463,16 @@ environment variables; it *sets* `G4F_CONTAINER`, `G4F_WEBVIEW_*`,
   `--help` text but never read (only the `--max-allocations` flag works).
   Every variable in `example.env` is live: the provider keys resolve
   through the dynamic `<PROVIDER>_API_KEY` lookup described above.
+
+
+## Sandbox executor and provider health
+
+| Variable | Meaning | Default | Read in |
+|---|---|---|---|
+| `G4F_SANDBOX_ALLOW_NETWORK` | `0` forbids network access in the sandbox executor (proxy blackhole, plus `unshare -rn` network namespace where available) | allowed | `g4f/mcp/sandbox.py` |
+| `G4F_SANDBOX_CPU_SECONDS` | CPU-time limit (`RLIMIT_CPU`) per sandbox command, clamped to 1–300 | `35` | `g4f/mcp/sandbox.py` |
+| `G4F_SANDBOX_MAX_OUTPUT_BYTES` | Cap on captured stdout/stderr per sandbox command, clamped to 256–1000000 | `40000` | `g4f/mcp/sandbox.py` |
+| `G4F_SANDBOX_MEMORY_MB` | Address-space limit (`RLIMIT_AS`) per sandbox command in MiB, clamped to 32–8192 | `512` | `g4f/mcp/sandbox.py` |
+| `G4F_SANDBOX_UNSHARE` | `0` disables the `unshare -rn` network-namespace isolation probe/use | enabled | `g4f/mcp/sandbox.py` |
+| `G4F_DISABLE_HEALTH_SCORING` | Truthy (`1`/`true`/`yes`/`on`): disable provider health scoring (neutral score for all) | scoring enabled | `g4f/providers/provider_health.py` |
+| `G4F_HEALTH_ALPHA` | EWMA smoothing factor for provider health scores, clamped to 0.01–1.0 | `0.3` | `g4f/providers/provider_health.py` |
