@@ -104,9 +104,19 @@ def _as_record(value: Any) -> Optional[Dict[str, Any]]:
 
 
 def _load_file(path: Path, result: LoadResult) -> None:
-    text = path.read_text(encoding="utf-8", errors="replace")
-    if path.suffix == ".jsonl" or "\n{" in text:
-        for line in text.splitlines():
+    text = path.read_text(encoding="utf-8-sig", errors="replace")
+    data: Any = None
+    if path.suffix != ".jsonl":
+        try:
+            data = json.loads(text)
+        except ValueError:
+            pass
+    if data is None and path.suffix != ".jsonl" and "\n{" not in text:
+        result.skipped += 1
+        return
+    if data is None:
+        # Not splitlines(): the text can have other line separators (U+2028).
+        for line in text.split("\n"):
             line = line.strip()
             if not line:
                 continue
@@ -119,11 +129,6 @@ def _load_file(path: Path, result: LoadResult) -> None:
             else:
                 result.records.append(record)
     else:
-        try:
-            data = json.loads(text)
-        except ValueError:
-            result.skipped += 1
-            return
         items = data if isinstance(data, list) and data and isinstance(data[0], dict) and "messages" in data[0] else [data]
         for item in items:
             record = _as_record(item)

@@ -11,8 +11,8 @@ Script format (text)::
 
     # Title: Die alte Mühle
     @lang de-DE
-    @role ANNA voice=de-DE-KatjaNeural
-    @role BEN  voice=de-DE-ConradNeural rate=+5%
+    @role ANNA voice=de-DE-TanjaNeural
+    @role BEN  voice=de-DE-ChristophNeural rate=+5%
     @role ERZÄHLER
 
     [Regie: Wind. Eine Tür knarrt.]
@@ -43,7 +43,7 @@ Rules:
 The same script can be passed as a dict (JSON)::
 
     {"title": "...", "language": "de-DE",
-     "roles": {"ANNA": {"voice": "de-DE-KatjaNeural"}},
+     "roles": {"ANNA": {"voice": "de-DE-TanjaNeural"}},
      "lines": [{"speaker": "ANNA", "text": "...", "direction": "..."},
                {"direction": "Tür knarrt"}, {"pause": 2.0}]}
 
@@ -99,31 +99,70 @@ NARRATOR_NAMES = ("ERZÄHLER", "ERZAEHLER", "NARRATOR")
 
 # Rotating default voices per language (Edge TTS voice names; other
 # providers receive the language and pick their own voice, see
-# _synthesize_with_provider).
+# _synthesize_with_provider). Only names from the current voice list
+# (`edge-tts --list-voices`): the service still accepts retired ones like
+# de-DE-KatjaNeural and de-DE-AmalaNeural, but both now speak with the voice
+# of de-DE-TanjaNeural, so roles would sound the same.
 VOICE_POOLS: dict[str, list[str]] = {
+    "ar": ["ar-EG-SalmaNeural", "ar-EG-ShakirNeural"],
+    "cs": ["cs-CZ-VlastaNeural", "cs-CZ-AntoninNeural"],
     "de": [
-        "de-DE-KatjaNeural",
-        "de-DE-ConradNeural",
-        "de-DE-AmalaNeural",
-        "de-DE-KillianNeural",
-        "de-DE-SeraphinaMultilingualNeural",
-        "de-DE-FlorianMultilingualNeural",
+        "de-DE-TanjaNeural",
+        "de-DE-ChristophNeural",
+        "de-AT-IngridNeural",
+        "de-AT-JonasNeural",
+        "de-CH-LeniNeural",
+        "de-CH-JanNeural",
     ],
     "en": [
         "en-US-AriaNeural",
         "en-US-GuyNeural",
         "en-US-JennyNeural",
         "en-US-ChristopherNeural",
-        "en-GB-SoniaNeural",
-        "en-GB-RyanNeural",
+        "en-GB-HollieNeural",
+        "en-GB-OliverNeural",
     ],
-    "fr": ["fr-FR-DeniseNeural", "fr-FR-HenriNeural", "fr-FR-EloiseNeural"],
-    "es": ["es-ES-ElviraNeural", "es-ES-AlvaroNeural", "es-MX-DaliaNeural"],
-    "it": ["it-IT-ElsaNeural", "it-IT-DiegoNeural"],
-    "nl": ["nl-NL-ColetteNeural", "nl-NL-MaartenNeural"],
+    "es": [
+        "es-ES-ElviraNeural",
+        "es-ES-AlvaroNeural",
+        "es-MX-DaliaNeural",
+        "es-MX-JorgeNeural",
+    ],
+    "fr": [
+        "fr-FR-YvetteNeural",
+        "fr-FR-YvesNeural",
+        "fr-CH-ArianeNeural",
+        "fr-CH-FabriceNeural",
+        "fr-BE-CharlineNeural",
+        "fr-BE-GerardNeural",
+    ],
+    "hi": ["hi-IN-SwaraNeural", "hi-IN-MadhurNeural"],
+    "it": ["it-IT-IsabellaNeural", "it-IT-DiegoNeural"],
+    "ja": ["ja-JP-NanamiNeural", "ja-JP-KeitaNeural"],
+    "ko": ["ko-KR-SunHiNeural", "ko-KR-InJoonNeural"],
+    "nl": [
+        "nl-NL-ColetteNeural",
+        "nl-NL-MaartenNeural",
+        "nl-NL-FennaNeural",
+        "nl-BE-ArnaudNeural",
+    ],
     "pl": ["pl-PL-ZofiaNeural", "pl-PL-MarekNeural"],
-    "pt": ["pt-BR-FranciscaNeural", "pt-BR-AntonioNeural"],
+    "pt": [
+        "pt-BR-FranciscaNeural",
+        "pt-BR-AntonioNeural",
+        "pt-PT-RaquelNeural",
+        "pt-PT-DuarteNeural",
+    ],
+    "ru": ["ru-RU-SvetlanaNeural", "ru-RU-DmitryNeural"],
+    "sv": ["sv-SE-SofieNeural", "sv-SE-MattiasNeural"],
     "tr": ["tr-TR-EmelNeural", "tr-TR-AhmetNeural"],
+    "uk": ["uk-UA-PolinaNeural", "uk-UA-OstapNeural"],
+    "zh": [
+        "zh-CN-XiaoxiaoNeural",
+        "zh-CN-YunxiNeural",
+        "zh-CN-XiaoyiNeural",
+        "zh-CN-YunjianNeural",
+    ],
 }
 
 _ROLE_KEYS = {"voice", "lang", "language", "provider", "rate", "pitch", "volume"}
@@ -233,11 +272,31 @@ _DIRECTION_RE = re.compile(r"^\[(.+)\]\s*$")
 _PAUSE_RE = re.compile(
     r"^(?:pause|stille|silence)\s*:?\s*([0-9]+(?:[.,][0-9]+)?)\s*s?$", re.IGNORECASE
 )
-# NAME: text  /  NAME (direction): text -- name: letters, digits, space, - ' .
-_DIALOGUE_RE = re.compile(
-    r"^([A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ0-9 .'\-]{0,40}?)"
-    r"(?:\s*\(([^)]*)\))?\s*:\s+(.+)$"
-)
+# A speaker name: letters of any script, digits, space, - ' .
+_SPEAKER_RE = re.compile(r"[^\W\d_][\w .'\-]{0,40}")
+
+
+def _split_dialogue(line: str) -> Optional[tuple[str, str, str]]:
+    """Split ``NAME: text`` or ``NAME (direction): text``.
+
+    Returns the name, the direction and the text, or ``None`` when *line* has
+    another form.
+    """
+    end = next((i for i, char in enumerate(line) if char in ":("), None)
+    if end is None:
+        return None
+    name, rest, direction = line[:end].strip(), line[end:], ""
+    if rest[0] == "(":
+        direction, closed, rest = rest[1:].partition(")")
+        if not closed:
+            return None
+        rest = rest.lstrip()
+    text = rest[1:].strip()
+    if rest[:1] != ":" or not rest[1:2].isspace() or not text:
+        return None
+    if not _SPEAKER_RE.fullmatch(name):
+        return None
+    return name, direction.strip(), text
 
 
 def _parse_role_decl(script: Script, rest: str) -> None:
@@ -288,6 +347,21 @@ def _canonical_provider(name: str) -> Optional[str]:
 def parse_script(text: str) -> Script:
     """Parse the plain-text Hörspiel script format (see module docstring)."""
     script = Script()
+    _parse_lines(script, text)
+    return _finish_script(script)
+
+
+def _finish_script(script: Script) -> Script:
+    if not any(line.type == "dialogue" and line.text for line in script.lines):
+        raise HoerspielError("Script contains no dialogue lines.")
+    for role in script.roles.values():
+        if role.language is None:
+            role.language = script.language
+    return script
+
+
+def _parse_lines(script: Script, text: str) -> None:
+    """Add the lines and roles of *text* to *script*."""
     current: Optional[ScriptLine] = None
     for raw in text.splitlines():
         line = raw.strip()
@@ -323,17 +397,17 @@ def parse_script(text: str) -> Script:
                 script.lines.append(ScriptLine(type="direction", direction=inner))
             current = None
             continue
-        dialogue = _DIALOGUE_RE.match(line)
+        dialogue = _split_dialogue(line)
         # A dialogue speaker is a declared role, an ALL-CAPS name, or a
         # single capitalised word -- this keeps prose lines containing a
         # colon ("Es war einmal: ...") from becoming fake speakers.
-        if dialogue and _looks_like_speaker(script, dialogue.group(1)):
-            role = script.role(dialogue.group(1).strip())
+        if dialogue and _looks_like_speaker(script, dialogue[0]):
+            role = script.role(dialogue[0])
             current = ScriptLine(
                 type="dialogue",
                 speaker=role.name,
-                text=dialogue.group(3).strip(),
-                direction=(dialogue.group(2) or "").strip() or None,
+                text=dialogue[2],
+                direction=dialogue[1] or None,
             )
             script.lines.append(current)
             continue
@@ -343,12 +417,6 @@ def parse_script(text: str) -> Script:
         narrator = script.narrator()
         current = ScriptLine(type="dialogue", speaker=narrator.name, text=line)
         script.lines.append(current)
-    if not any(line.type == "dialogue" for line in script.lines):
-        raise HoerspielError("Script contains no dialogue lines.")
-    for role in script.roles.values():
-        if role.language is None:
-            role.language = script.language
-    return script
 
 
 def _looks_like_speaker(script: Script, name: str) -> bool:
@@ -358,6 +426,13 @@ def _looks_like_speaker(script: Script, name: str) -> bool:
     if name.upper() == name and any(c.isalpha() for c in name):
         return True
     return " " not in name and name[:1].isupper() and len(name) <= 20
+
+
+def _seconds(value: Any) -> float:
+    try:
+        return max(0.0, float(value))
+    except (TypeError, ValueError):
+        raise HoerspielError(f"Invalid pause: {value!r}") from None
 
 
 def parse_script_data(data: dict[str, Any]) -> Script:
@@ -371,9 +446,15 @@ def parse_script_data(data: dict[str, Any]) -> Script:
     roles = data.get("roles") or {}
     if isinstance(roles, list):
         roles = {str(r.get("name")): r for r in roles if isinstance(r, dict) and r.get("name")}
+    if not isinstance(roles, dict):
+        raise HoerspielError("roles must be an object or a list of objects.")
     for name, options in roles.items():
         role = script.role(str(name))
+        if isinstance(options, str):
+            options = {"voice": options}
         options = options or {}
+        if not isinstance(options, dict):
+            raise HoerspielError(f"Invalid options for role {name!r}: {options!r}")
         role.voice = options.get("voice") or role.voice
         role.language = options.get("language") or options.get("lang") or script.language
         role.provider = options.get("provider")
@@ -383,12 +464,13 @@ def parse_script_data(data: dict[str, Any]) -> Script:
         _check_provider(role.provider)
     for entry in data.get("lines") or []:
         if isinstance(entry, str):
-            script.lines.extend(parse_script(entry).lines)
+            # Same script, so that its speakers get roles and voices too.
+            _parse_lines(script, entry)
             continue
         if not isinstance(entry, dict):
             raise HoerspielError(f"Invalid script line: {entry!r}")
         if entry.get("pause") is not None and not entry.get("text"):
-            script.lines.append(ScriptLine(type="pause", pause=float(entry["pause"])))
+            script.lines.append(ScriptLine(type="pause", pause=_seconds(entry["pause"])))
         elif entry.get("speaker") or entry.get("text"):
             role = script.role(str(entry.get("speaker") or script.narrator().name))
             script.lines.append(
@@ -397,19 +479,14 @@ def parse_script_data(data: dict[str, Any]) -> Script:
                     speaker=role.name,
                     text=str(entry.get("text") or "").strip(),
                     direction=entry.get("direction"),
-                    pause=float(entry.get("pause") or 0.0),
+                    pause=_seconds(entry.get("pause") or 0.0),
                 )
             )
         elif entry.get("direction"):
             script.lines.append(
                 ScriptLine(type="direction", direction=str(entry["direction"]))
             )
-    if not any(line.type == "dialogue" and line.text for line in script.lines):
-        raise HoerspielError("Script contains no dialogue lines.")
-    for role in script.roles.values():
-        if role.language is None:
-            role.language = script.language
-    return script
+    return _finish_script(script)
 
 
 # ----------------------------------------------------------------------
@@ -418,7 +495,10 @@ def parse_script_data(data: dict[str, Any]) -> Script:
 
 
 def assign_voices(script: Script, default_language: Optional[str] = None) -> Script:
-    """Give every role without a voice a distinct pool voice (in place)."""
+    """Give every role without a voice a distinct pool voice (in place).
+
+    Languages without a pool keep ``None``: the provider chooses.
+    """
     used = {role.voice for role in script.roles.values() if role.voice}
     counters: dict[str, int] = {}
     # Narrator first so narration keeps the first (most neutral) voice.
@@ -432,7 +512,11 @@ def assign_voices(script: Script, default_language: Optional[str] = None) -> Scr
         if role.voice:
             continue
         lang = (role.language or "en").split("-")[0].lower()
-        pool = VOICE_POOLS.get(lang) or VOICE_POOLS["en"]
+        pool = VOICE_POOLS.get(lang)
+        if not pool:
+            # The provider picks a voice of the language, which an English
+            # one could not pronounce.
+            continue
         index = counters.get(lang, 0)
         voice = pool[index % len(pool)]
         while voice in used and index < len(pool) * 2:

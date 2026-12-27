@@ -329,19 +329,19 @@ async def _read_capped(stream: Optional[asyncio.StreamReader], cap: int,
     Never buffers unbounded output in memory (the old communicate() path
     did, truncating only afterwards).
     """
-    kept = bytearray()
-    total = 0
+    kept = state["kept"] = bytearray()  # Also for a command that is stopped.
+    total = state["total"] = 0
     while stream is not None:
         chunk = await stream.read(8192)
         if not chunk:
             break
         total += len(chunk)
+        state["total"] = total
         if len(kept) < cap:
             kept.extend(chunk[: cap - len(kept)])
         if total > max(cap * 10, 1_000_000):
             state["output_flood"] = True
             break
-    state["total"] = total
     return bytes(kept)
 
 
@@ -388,13 +388,7 @@ async def run_sandboxed_shell(command: str, cwd: str,
         await process.wait()
         return out, err
 
-    timed_out = False
-    try:
-        stdout, stderr = await asyncio.wait_for(collect(), timeout=limits.timeout)
-    except asyncio.TimeoutError:
-        timed_out = True
-        stdout = stderr = b""
-    if timed_out or out_state.get("output_flood") or err_state.get("output_flood"):
+    def kill() -> None:
         try:
             if os.name == "posix":
                 os.killpg(process.pid, signal.SIGKILL)
@@ -402,21 +396,37 @@ async def run_sandboxed_shell(command: str, cwd: str,
                 process.kill()
         except (OSError, ProcessLookupError):
             pass
+
+    timed_out = False
+    try:
+        stdout, stderr = await asyncio.wait_for(collect(), timeout=limits.timeout)
+    except asyncio.TimeoutError:
+        timed_out = True
+        stdout = bytes(out_state.get("kept", b""))
+        stderr = bytes(err_state.get("kept", b""))
+    except asyncio.CancelledError:
+        # The request was cancelled: nothing waits for the command any more.
+        kill()
+        raise
+    if timed_out or out_state.get("output_flood") or err_state.get("output_flood"):
+        kill()
         try:
             await asyncio.wait_for(process.wait(), timeout=5)
         except (asyncio.TimeoutError, OSError):
             pass
-    if timed_out:
-        return {"error": f"Command timed out after {limits.timeout:g}s and was killed",
-                "command": command, "timed_out": True,
-                "network_isolated": isolated}
-
     def decode(data: bytes, state: Dict[str, Any]) -> str:
         text = data.decode("utf-8", errors="replace")
         omitted = state.get("total", len(data)) - len(data)
         if omitted > 0:
             text += f"\n… [{omitted} bytes truncated]"
         return text
+
+    if timed_out:
+        return {"error": f"Command timed out after {limits.timeout:g}s and was killed",
+                "command": command, "timed_out": True,
+                "stdout": decode(stdout, out_state),
+                "stderr": decode(stderr, err_state),
+                "network_isolated": isolated}
 
     return {
         "command": command,

@@ -12,6 +12,8 @@ Tuning (see [environment variables](environment-variables.md)):
 
 - `G4F_HEALTH_ALPHA` — EWMA smoothing factor, clamped to 0.01–1
   (default `0.3`); higher reacts faster to recent results.
+- `G4F_HEALTH_HALF_LIFE` — seconds after which a bad score is halfway back
+  to neutral, so the provider is tried again (default 1800, `0` turns it off)
 - `G4F_DISABLE_HEALTH_SCORING` — disable scoring (every provider
   scores neutral).
 

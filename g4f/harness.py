@@ -418,7 +418,8 @@ def format_plan(harness: Harness, plan: HarnessPlan, shell: str = "posix") -> st
     lines = [f"# {harness.name}  ->  {APIS[harness.api]}"]
     for key, value in plan.env.items():
         if shell == "powershell":
-            lines.append(f"$env:{key} = '{value}'")
+            quoted = value.replace("'", "''")
+            lines.append(f"$env:{key} = '{quoted}'")
         else:
             lines.append(f"export {key}={shlex.quote(value)}")
     if harness.binary:
@@ -439,7 +440,13 @@ def write_files(plan: HarnessPlan) -> List[str]:
             continue
         target = os.path.expanduser(path)
         if os.path.exists(target):
-            backup = target + ".bak"
+            with open(target, "r", encoding="utf-8", errors="replace") as fh:
+                if fh.read() == content:
+                    continue
+            # Keep older backups: the first one has the user's own settings.
+            backup, number = target + ".bak", 1
+            while os.path.exists(backup):
+                backup, number = f"{target}.bak{number}", number + 1
             shutil.copy2(target, backup)
         os.makedirs(os.path.dirname(os.path.abspath(target)), exist_ok=True)
         with open(target, "w", encoding="utf-8") as fh:
@@ -455,7 +462,13 @@ def launch(harness: Harness, plan: HarnessPlan, extra_args: Optional[List[str]] 
     if executable is None:
         raise FileNotFoundError(f"'{harness.binary}' was not found in PATH. Install {harness.name} first.")
     env = {**os.environ, **plan.env}
-    return subprocess.call([executable, *plan.args, *(extra_args or [])], env=env)
+    process = subprocess.Popen([executable, *plan.args, *(extra_args or [])], env=env)
+    while True:
+        try:
+            return process.wait()
+        except KeyboardInterrupt:
+            # Ctrl+C is for the agent, for example to stop an answer.
+            continue
 
 
 # --------------------------------------------------------------------------- #

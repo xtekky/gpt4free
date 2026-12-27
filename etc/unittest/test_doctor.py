@@ -63,6 +63,13 @@ class TestDoctor(unittest.TestCase):
         self.assertEqual(exit_code(report), 0)
         self.assertEqual(exit_code(report, strict=True), 1)
 
+    def test_shared_packages_do_not_make_an_extra_partial(self):
+        # Pillow and BeautifulSoup came with the complete "gui" extra.
+        report = self.report(present=ALL_CORE | {"flask", "werkzeug", "bs4", "PIL"})
+        self.assertEqual(self.check(report, "extra.gui").status, "ok")
+        for extra in ("search", "image", "files", "tray"):
+            self.assertEqual(self.check(report, f"extra.{extra}").status, "info", extra)
+
     def test_broken_registry_is_error(self):
         for registry in (
             ([], []),

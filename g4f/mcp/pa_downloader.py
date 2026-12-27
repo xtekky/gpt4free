@@ -27,7 +27,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import List, Optional
-from urllib.request import Request, urlopen
+from urllib.request import ProxyHandler, Request, build_opener, urlopen
 from urllib.error import URLError, HTTPError
 
 from .. import debug
@@ -70,8 +70,8 @@ AUTO_DOWNLOAD_INTERVAL: float = 6 * 60 * 60  # 6 hours
 
 
 def _get_proxy() -> Optional[str]:
-    """Return the configured proxy URL, if any."""
-    return os.environ.get("G4F_PROXY") or os.environ.get("HTTPS_PROXY") or None
+    """Return the proxy of g4f, if any. urllib reads HTTPS_PROXY itself."""
+    return os.environ.get("G4F_PROXY") or None
 
 
 def _github_request(
@@ -88,12 +88,14 @@ def _github_request(
     }
     req = Request(url, headers=headers)
     proxy = _get_proxy()
-    if proxy:
-        # urllib supports HTTPS proxies via environment variables only; set them
-        # for the duration of the call.
-        os.environ.setdefault("HTTPS_PROXY", proxy)
-        os.environ.setdefault("HTTP_PROXY", proxy)
-    data: bytes = urlopen(req, timeout=timeout).read()
+    # Only for this request: the environment is shared with all providers.
+    open_url = (
+        build_opener(ProxyHandler({"http": proxy, "https": proxy})).open
+        if proxy
+        else urlopen
+    )
+    with open_url(req, timeout=timeout) as response:
+        data: bytes = response.read()
     return data
 
 
@@ -152,6 +154,26 @@ def _workspace_target(directory: Optional[str] = None) -> Path:
     return target
 
 
+def _write_file(dest: Path, content: bytes) -> bool:
+    """Write *content* at once, and only when it is new.
+
+    A running server loads providers again when their file changes, and must
+    not see half of a file.
+    """
+    try:
+        if dest.read_bytes() == content:
+            return False
+    except OSError:
+        pass
+    temporary = dest.with_name(f".{dest.name}.{os.getpid()}.tmp")
+    try:
+        temporary.write_bytes(content)
+        os.replace(temporary, dest)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return True
+
+
 def _read_deleted_manifest(target: Path) -> bytes:
     """Return the local deletion manifest, or empty bytes if absent."""
     try:
@@ -179,7 +201,7 @@ def _remove_deleted_files(target: Path, content: bytes) -> None:
         except ValueError:
             debug.error(f"pa-providers: refusing to delete outside workspace: {name}")
             continue
-        if candidate == target / DELETED_FILE or not candidate.is_file():
+        if candidate == root / DELETED_FILE or not candidate.is_file():
             continue
         try:
             candidate.unlink()
@@ -232,7 +254,7 @@ def run_pa_download(
 
     pending = []
     for name in names:
-        if not _is_pa_file(name):
+        if not _is_pa_file(name) or Path(name).name != name:
             continue
         dest = target / name
         if dest.exists() and not force:
@@ -241,6 +263,7 @@ def run_pa_download(
         pending.append((name, dest))
 
     total_size = 0
+    checked = False
 
     # Network requests run concurrently; handling results in submission order
     # keeps output and the returned list stable for callers.
@@ -259,16 +282,17 @@ def run_pa_download(
                 deleted_manifest = content
                 continue
             try:
-                dest.write_bytes(content)
-                written.append(dest)
-                total_size += len(content)
+                checked = True
+                if _write_file(dest, content):
+                    written.append(dest)
+                    total_size += len(content)
             except OSError as e:
                 debug.error(f"pa-providers: failed to write {name}:", e)
 
     _remove_deleted_files(target, deleted_manifest)
 
-    print(f"pa-providers: downloaded {len(written)} file(s) ({total_size/1e3} kb) from {repo}@{ref}")
-    if written:
+    print(f"pa-providers: downloaded {len(written)} new or changed file(s) ({total_size/1e3} kb) from {repo}@{ref}")
+    if checked:
         # Touch the auto-download marker so the startup path does not re-download
         # immediately after an explicit `g4f pa download`.
         try:
@@ -340,9 +364,9 @@ def _should_auto_download(workspace: Path) -> bool:
         with open(marker, "r") as f:
             timestamp = float(f.read().strip() or "0")
         age = time.time() - timestamp
-    except OSError:
+    except (OSError, ValueError):
         return True
-    return age >= AUTO_DOWNLOAD_INTERVAL
+    return not 0 <= age < AUTO_DOWNLOAD_INTERVAL
 
 
 def auto_download_pa_providers(
@@ -365,7 +389,8 @@ def auto_download_pa_providers(
         return []
 
     try:
-        workspace = get_workspace_dir()
+        # The marker is beside the files.
+        workspace = _workspace_target()
     except Exception as e:
         debug.error("pa-providers: workspace unavailable, skipping auto-download:", e)
         return []

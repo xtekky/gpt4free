@@ -221,13 +221,36 @@ async def to_async_iterator(iterator: Any) -> AsyncIterator[Any]:
         yield iterator
         return
     if hasattr(iterator, "__aiter__"):
-        async for item in iterator:
-            yield item
+        try:
+            async for item in iterator:
+                yield item
+        finally:
+            # "async for" does not close the generator when it is left early.
+            if hasattr(iterator, "aclose"):
+                await iterator.aclose()
     elif is_coroutine(iterator):
         yield await iterator
     else:
         for item in iterator:
             yield item
+
+
+async def iterate_in_thread(iterator: Any) -> AsyncIterator[Any]:
+    """Yield from a blocking iterator without blocking the event loop."""
+    iterator = iter(iterator)
+    done = object()
+    try:
+        while True:
+            item = await to_thread(next, iterator, done)
+            if item is done:
+                break
+            yield item
+    finally:
+        if hasattr(iterator, "close"):
+            try:
+                iterator.close()
+            except ValueError:
+                pass  # Cancelled while the thread still waits for the next item.
 
 
 async def to_thread(func: Callable[..., T], /, *args: Any, **kwargs: Any) -> T:

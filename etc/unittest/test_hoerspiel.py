@@ -94,6 +94,41 @@ class TestHoerspielParsing(unittest.TestCase):
         self.assertEqual([line.type for line in script.lines], ["direction", "dialogue", "pause"])
         self.assertEqual(script.roles["ADA"].voice, "en-US-AriaNeural")
 
+    def test_speaker_names_in_any_script(self):
+        script = parse_script(
+            "@lang uk-UA\nОПОВІДАЧ: Була ніч.\nОЛЕНА (пошепки): Чуєш?\nŁUKASZ: Tak.\n"
+        )
+        self.assertEqual(
+            [(line.speaker, line.text) for line in script.lines],
+            [("ОПОВІДАЧ", "Була ніч."), ("ОЛЕНА", "Чуєш?"), ("ŁUKASZ", "Tak.")],
+        )
+        assign_voices(script)
+        self.assertTrue(script.roles["ОЛЕНА"].voice.startswith("uk-UA-"))
+
+    def test_text_lines_in_a_dict_script_share_its_roles(self):
+        script = parse_script_data(
+            {
+                "language": "en-US",
+                "roles": {"ADA": "en-US-AriaNeural"},
+                "lines": ["ADA: Hello.", "[Pause 2s]", "BEN: Hi."],
+            }
+        )
+        self.assertEqual([line.type for line in script.lines], ["dialogue", "pause", "dialogue"])
+        assign_voices(script)
+        self.assertEqual(script.roles["ADA"].voice, "en-US-AriaNeural")
+        self.assertTrue(script.roles["BEN"].voice)
+        self.assertNotEqual(script.roles["BEN"].voice, script.roles["ADA"].voice)
+
+    def test_invalid_dict_scripts_are_script_errors(self):
+        line = {"speaker": "ADA", "text": "Hello."}
+        for data in (
+            {"roles": "ADA", "lines": [line]},
+            {"roles": {"ADA": 5}, "lines": [line]},
+            {"lines": [line, {"pause": "long"}]},
+        ):
+            with self.assertRaises(HoerspielError, msg=data):
+                parse_script_data(data)
+
     def test_paid_provider_rejected(self):
         with self.assertRaises(HoerspielError):
             parse_script("@role ANNA provider=ElevenLabs\nANNA: Hallo.\n")
@@ -113,6 +148,13 @@ class TestHoerspielVoices(unittest.TestCase):
         self.assertEqual(len(voices), len(set(voices)))
         self.assertEqual(script.roles["ANNA"].voice, "de-DE-KatjaNeural")
         self.assertTrue(script.roles["BEN"].voice.startswith("de-DE-"))
+
+
+    def test_language_without_a_pool_is_not_read_in_english(self):
+        script = assign_voices(parse_script("@lang hu-HU\nANNA: Jó napot.\n"))
+        self.assertIsNone(script.roles["ANNA"].voice)
+        script = assign_voices(parse_script("ANNA: Hello.\n"))
+        self.assertTrue(script.roles["ANNA"].voice.startswith("en-"))
 
 
 class TestHoerspielGenerate(unittest.TestCase):

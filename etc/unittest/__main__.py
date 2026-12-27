@@ -12,10 +12,12 @@ from .client import *
 from .image_client import *
 from .include import *
 from .retry_provider import *
+from .test_provider_base import *
 from .thinking import *
 from .web_search import *
 from .models import *
 from .mcp import *
+from .test_mcp_connection import *
 from .tool_support_provider import *
 from .config_provider import *
 from .test_config_routing import *
@@ -129,6 +131,7 @@ from .test_lazy_imports import *
 from .test_desktop_install import *
 from .test_discord_bot import *
 from .test_files import *
+from .test_media_and_search import *
 from .test_install_sh import *
 from .test_minimax import *
 from .test_optimize_request import *
@@ -150,6 +153,7 @@ from .test_sandbox_images import *
 from .test_sandbox_menu import *
 from .test_sandbox_settings import *
 from .test_tool_loop_detection import *
+from .test_terminal_and_gateway import *
 from .test_tool_support_enhanced import *
 from .test_cache_control_models_refresh import *
 try:

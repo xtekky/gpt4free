@@ -19,6 +19,9 @@ half its calls can never outrank a reliable one just by being fast.
 Set ``G4F_DISABLE_HEALTH_SCORING`` to ``1``, ``true``, ``yes`` or ``on``
 (case-insensitive) to disable scoring (score always neutral).
 Tune responsiveness with ``G4F_HEALTH_ALPHA`` (0..1, default 0.3).
+Bad scores go back to neutral with time, so the provider is tried again:
+``G4F_HEALTH_HALF_LIFE`` is the time for half of the way in seconds
+(default 1800, ``0`` turns this off).
 """
 
 import math
@@ -28,6 +31,8 @@ import time
 from typing import Any, Iterable, Optional
 
 NEUTRAL_SCORE = 50.0
+#: Seconds after which a bad score is halfway back to neutral.
+DEFAULT_HALF_LIFE = 1800.0
 
 
 def _alpha() -> float:
@@ -38,6 +43,14 @@ def _alpha() -> float:
     if not math.isfinite(alpha):
         return 0.3
     return min(1.0, max(0.01, alpha))
+
+
+def _half_life() -> float:
+    try:
+        seconds = float(os.environ.get("G4F_HEALTH_HALF_LIFE", DEFAULT_HALF_LIFE))
+    except ValueError:
+        return DEFAULT_HALF_LIFE
+    return seconds if math.isfinite(seconds) else DEFAULT_HALF_LIFE
 
 
 def _disabled() -> bool:
@@ -117,6 +130,7 @@ class ProviderHealth:
                 return NEUTRAL_SCORE
             error_rate: float = entry["error_rate"]
             latency_ms: Optional[float] = entry["latency_ms"]
+            age = max(0.0, time.time() - entry["updated"])
         # Reliability: 100 at 0% errors, 0 at 100% errors (quadratic so a
         # few percent of errors barely hurt but 50% is already bad).
         reliability = 100.0 * (1.0 - error_rate) ** 2
@@ -127,7 +141,13 @@ class ProviderHealth:
             latency_score = 100.0 - 50.0 * math.log10(max(latency_ms, 1.0) / 200.0)
             latency_score = max(0.0, min(100.0, latency_score))
         # Latency only modulates reliability: failing fast is not healthy.
-        return float(round(reliability * (0.7 + 0.3 * latency_score / 100.0), 2))
+        score = reliability * (0.7 + 0.3 * latency_score / 100.0)
+        half_life = _half_life()
+        if score < NEUTRAL_SCORE and half_life > 0:
+            # A provider with a bad score gets no more requests, so it could
+            # never show that it works again: one failure was enough for that.
+            score = NEUTRAL_SCORE - (NEUTRAL_SCORE - score) * 0.5 ** (age / half_life)
+        return float(round(score, 2))
 
     @classmethod
     def order(cls, names: Iterable[str]) -> list[str]:

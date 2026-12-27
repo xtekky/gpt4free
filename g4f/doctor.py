@@ -237,16 +237,28 @@ def _dependency_checks(spec_finder: SpecFinder) -> List[Check]:
                          "installed": present, "version": version},
             )
         )
-    for extra, packages in OPTIONAL_EXTRAS.items():
-        states = {
+    states = {
+        extra: {
             distribution: spec_finder(import_name) is not None
             for distribution, import_name in packages
         }
-        installed = [name for name, present in states.items() if present]
-        missing = [name for name, present in states.items() if not present]
+        for extra, packages in OPTIONAL_EXTRAS.items()
+    }
+    # Extras share packages (Pillow comes with "gui", "image" and "tray"):
+    # what a complete extra has brought along does not make another one
+    # half installed.
+    complete = {
+        distribution
+        for packages_state in states.values()
+        if all(packages_state.values())
+        for distribution in packages_state
+    }
+    for extra, packages_state in states.items():
+        installed = [name for name, present in packages_state.items() if present]
+        missing = [name for name, present in packages_state.items() if not present]
         if not missing:
             status, message = "ok", f"g4f[{extra}] installed"
-        elif not installed:
+        elif complete.issuperset(installed):
             status = "info"
             message = f"g4f[{extra}] not installed (optional)"
         else:

@@ -3,8 +3,9 @@ from __future__ import annotations
 import json
 import re
 import inspect
+import types
 import typing
-from typing import Any, Callable, Dict, List, Optional, Union
+from typing import Any, Callable, Dict, List, Literal, Optional, Union
 
 
 def _py_type_to_json_type(py_type: Any) -> tuple[str, Optional[dict[str, Any]]]:
@@ -15,7 +16,11 @@ def _py_type_to_json_type(py_type: Any) -> tuple[str, Optional[dict[str, Any]]]:
     origin = typing.get_origin(py_type)
     args = typing.get_args(py_type)
 
-    if origin is Union:
+    if origin is Literal:
+        json_type, _ = _py_type_to_json_type(type(args[0]))
+        return json_type, {"enum": list(args)}
+
+    if origin is Union or origin is getattr(types, "UnionType", Union):  # "int | None"
         # Handle Optional[T] / Union[T, None]
         non_none = [a for a in args if a is not type(None)]
         if non_none:
@@ -64,7 +69,9 @@ def function_to_tool_def(func: Callable[..., Any]) -> dict[str, Any]:
 
     if sig:
         for p_name, param in sig.parameters.items():
-            if p_name in ("self", "cls"):
+            if p_name in ("self", "cls") or param.kind in (
+                inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD,
+            ):
                 continue
 
             py_type = hints.get(p_name, param.annotation)
@@ -206,8 +213,8 @@ def normalize_tool_calls(tool_calls: Any) -> list[dict[str, Any]]:
         name = None
         args: Any = {}
 
-        # 1. Standard OpenAI format
-        if tc.get("type") == "function" and isinstance(tc.get("function"), dict):
+        # 1. Standard OpenAI format, by some clients without the type
+        if isinstance(tc.get("function"), dict):
             fn = tc["function"]
             name = fn.get("name")
             args = fn.get("arguments", {})
@@ -593,6 +600,22 @@ def parse_tool_calls_from_text(content: str, tool_names: Optional[list[str]] = N
         calls = _extract_calls_from_json_obj(parsed_json)
         if calls:
             return filter_tool_calls_by_names(calls, tool_names)
+
+    # Text around the call can have braces as well: try each of them.
+    decoder = json.JSONDecoder()
+    end = 0
+    for m in list(re.finditer(r"[{\[]", raw_text))[:200]:
+        if m.start() < end:
+            continue
+        try:
+            parsed_json, end = decoder.raw_decode(raw_text, m.start())
+        except (ValueError, RecursionError):
+            continue
+        calls = filter_tool_calls_by_names(
+            _extract_calls_from_json_obj(parsed_json), tool_names
+        )
+        if calls:
+            return calls
 
     return []
 

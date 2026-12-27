@@ -168,8 +168,8 @@ def _user_templates(directory: Path) -> Dict[str, PromptTemplate]:
         if not _NAME_RE.match(name) or ".." in name:
             continue
         try:
-            text = path.read_text(encoding="utf-8")
-        except OSError:
+            text = path.read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeDecodeError):
             continue
         found[name] = PromptTemplate(
             name=name,
