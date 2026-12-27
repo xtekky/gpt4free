@@ -842,6 +842,27 @@ def window_args(headless: bool, window: str = "normal") -> list[str]:
     return []
 
 
+def offscreen_window() -> bool:
+    """True when the visible browser must not take OS focus (#3639).
+
+    Placement alone doesn't stop focus stealing: creating/activating a
+    target raises the window. Callers skip Target.activateTarget and
+    create targets in the background in this mode; the page only needs
+    to *look* focused, which Emulation.setFocusEmulationEnabled gives
+    without OS activation.
+    """
+    return BrowserConfig.window == "offscreen" and not BrowserConfig.headless
+
+
+def create_target_params(url: str = "about:blank") -> dict[str, Any]:
+    """Target.createTarget params; background in offscreen mode so a new
+    tab doesn't raise/activate the window (#3639)."""
+    params: dict[str, Any] = {"url": url}
+    if offscreen_window():
+        params["background"] = True
+    return params
+
+
 def get_shared_browser(
     host: str,
     preferred_port: Optional[int],
@@ -1654,7 +1675,7 @@ class CDPSession:
             # (target_id may already be set when /json/new answered without
             # a webSocketDebuggerUrl.)
             if not self.target_id:
-                result = await self.call("Target.createTarget", url="about:blank")
+                result = await self.call("Target.createTarget", **create_target_params())
                 self.target_id = result.get("targetId")
                 if not self.target_id:
                     raise RuntimeError("Target.createTarget returned no targetId")
@@ -1678,6 +1699,11 @@ class CDPSession:
         )
 
         # Enable essential domains — tolerate servers that lack some of them.
+        # Page looks focused without OS activation (offscreen, #3639).
+        try:
+            await self.call("Emulation.setFocusEmulationEnabled", enabled=True)
+        except Exception as e:
+            debug.log(f"CDP: focus emulation not supported: {e}")
         for method in ("Page.enable", "DOM.enable", "Runtime.enable", "Network.enable"):
             try:
                 debug.log(f"CDP: enabling {method}")
@@ -2619,8 +2645,16 @@ return (
         """Execute a sequence of anti-detect actions to bypass Cloudflare Turnstile."""
         import random
 
-        # 1. Force the tab to be active
-        if self.target_id:
+        # 1. Force the tab to be active — unless offscreen, where
+        # activating steals OS focus from the user's apps (#3639).
+        # CDP input events don't need OS focus; focus emulation keeps
+        # document.hasFocus() true for Turnstile.
+        if offscreen_window():
+            try:
+                await self.call("Emulation.setFocusEmulationEnabled", enabled=True)
+            except Exception:
+                pass
+        elif self.target_id:
             try:
                 await self.call("Target.activateTarget", targetId=self.target_id)
             except Exception:

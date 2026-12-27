@@ -156,6 +156,26 @@ class TestGeminiProClaims(unittest.TestCase):
             if "GeminiPro" in providers and name != "auto":
                 self.assertIn(providers["GeminiPro"], allowed, name)
 
+    def test_free_helium_models_in_fallback(self):
+        # Free catalog https://g4f.space/api/gemini/v1/models
+        # probed live 2026-12-26 (25 ids): the only ids missing
+        # from the fallback list were the two Helium models.
+        for name in ("gemini-helium", "gemini-4-helium"):
+            self.assertIn(f"models/{name}", GeminiPro.fallback_models)
+            self.assertEqual(
+                ProviderRouter.match_model(
+                    GeminiPro, name, GeminiPro.fallback_models
+                ),
+                f"models/{name}",
+            )
+        self.assertEqual(
+            GeminiPro.fallback_models, sorted(GeminiPro.fallback_models)
+        )
+        self.assertEqual(
+            len(GeminiPro.fallback_models),
+            len(set(GeminiPro.fallback_models)),
+        )
+
     def test_fallback_models_are_catalog_ids(self):
         self.assertTrue(GeminiPro.fallback_models)
         for model_id in GeminiPro.fallback_models:

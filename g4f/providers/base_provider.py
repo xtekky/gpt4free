@@ -430,6 +430,8 @@ class AsyncGeneratorProvider(AbstractProvider):
 
 class ProviderModelMixin:
     default_model: Optional[str] = None
+    default_image_model: Optional[str] = None
+    default_vision_model: Optional[str] = None
     models: list[str] = []
     model_aliases: Optional[dict[str, Union[str, list[str]]]] = None
     models_count: dict[str, Any] = {}
@@ -442,7 +444,12 @@ class ProviderModelMixin:
     models_tags: Optional[dict[str, list[str]]] = None
 
     @classmethod
-    def get_models(cls, *, api_key: Optional[str] = None, **kwargs: Any) -> list[str]:
+    # Catalogues are dict[str, Any] for template providers and
+    # list[str] elsewhere; annotating only list[str] made pyaot's
+    # Any-conversion check raise on the dict in the native binary.
+    def get_models(
+        cls, *, api_key: Optional[str] = None, **kwargs: Any
+    ) -> dict[str, Any] | list[str]:
         if not cls.models and cls.default_model is not None:
             cls.models = [cls.default_model]
         if not cls.models_loaded and hasattr(cls, "get_cache_file"):
@@ -517,6 +524,8 @@ def get_model_tags(
     for tag in MODEL_CAPABILITY_TAGS:
         capability_models = getattr(provider, f"{tag}_models", None)
         if capability_models and model_id in capability_models:
+            add(tag)
+        if model_id and model_id == getattr(provider, f"default_{tag}_model", None):
             add(tag)
 
     for tag in (getattr(provider, "models_tags", None) or {}).get(model_id, []):

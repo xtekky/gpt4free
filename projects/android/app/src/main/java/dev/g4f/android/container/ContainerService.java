@@ -150,10 +150,14 @@ public final class ContainerService extends Service {
         autoStartServices();
     }
 
+    private String notInstalledMessage() {
+        return manager == null ? "Container unavailable" : manager.installProblem();
+    }
+
     public String stateText() {
         if (manager == null) return "Container unavailable";
         if (installing) return "Installing container…";
-        if (!manager.isInstalled()) return "Debian container not installed";
+        if (!manager.isInstalled()) return notInstalledMessage();
         if (provisioningError != null) return provisioningError;
         if (!manager.isProvisioned()) return "Provisioning gpt4free…";
         if (servicesStopped) return "Container stopped — tap API or Desktop to start";
@@ -221,6 +225,13 @@ public final class ContainerService extends Service {
      *  lives next to the scripts in the app's files dir, so it survives and
      *  can be pulled with adb or shown later. `pipefail` keeps the script's
      *  exit status instead of tee's. */
+    /** Desktop output goes to desktop.log (truncated per start) so a
+     *  failure can show its actual last lines instead of just exit 1. */
+    private static String loggedDesktopScript() {
+        return "bash -o pipefail -c 'bash /g4f-scripts/start-desktop.sh"
+                + " 2>&1 | tee /g4f-scripts/desktop.log'";
+    }
+
     private static String loggedScript(String script) {
         String log = "/g4f-scripts/" + script.replace(".sh", ".log");
         return "bash -o pipefail -c 'bash /g4f-scripts/" + script
@@ -293,7 +304,7 @@ public final class ContainerService extends Service {
 
     public int newSession(String kind) {
         if (manager == null || !manager.isInstalled()) {
-            throw new IllegalStateException("Install the container first");
+            throw new IllegalStateException(notInstalledMessage());
         }
         if (isProvisioningRunning()) {
             throw new IllegalStateException("Setup is still running; wait before starting a session");
@@ -304,7 +315,7 @@ public final class ContainerService extends Service {
                 return startSession("api", ContainerManager.refreshDependenciesShell()
                         + "; bash /g4f-scripts/start-api.sh");
             case "desktop":
-                return startSession("desktop", "bash /g4f-scripts/start-desktop.sh");
+                return startSession("desktop", loggedDesktopScript());
             case "setup":
                 return startSession("setup", loggedScript("provision-base.sh"));
             case "shell":
@@ -321,7 +332,7 @@ public final class ContainerService extends Service {
      *  TerminalSession posts callbacks on the main thread. */
     public void listStoreTools(final StoreListCallback callback) {
         if (manager == null || !manager.isInstalled()) {
-            callback.onError("Install the container first");
+            callback.onError(notInstalledMessage());
             return;
         }
         if (isProvisioningRunning()) {
@@ -373,7 +384,7 @@ public final class ContainerService extends Service {
             throw new IllegalArgumentException("Invalid tool name");
         }
         if (manager == null || !manager.isInstalled()) {
-            throw new IllegalStateException("Install the container first");
+            throw new IllegalStateException(notInstalledMessage());
         }
         if (isProvisioningRunning()) {
             throw new IllegalStateException("Setup is still running; wait before installing");
@@ -403,7 +414,7 @@ public final class ContainerService extends Service {
 
     public int updateSystem() {
         if (manager == null || !manager.isInstalled()) {
-            throw new IllegalStateException("Install the container first");
+            throw new IllegalStateException(notInstalledMessage());
         }
         if (isProvisioningRunning()) {
             throw new IllegalStateException("Setup is still running; wait before updating");
@@ -422,7 +433,7 @@ public final class ContainerService extends Service {
             throw new IllegalArgumentException("Invalid command name");
         }
         if (manager == null || !manager.isInstalled()) {
-            throw new IllegalStateException("Install the container first");
+            throw new IllegalStateException(notInstalledMessage());
         }
         if (isProvisioningRunning()) {
             throw new IllegalStateException("Setup is still running; wait before using a command");
@@ -459,6 +470,12 @@ public final class ContainerService extends Service {
                         String message = stopped
                                 ? label + " stopped"
                                 : label + " exited with code " + exitCode;
+                        if (!stopped && exitCode != 0 && "desktop".equals(label)
+                                && manager != null) {
+                            String tail = manager.desktopLogTail();
+                            if (!tail.isEmpty()) message += ": " + tail;
+                            provisioningError = message;
+                        }
                         Log.i(TAG, message);
                         notifyProgress(message);
                         // A failed setup must not leave the UI saying

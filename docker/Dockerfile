@@ -74,8 +74,8 @@ RUN set -eux; \
     install -m 0755 "$(find /tmp/g4f-go -type f -name g4f-go | head -1)" /usr/local/bin/g4f-go; \
     rm -rf /tmp/g4f-go /tmp/g4f-go.zip; \
     g4f-go install -e /app[slim]; \
-    ln -sf "${G4F_CONFIG_DIR}/python-embed/python-home/bin/python3.15" /usr/local/bin/python3; \
-    ln -sf "${G4F_CONFIG_DIR}/python-embed/python-home/bin/python3.15" /usr/local/bin/python; \
+    ln -sf "${G4F_CONFIG_DIR}/python-embed/python-home/bin/python3" /usr/local/bin/python3; \
+    ln -sf "${G4F_CONFIG_DIR}/python-embed/python-home/bin/python3" /usr/local/bin/python; \
     ln -sf "${G4F_CONFIG_DIR}/python-embed/python-home/bin/pip3" /usr/local/bin/pip3; \
     ln -sf "${G4F_CONFIG_DIR}/python-embed/python-home/bin/pip3" /usr/local/bin/pip; \
     chmod -R a+rX "${G4F_CONFIG_DIR}"; \

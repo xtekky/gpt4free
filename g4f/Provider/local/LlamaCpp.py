@@ -28,6 +28,50 @@ def android_local_llm() -> Any:
         return None
 
 
+def get_socket_path() -> Optional[str]:
+    """Unix socket of the app-owned llama-server (Android container).
+
+    The container backend cannot use Chaquopy's Java bridge and nothing
+    listens on the TCP port there; the app bind-mounts its llama socket
+    directory into the container and sets LLAMACPP_SOCKET.
+    """
+    return os.environ.get("LLAMACPP_SOCKET") or None
+
+
+def get_socket_model() -> str:
+    return os.environ.get("LLAMACPP_MODEL") or "qwen3-0.6b"
+
+
+def _trigger_android_start() -> None:
+    """Ask the Android app (mobile MCP) to start llama-server.
+
+    Non-blocking on the Java side: the model download runs in the
+    background, the caller polls the socket health endpoint.
+    """
+    import urllib.request
+
+    url = os.environ.get("G4F_MOBILE_MCP_URL", "http://127.0.0.1:1338/mcp")
+    body = json.dumps({
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "startLocalLlm", "arguments": {}},
+    }).encode()
+    request = urllib.request.Request(
+        url, data=body,
+        headers={"Content-Type": "application/json", "Accept": "application/json"},
+        method="POST",
+    )
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(request, timeout=15) as response:
+        payload = json.loads(response.read().decode())
+    result = payload.get("result") or {}
+    structured = result.get("structuredContent") or {}
+    if structured.get("available") is False or str(
+            structured.get("status", "")).startswith("error:"):
+        raise RuntimeError(
+            "llama-server not available in this app build: "
+            + str(structured.get("status") or "unknown"))
+
+
 def get_base_url() -> str:
     """The OpenAI-compatible base URL of the local llama.cpp llama-server.
 
@@ -72,6 +116,10 @@ class LlamaCpp(OpenaiTemplate):
             cls.models = [str(local_llm.MODEL_NAME)]
             cls.default_model = cls.models[0]
             return cls.models
+        if get_socket_path():
+            cls.models = [get_socket_model()]
+            cls.default_model = cls.models[0]
+            return cls.models
         timeout = kwargs.pop("timeout", 2)
         try:
             models = super().get_models(api_key=api_key, timeout=timeout, **kwargs)
@@ -91,11 +139,16 @@ class LlamaCpp(OpenaiTemplate):
         **kwargs: Any,
     ) -> AsyncResult:
         local_llm = android_local_llm()
-        if local_llm is None:
-            async for chunk in super().create_async_generator(model, messages, stream=stream, **kwargs):
+        if local_llm is not None:
+            async for chunk in cls._android_generator(local_llm, model, messages, **kwargs):
                 yield chunk
             return
-        async for chunk in cls._android_generator(local_llm, model, messages, **kwargs):
+        socket_path = get_socket_path()
+        if socket_path:
+            async for chunk in cls._socket_generator(socket_path, messages, **kwargs):
+                yield chunk
+            return
+        async for chunk in super().create_async_generator(model, messages, stream=stream, **kwargs):
             yield chunk
 
     @classmethod
@@ -115,9 +168,52 @@ class LlamaCpp(OpenaiTemplate):
         socket_path = str(start.result())
         if shown:
             yield Reasoning(status="")
+        async for chunk in cls._unix_generator(
+                socket_path, str(local_llm.MODEL_NAME), messages, **kwargs):
+            yield chunk
+
+    @classmethod
+    async def _socket_generator(cls, socket_path: str, messages: Messages,
+                                **kwargs: Any) -> AsyncResult:
+        """Container path: trigger the app's llama-server, wait, stream."""
+        import aiohttp
+
+        await asyncio.to_thread(_trigger_android_start)
+        shown = None
+        deadline = asyncio.get_running_loop().time() + 600
+        while True:
+            try:
+                connector = aiohttp.UnixConnector(path=socket_path)
+                timeout = aiohttp.ClientTimeout(total=5)
+                async with aiohttp.ClientSession(
+                        connector=connector, timeout=timeout) as session:
+                    async with session.get("http://localhost/health") as response:
+                        if response.status == 200:
+                            break
+            except Exception:
+                pass
+            if asyncio.get_running_loop().time() > deadline:
+                raise RuntimeError(
+                    "llama-server did not start (model download or server "
+                    "start failed; see llama-server.log in the app data)")
+            label = "Starting the local model (first use downloads it)"
+            if label != shown:
+                shown = label
+                yield Reasoning(status=label)
+            await asyncio.sleep(1)
+        if shown:
+            yield Reasoning(status="")
+        async for chunk in cls._unix_generator(
+                socket_path, get_socket_model(), messages, **kwargs):
+            yield chunk
+
+    @classmethod
+    async def _unix_generator(cls, socket_path: str, model_name: str,
+                              messages: Messages, **kwargs: Any) -> AsyncResult:
+        import aiohttp
 
         body = {
-            "model": str(local_llm.MODEL_NAME),
+            "model": model_name,
             "messages": messages,
             "stream": True,
             "stream_options": {"include_usage": True},

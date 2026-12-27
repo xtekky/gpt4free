@@ -57,6 +57,44 @@ ATOM = """<?xml version="1.0" encoding="utf-8"?>
 </feed>
 """
 
+# Blogger-style entry: comment and edit links come before the page link.
+ATOM_MANY_LINKS = """<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Blog</title>
+  <link rel="self" type="application/atom+xml" href="https://blog.example.com/feeds/posts/default"/>
+  <link rel="alternate" type="text/html" href="https://blog.example.com/"/>
+  <entry>
+    <id>tag:blog.example.com,2024:post-1</id>
+    <title>Post</title>
+    <link rel="replies" type="application/atom+xml" href="https://blog.example.com/feeds/1/comments/default"/>
+    <link rel="edit" type="application/atom+xml" href="https://blog.example.com/feeds/posts/default/1"/>
+    <link rel="alternate" type="text/html" href="https://blog.example.com/2024/03/post.html"/>
+    <updated>2024-03-01T10:00:00Z</updated>
+  </entry>
+  <entry>
+    <id>tag:blog.example.com,2024:post-2</id>
+    <title>Only a comments link</title>
+    <link rel="replies" href="https://blog.example.com/feeds/2/comments/default"/>
+    <updated>2024-02-01T10:00:00Z</updated>
+  </entry>
+</feed>
+"""
+
+# WordPress-style channel: <atom:link rel="self"> comes before <link>.
+RSS_ATOM_SELF_LINK = """<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>WordPress Blog</title>
+    <atom:link href="https://wp.example.com/feed/" rel="self" type="application/rss+xml"/>
+    <link>https://wp.example.com</link>
+    <item>
+      <title>Hello</title>
+      <link>https://wp.example.com/hello/</link>
+    </item>
+  </channel>
+</rss>
+"""
+
 
 class TestCatalog(unittest.TestCase):
     def test_free_apis_are_available_without_keys(self):
@@ -117,6 +155,23 @@ class TestFeeds(unittest.TestCase):
         self.assertEqual(item["link"], "https://example.com/atom-entry")
         self.assertEqual(item["author"], "Ada")
         self.assertTrue(item["published"].startswith("2024-03-01T10:00:00"))
+
+    def test_atom_uses_alternate_link(self):
+        feed = parse_feed(ATOM_MANY_LINKS, "https://blog.example.com/feeds/posts/default")
+        self.assertEqual(feed["link"], "https://blog.example.com/")
+        self.assertEqual(
+            [item["link"] for item in feed["items"]],
+            [
+                "https://blog.example.com/2024/03/post.html",
+                # No page link: keep the first link as before.
+                "https://blog.example.com/feeds/2/comments/default",
+            ],
+        )
+
+    def test_rss_channel_link_skips_atom_self_link(self):
+        feed = parse_feed(RSS_ATOM_SELF_LINK, "https://wp.example.com/feed/")
+        self.assertEqual(feed["link"], "https://wp.example.com")
+        self.assertEqual(feed["items"][0]["link"], "https://wp.example.com/hello/")
 
     def test_feed_becomes_live_conversation_in_chronological_order(self):
         conversation = feed_to_conversation(parse_feed(RSS, "https://example.com/feed.xml"))
