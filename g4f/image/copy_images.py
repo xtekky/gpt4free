@@ -5,7 +5,6 @@ import time
 import asyncio
 import hashlib
 import base64
-from datetime import datetime
 from typing import Any, Optional, AsyncIterator
 from urllib.parse import quote
 from urllib.parse import urlparse
@@ -57,10 +56,24 @@ def get_source_url(image: str, default: Optional[str] = None) -> Optional[str]:
     return default
 
 
+def media_type_of(content_type: Optional[str]) -> str:
+    """The media type of a Content-Type header, without its parameters."""
+    return (content_type or "").split(";", 1)[0].strip().lower()
+
+
 def update_filename(response: Any, filename: str) -> str:
-    date = response.headers.get("last-modified", response.headers.get("date"))
-    timestamp = datetime.strptime(date, "%a, %d %b %Y %H:%M:%S %Z").timestamp()
-    return str(int(timestamp)) + "_" + filename.split("_", maxsplit=1)[-1]
+    # Loaded here: ``import g4f`` imports this module.
+    from email.utils import parsedate_to_datetime
+
+    timestamp = int(time.time())
+    for header in ("last-modified", "date"):
+        try:
+            timestamp = int(parsedate_to_datetime(response.headers[header]).timestamp())
+            break
+        except (KeyError, TypeError, ValueError):
+            # Missing or not a date.
+            continue
+    return str(timestamp) + "_" + filename.split("_", maxsplit=1)[-1]
 
 
 async def save_response_media(
@@ -89,6 +102,7 @@ async def save_response_media(
                     content_type = mime
             response = b64data
 
+    content_type = media_type_of(content_type)
     extension = MEDIA_TYPE_MAP.get(content_type)
     if extension is None:
         raise ValueError(f"Unsupported media type: {content_type}")
@@ -215,15 +229,17 @@ async def copy_media(
                     not os.path.exists(target_path)
                     or os.lstat(target_path).st_size <= 0
                 ):
-                    if not is_safe_url(image):
+                    # Resolves the host name, which can take a while.
+                    if not await asyncio.to_thread(is_safe_url, image):
                         raise ValueError(f"Invalid or unsafe image url: {image}")
                     async with session.get(image, ssl=ssl) as response:
                         response.raise_for_status()
                         if target is None:
                             filename = update_filename(response, filename)
                             target_path = _safe_target(filename)
-                        media_type = response.headers.get(
-                            "content-type", "application/octet-stream"
+                        media_type = (
+                            media_type_of(response.headers.get("content-type"))
+                            or "application/octet-stream"
                         )
                         if media_type not in (
                             "application/octet-stream",
@@ -271,7 +287,7 @@ async def copy_media(
                     return uri, target_path
                 return uri
 
-            except (ClientError, IOError, OSError, ValueError) as e:
+            except (ClientError, asyncio.TimeoutError, OSError, ValueError) as e:
                 debug.error("Image copying failed:", e)
                 if target_path and os.path.exists(target_path):
                     os.unlink(target_path)

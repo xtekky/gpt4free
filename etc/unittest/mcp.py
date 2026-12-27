@@ -540,9 +540,10 @@ class TestFileSearchGlobTool(unittest.IsolatedAsyncioTestCase):
             ):
                 result = await FileSearchGlobTool().execute({"query": "**/*.js"})
         self.assertNotIn("error", result)
+        # "**/" also matches no folder at all, so the top folder is included.
         self.assertEqual(
             sorted(result["matches"]),
-            ["src/app.js", "src/nested/deep.js"],
+            ["provider.pa.js", "root.js", "src/app.js", "src/nested/deep.js"],
         )
 
     async def test_glob_search_accepts_snake_case_arguments(self):

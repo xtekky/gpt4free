@@ -54,6 +54,8 @@ from .test_cli_agent import *
 from .test_hoerspiel import *
 from .test_apply_patch import *
 from .test_office_files import *
+from .test_file_tools import *
+from .test_mcp_file_tools import *
 from .test_harness_opencode import *
 try:
     from .test_api_auth import *
@@ -61,6 +63,10 @@ except ImportError:
     pass
 try:
     from .test_api_error_shape import *
+except ImportError:
+    pass
+try:
+    from .test_api_media import *
 except ImportError:
     pass
 try:
