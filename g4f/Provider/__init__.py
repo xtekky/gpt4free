@@ -100,6 +100,7 @@ class ProviderLoader:
         "gTTS",
     ]
     extra = [
+        "AinestraCloud",
         "APIRoute",
         "AIHubMix",
         "BlazeAPI",
