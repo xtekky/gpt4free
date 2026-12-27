@@ -13,7 +13,7 @@ client = Client(
 messages = [{"role": "user", "content": "Hello"}]
 
 response = client.chat.completions.create(
-    model="gpt-3.5-turbo", messages=messages, stream=True
+    model="auto", messages=messages, stream=True
 )
 
 for message in response:
