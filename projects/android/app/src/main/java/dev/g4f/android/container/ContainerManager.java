@@ -216,19 +216,41 @@ public final class ContainerManager {
      *  a no-op (dpkg database present, binaries missing) exited 0 and
      *  read as "Desktop setup failed (exit 0)". Naming the missing
      *  piece makes that state actionable instead of contradictory.
-     *  File.exists() follows symlinks, so a broken/looping link counts
+     *  Links are followed inside the rootfs: a broken/looping link counts
      *  as missing here exactly as it would fail to exec. */
     public String desktopInstallProblem() {
         if (!new File(scripts, ".provisioned-desktop").exists()) {
             return "desktop not provisioned";
         }
-        if (!new File(rootfs, "usr/bin/Xvnc").exists()) {
+        if (!existsInRootfs(rootfs, "usr/bin/Xvnc")) {
             return "Xvnc missing (rootfs/usr/bin/Xvnc)";
         }
-        if (!new File(rootfs, "usr/bin/startxfce4").exists()) {
+        if (!existsInRootfs(rootfs, "usr/bin/startxfce4")) {
             return "startxfce4 missing (rootfs/usr/bin/startxfce4)";
         }
         return null;
+    }
+
+    /** Like File.exists(), but absolute links start at the rootfs.
+     *  Debian's alternatives are absolute links (Xvnc ->
+     *  /etc/alternatives/Xvnc -> /usr/bin/Xtigervnc). File.exists() looked
+     *  for /etc/alternatives on the phone, so every desktop installed by
+     *  apt was reported as "Desktop setup incomplete: Xvnc missing". */
+    static boolean existsInRootfs(File rootfs, String path) {
+        for (int links = 0; links < 20; links++) {
+            File file = new File(rootfs, path);
+            if (!isSymbolicLink(file)) return file.exists();
+            String target;
+            try {
+                target = Os.readlink(file.getAbsolutePath());
+            } catch (Exception e) {
+                return false;
+            }
+            int slash = path.lastIndexOf('/');
+            path = target.startsWith("/") || slash < 0
+                    ? target : path.substring(0, slash + 1) + target;
+        }
+        return false; // a loop
     }
 
     /** Last lines of the desktop session log, for error messages. */
@@ -311,7 +333,15 @@ public final class ContainerManager {
             if (desktopPrebuilt) {
                 listener.onProgress("Downloading prebuilt desktop overlay (" +
                         (catalog.desktopPrebuilt.bytes / (1024 * 1024)) + " MB)");
-                download(catalog.desktopPrebuilt, desktopArchive, listener);
+                try {
+                    download(catalog.desktopPrebuilt, desktopArchive, listener);
+                } catch (IOException error) {
+                    // The service installs the desktop with apt instead.
+                    Log.w("g4f-container", "Desktop overlay unavailable", error);
+                    listener.onProgress("Prebuilt desktop unavailable ("
+                            + error.getMessage() + "); installing it with apt");
+                    desktopPrebuilt = false;
+                }
             }
 
             listener.onProgress("Extracting Debian rootfs");
@@ -349,6 +379,7 @@ public final class ContainerManager {
             if (desktopPrebuilt) {
                 listener.onProgress("Extracting prebuilt desktop overlay");
                 extractTarGz(desktopArchive, rootfs, "");
+                desktopArchive.delete();
                 installNovncAssets();
                 writeFile(desktopMarker, "desktop provisioning complete\n");
             } else {
@@ -583,6 +614,7 @@ public final class ContainerManager {
                           ProgressListener listener) throws Exception {
         HttpURLConnection connection = null;
         InputStream source;
+        String verb = asset.url.startsWith("asset:") ? "Bundled " : "Downloaded ";
         // The v3 prebundle is generated into the APK assets at build time, so
         // installing it must not require a second multi-megabyte download.
         if (asset.url.startsWith("asset:")) {
@@ -619,7 +651,7 @@ public final class ContainerManager {
                     digest.update(buffer, 0, count);
                     total += count;
                     if (asset.bytes > 0 && total % (4 * 1024 * 1024) < buffer.length) {
-                        listener.onProgress("Bundled " + (total / (1024 * 1024)) + "/" +
+                        listener.onProgress(verb + (total / (1024 * 1024)) + "/" +
                                 (asset.bytes / (1024 * 1024)) + " MB");
                     }
                 }

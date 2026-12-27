@@ -74,12 +74,16 @@ public final class ContainerCatalog {
         String prebuiltAbi = g4f.optString("prebuilt_abi", "");
         prebuilt = (g4f.isNull("prebuilt") || !abiSupported(prebuiltAbi))
                 ? null : parseAsset(g4f.getJSONObject("prebuilt"));
-        desktopPrebuilt = g4f.isNull("desktop_prebuilt")
+        // Built on top of that overlay, so it is useless without it.
+        desktopPrebuilt = (prebuilt == null || g4f.isNull("desktop_prebuilt"))
                 ? null : parseAsset(g4f.getJSONObject("desktop_prebuilt"));
         basePackages = parseList(g4f.getJSONArray("base_packages"));
         desktopPackages = parseList(g4f.getJSONArray("desktop_packages"));
+        // Not the desktop overlay (null keeps the hash of older apps): its URL
+        // changes with every release, and a container that has the desktop, or
+        // does without it, must not be thrown away for that.
         fingerprint = fingerprint(rootfs, proot, libtalloc, libandroidShmem,
-                prebuilt, desktopPrebuilt);
+                prebuilt, null);
     }
 
     /** Bump when extraction semantics change, so containers extracted by
