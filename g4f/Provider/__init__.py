@@ -69,6 +69,7 @@ class ProviderLoader:
         "MetaAI",
         "MetaAIAccount",
         "Muse",
+        "MuseAPI",
         "Nvidia",
         "RelayRouter",
         "KiloCode",
@@ -177,6 +178,13 @@ class ProviderLoader:
                     actual_name = "AgentTools"
                 elif norm_name == "freeflow":
                     actual_name = "PiFreeflow"
+                elif norm_name in ("bonsai", "bonsai2", "webgpu", "chromeai"):
+                    # Client-side WebGPU providers of the chat UI. When a
+                    # request for one reaches the backend (WebGPU missing
+                    # in the Android WebView, so the UI cannot run it
+                    # locally), serve it with the on-device llama.cpp
+                    # model instead of "Provider not found".
+                    actual_name = "LlamaCpp"
                 else:
                     actual_name = cls._name_map().get(norm_name)
                 if actual_name and actual_name != name:
@@ -223,7 +231,7 @@ class ProviderLoader:
         elif name == "G4FSpace":
             from ..client.factory import AbstractClientFactory
             provider_cls = AbstractClientFactory.create_provider(
-                None, "default"
+                name, "default"
             )
             assert provider_cls is not None
             provider_cls.__name__ = name
@@ -240,6 +248,8 @@ class ProviderLoader:
                 module = "qwen.QwenCode"
             elif name in ["GithubCopilot"]:
                 module = "github.GithubCopilot"
+            elif name in ["MuseAPI"]:
+                module = "needs_auth.Muse"
             elif name in ["MiniMax", "HailuoAI"]:
                 module = "needs_auth.mini_max"
             elif name in ["OpenaiChat", "ChatGPT"]:

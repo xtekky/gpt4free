@@ -284,13 +284,17 @@ class IterListProvider(BaseRetryProvider):
 
     def get_providers(self, ignored: list[str] = []) -> list[Any]:
         resolved_providers: list[Any] = []
-        from ..Provider import __getattr__
+        from ..Provider import ProviderLoader
 
         for p in self.providers:
+            if p is None:
+                continue
             if isinstance(p, str):
                 try:
-                    p = __getattr__(p)
-                except AttributeError:
+                    p = ProviderLoader.from_name(p)
+                except ImportError:
+                    continue
+                if p is None:
                     continue
             if getattr(p, "__name__", "") not in ignored:
                 resolved_providers.append(p)

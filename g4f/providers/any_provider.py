@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import inspect
 import os
 import re
@@ -10,8 +9,9 @@ from ..image import is_data_an_audio
 from ..providers.retry_provider import IterListProvider, RotatedProvider
 from ..providers.config_provider import RouterConfig, ConfigModelProvider
 from ..providers.provider_router import ProviderRouter
+from ..providers.helper import _has_image_in_messages
 from ..errors import ModelNotFoundError, RetryProviderError
-from ..Provider import ProviderLoader, ProviderUtils, G4FSpace
+from ..Provider import ProviderLoader, ProviderUtils
 from .base_provider import (
     AsyncGeneratorProvider,
     ProviderModelMixin,
@@ -115,7 +115,11 @@ class AnyModelProviderMixin(ProviderModelMixin):
     video_models = video_models
     models_count = models_count
     models = list(model_map.keys())
-    model_map: dict[str, dict[str, str]] = model_map
+    # Values are a model name or, for alias-list providers
+    # (CohereForAI_C4AI_Command), a list of names to choose from.
+    # Annotating dict[str, str] made pyaot's Any-conversion check
+    # raise "expected str, got 'list'" on the native binary.
+    model_map: dict[str, dict[str, Any]] = model_map
     model_aliases = model_aliases
     parents: dict[str, list[str]] = parents
 
@@ -500,7 +504,7 @@ class DefaultProvider(AsyncGeneratorProvider, AnyModelProviderMixin):
         is_auto = not model or model == cls.default_model or model == "default"
         if is_auto:
             model = ""
-            has_image = False
+            has_image = _has_image_in_messages(messages)
             has_audio = False
             if not has_audio and media is not None:
                 for media_data, filename in media:
@@ -632,7 +636,7 @@ class DefaultProvider(AsyncGeneratorProvider, AnyModelProviderMixin):
             api_key=api_key,
             ignored=ignored,
         )
-        g4f_space: Any = G4FSpace
+        g4f_space: Any = ProviderLoader.from_name("G4FSpace")
 
         if len(providers) == 0 and cls.add_g4f_space:
             async for chunk in g4f_space.create_async_generator(
@@ -675,6 +679,8 @@ class AnyProvider(DefaultProvider):
 
 # Clean model names function
 def clean_name(name: str) -> str:
+    if not isinstance(name, str):
+        return ""
     name = name.split("/")[-1].split(":")[0].lower()
     # Date patterns
     name = re.sub(r"-\d{4}-\d{2}-\d{2}", "", name)

@@ -1186,6 +1186,9 @@ parents: dict[str, list[str]] = {
   "MetaAI": [
     "MetaAIAccount"
   ],
+  "Muse": [
+    "MuseAPI"
+  ],
   "Pollinations": [
     "PollinationsAudio",
     "PollinationsImage"

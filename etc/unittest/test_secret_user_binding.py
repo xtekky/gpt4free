@@ -25,6 +25,24 @@ from unittest import mock
 
 from g4f.mcp import pa_provider as pa
 
+# Optional dependencies of the encrypted/API flows below. The module
+# itself imports without them, so guard the tests that need them:
+# without the guards they error (not skip) in the minimum-requirements
+# CI job, which is why this file must declare them explicitly.
+try:
+    import cryptography  # noqa: F401
+
+    has_cryptography = True
+except ImportError:
+    has_cryptography = False
+
+try:
+    import fastapi  # noqa: F401
+
+    has_fastapi = True
+except ImportError:
+    has_fastapi = False
+
 
 class SecretStorageTestCase(unittest.TestCase):
     def setUp(self):
@@ -49,6 +67,7 @@ class TestSecretNamespaceBinding(SecretStorageTestCase):
         )
         self.assertTrue(result["saved"])
 
+    @unittest.skipUnless(has_cryptography, "cryptography is not installed")
     def test_bare_user_id_cannot_list_read_blob_or_delete(self):
         self.save_encrypted()
         self.assertEqual(pa.list_secret_conversations("alice"), [])
@@ -61,6 +80,7 @@ class TestSecretNamespaceBinding(SecretStorageTestCase):
             ["c1"],
         )
 
+    @unittest.skipUnless(has_cryptography, "cryptography is not installed")
     def test_wrong_secret_and_cross_user_are_denied(self):
         self.save_encrypted()
         for user_id, secret in (("alice", "wrong"), ("bob", "alice-secret")):
@@ -72,6 +92,7 @@ class TestSecretNamespaceBinding(SecretStorageTestCase):
                 )
                 self.assertFalse(pa.delete_secret_conversation(user_id, "c1", secret))
 
+    @unittest.skipUnless(has_cryptography, "cryptography is not installed")
     def test_legitimate_secret_flow_still_works(self):
         self.save_encrypted()
         conv = pa.get_secret_conversation("alice", "c1", "alice-secret")
@@ -80,6 +101,7 @@ class TestSecretNamespaceBinding(SecretStorageTestCase):
         self.assertTrue(pa.delete_secret_conversation("alice", "c1", "alice-secret"))
         self.assertEqual(pa.list_secret_conversations("alice", "alice-secret"), [])
 
+    @unittest.skipUnless(has_cryptography, "cryptography is not installed")
     def test_sanitisation_collision_is_separated(self):
         self.assertNotEqual(
             pa.get_secret_workspace_dir("alice@example.com", "s"),
@@ -122,6 +144,7 @@ class TestSecretNamespaceBinding(SecretStorageTestCase):
 
 
 class TestSecretRequestBinding(SecretStorageTestCase):
+    @unittest.skipUnless(has_cryptography, "cryptography is not installed")
     def test_poll_requires_creator_token_and_does_not_burn_secret(self):
         pa.save_secret_conversation("alice", {"id": "c1", "items": []}, "alice-secret")
         created = pa.create_secret_request("alice", "new-device")
@@ -143,6 +166,7 @@ class TestSecretRequestBinding(SecretStorageTestCase):
         )
         self.assertEqual(result["status"], "not_found")
 
+    @unittest.skipUnless(has_cryptography, "cryptography is not installed")
     def test_list_and_confirm_require_matching_secret(self):
         pa.save_secret_conversation("alice", {"id": "c1", "items": []}, "alice-secret")
         created = pa.create_secret_request("alice", "new-device")
@@ -192,6 +216,7 @@ class TestLegacyMigration(SecretStorageTestCase):
         )
         self.assertFalse(legacy.exists())
 
+    @unittest.skipUnless(has_cryptography, "cryptography is not installed")
     def test_encrypted_legacy_needs_the_secret_to_migrate(self):
         legacy = self.legacy_dir()
         (legacy / "conversations" / "c1.json").write_bytes(
@@ -213,6 +238,9 @@ class TestLegacyMigration(SecretStorageTestCase):
         self.assertIsNotNone(pa.get_secret_conversation("alice", "c1", "alice-secret"))
 
 
+@unittest.skipUnless(
+    has_fastapi and has_cryptography, "fastapi/cryptography not installed"
+)
 class TestSecretApiRoutes(SecretStorageTestCase):
     """End-to-end through the FastAPI routes (both header flows)."""
 

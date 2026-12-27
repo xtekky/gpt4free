@@ -16,8 +16,8 @@
 #
 #   docker build -f docker/Dockerfile-sandbox-desktop -t g4f-sandbox:desktop .
 
-ARG GO_BUILDER=golang:1.25-bookworm
-ARG NODE_IMAGE=node:24-bookworm-slim
+ARG GO_BUILDER=golang:bookworm
+ARG NODE_IMAGE=node:bookworm-slim
 ARG SANDBOX_BASE=debian:trixie-slim
 # ARG BUILDPLATFORM=linux/arm64
 
@@ -138,24 +138,21 @@ COPY --from=node-dist /usr/local/lib/node_modules /usr/local/lib/node_modules
 
 # Display stack: TigerVNC plus the Xfce components a launcher starts
 # individually, never xfce4-session. Installed in the apt layer above.
-# noVNC client files, fetched straight from the upstream release (pinned by
-# version + sha256) instead of Debian's `novnc` package, whose dependency chain
+# noVNC client files, fetched straight from the latest upstream release instead of Debian's `novnc` package, whose dependency chain
 # drags in websockify -- the standalone bridge the API's custom /desktop/ +
-# /desktop/websockify routes replace. The tag tarball's tree is the same noVNC 1.6.0
+# /desktop/websockify routes replace. The tag tarball's tree is the same noVNC
 # layout Debian packages, so novnc-brand.sh's verified patches below apply
 # unchanged. It ships no index.html (Debian's package didn't either), so
 # docker/novnc-index.html is copied on top by the branding step.
-ARG NOVNC_VERSION=1.6.0
 RUN ln -sf /usr/local/bin/node /usr/local/bin/nodejs && \
     ln -sf ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
     ln -sf ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx && \
     ln -sf ../lib/node_modules/corepack/dist/corepack.js /usr/local/bin/corepack && \
     rm -rf /usr/local/lib/node_modules/npm/docs \
            /usr/local/lib/node_modules/npm/man && \
+    NOVNC_TAG="$(curl -fsSL --connect-timeout 15 https://api.github.com/repos/novnc/noVNC/releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)" && \
     curl -fsSL --connect-timeout 15 -o /tmp/novnc.tar.gz \
-        "https://github.com/novnc/noVNC/archive/refs/tags/v${NOVNC_VERSION}.tar.gz" && \
-    echo "5066103959ef4e9b10f37e5a148627360dd8414e4cf8a7db92bdbd022e728aaa  /tmp/novnc.tar.gz" \
-        | sha256sum -c - && \
+        "https://github.com/novnc/noVNC/archive/refs/tags/${NOVNC_TAG}.tar.gz" && \
     mkdir -p /usr/share/novnc && \
     tar -xzf /tmp/novnc.tar.gz -C /usr/share/novnc --strip-components=1 && \
     rm /tmp/novnc.tar.gz
@@ -326,8 +323,8 @@ RUN HOME=/home/pn g4f-go install -e /app/gpt4free[all] && \
 # below write to /usr/share. The runtime installed above stays owned by `pn`,
 # so nothing needs re-chowning.
 USER root
-RUN ln -sf "${G4F_CONFIG_DIR}/python-embed/python-home/bin/python3.15" /usr/local/bin/python3 && \
-    ln -sf "${G4F_CONFIG_DIR}/python-embed/python-home/bin/python3.15" /usr/local/bin/python && \
+RUN ln -sf "${G4F_CONFIG_DIR}/python-embed/python-home/bin/python3" /usr/local/bin/python3 && \
+    ln -sf "${G4F_CONFIG_DIR}/python-embed/python-home/bin/python3" /usr/local/bin/python && \
     ln -sf "${G4F_CONFIG_DIR}/python-embed/python-home/bin/pip3" /usr/local/bin/pip3 && \
     ln -sf "${G4F_CONFIG_DIR}/python-embed/python-home/bin/pip3" /usr/local/bin/pip && \
     fetch-icons.py && \

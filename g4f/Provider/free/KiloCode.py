@@ -39,7 +39,7 @@ class KiloCode(OpenaiTemplate):
     default_vision_model = "openrouter/free"
     models_cache_by_auth = True
     models: dict[str, Any] = {}  # type: ignore[assignment]  # model details keyed by id
-    vision_models = []
+    vision_models = [default_vision_model]
     image_models = []
     models_count = {}
     _catalogues: dict[str, Any] = {}

@@ -169,7 +169,7 @@ def get_last_message(messages: Messages, prompt: Optional[str] = None) -> Option
         for message in messages[::-1]:
             content = to_string(message.get("content")).strip()
             if content:
-                prompt = content
+                return content
     return prompt
 
 
@@ -242,3 +242,13 @@ def concat_chunks(chunks: Iterable[Any]) -> str:
 
 def format_cookies(cookies: Cookies) -> str:
     return "; ".join([f"{k}={v}" for k, v in cookies.items()])
+
+
+def _has_image_in_messages(messages: Messages) -> bool:
+    for m in messages:
+        content = m.get("content")
+        if isinstance(content, list):
+            for c in content:
+                if isinstance(c, dict) and c.get("type") == "image_url":
+                    return True
+    return False

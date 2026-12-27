@@ -88,6 +88,21 @@ async def _on_request_end(session: ClientSession, trace_config_ctx: Any, params:
         )
 
 
+async def _on_request_headers_sent(session: ClientSession, trace_config_ctx: Any, params: Any) -> None:
+    tracker = getattr(trace_config_ctx, "tracker", None)
+    if tracker is not None:
+        tracker.headers = dict(params.headers)
+
+
+async def _on_request_chunk_sent(session: ClientSession, trace_config_ctx: Any, params: Any) -> None:
+    tracker = getattr(trace_config_ctx, "tracker", None)
+    if tracker is not None:
+        content_type = next((str(value) for key, value in tracker.headers.items()
+                             if key.lower() == "content-type"), "")
+        if not content_type.lower().startswith(("multipart/", "application/octet-stream")):
+            tracker.add_body_chunk(params.chunk)
+
+
 async def _on_request_exception(session: ClientSession, trace_config_ctx: Any, params: Any) -> None:
     tracker = getattr(trace_config_ctx, "tracker", None)
     if tracker is not None:
@@ -97,6 +112,8 @@ async def _on_request_exception(session: ClientSession, trace_config_ctx: Any, p
 def _outgoing_trace_config() -> TraceConfig:
     trace_config = TraceConfig()
     trace_config.on_request_start.append(_on_request_start)
+    trace_config.on_request_headers_sent.append(_on_request_headers_sent)
+    trace_config.on_request_chunk_sent.append(_on_request_chunk_sent)
     trace_config.on_request_end.append(_on_request_end)
     trace_config.on_request_exception.append(_on_request_exception)
     return trace_config

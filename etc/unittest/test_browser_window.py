@@ -35,3 +35,62 @@ class BrowserWindowTest(unittest.TestCase):
         with patch.dict(os.environ, {"G4F_BROWSER_WINDOW": "minimised"}):
             BrowserConfig.load_from_env()
         self.assertEqual(BrowserConfig.window, "normal")
+
+
+class OffscreenFocusTest(unittest.IsolatedAsyncioTestCase):
+    """#3639: offscreen must not steal OS focus."""
+
+    def setUp(self):
+        self.saved = (BrowserConfig.window, BrowserConfig.headless)
+
+    def tearDown(self):
+        BrowserConfig.window, BrowserConfig.headless = self.saved
+
+    def _session(self):
+        from g4f.requests.cdp import CDPSession
+
+        session = object.__new__(CDPSession)
+        session.target_id = "target-1"
+        calls = []
+
+        async def call(method, **params):
+            calls.append((method, params))
+            return {}
+
+        async def noop(*args, **kwargs):
+            return True
+
+        session.call = call
+        session.mouse_move = noop
+        session.click_turnstile_checkbox = noop
+        session.click = noop
+        session.evaluate_js = noop
+        return session, calls
+
+    async def test_bypass_turnstile_skips_activation_offscreen(self):
+        BrowserConfig.window, BrowserConfig.headless = "offscreen", False
+        session, calls = self._session()
+        await session.bypass_turnstile()
+        methods = [m for m, _ in calls]
+        self.assertNotIn("Target.activateTarget", methods)
+        self.assertIn(
+            ("Emulation.setFocusEmulationEnabled", {"enabled": True}), calls
+        )
+
+    async def test_bypass_turnstile_activates_normally(self):
+        BrowserConfig.window, BrowserConfig.headless = "normal", False
+        session, calls = self._session()
+        await session.bypass_turnstile()
+        self.assertIn(
+            ("Target.activateTarget", {"targetId": "target-1"}), calls
+        )
+
+    def test_create_target_background_offscreen(self):
+        from g4f.requests.cdp import create_target_params
+
+        BrowserConfig.window, BrowserConfig.headless = "offscreen", False
+        self.assertEqual(
+            create_target_params(), {"url": "about:blank", "background": True}
+        )
+        BrowserConfig.window = "normal"
+        self.assertEqual(create_target_params(), {"url": "about:blank"})

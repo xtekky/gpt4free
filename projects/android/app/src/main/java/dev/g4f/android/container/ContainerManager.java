@@ -86,6 +86,11 @@ public final class ContainerManager {
         // Bind-mounted into every session: dpkg may replace /etc/resolv.conf
         // while packages are configured, which previously broke apt DNS.
         writeResolvConf();
+        // A rootfs whose bin/sh symlink was lost (extraction skips symlink
+        // entries it cannot create, and an overlay directory entry can
+        // replace the bin symlink) otherwise looks uninstalled forever:
+        // install reports ready, then every start says "install first".
+        repairShellLink();
         // Older installs used filesDir/app for the container source. Prepare
         // the dedicated tree here as well, so an existing install can recover
         // without a full reinstall.
@@ -124,14 +129,113 @@ public final class ContainerManager {
     }
 
     public boolean isInstalled() {
-        return installedMarker.exists()
-                && new File(rootfs, "bin/sh").exists()
-                && prootBinary().exists()
-                && prootLoader().exists();
+        return installProblem() == null;
+    }
+
+    /** Why isInstalled() is false, or null when the container is installed.
+     *  The marker holds the catalog fingerprint of the install that
+     *  extracted rootfs/runtime. A marker from an older app version
+     *  (empty, or a different fingerprint after e.g. a libtalloc bump)
+     *  must not count as installed: the extracted libraries would no
+     *  longer match the PRoot shipped in the updated APK, and only
+     *  clearing app data used to recover from that. Naming the missing
+     *  piece keeps a broken install from looping on "install first". */
+    public String installProblem() {
+        if (!prootBinary().exists() || !prootLoader().exists()) {
+            return "PRoot native libraries missing from the APK ("
+                    + nativeLibraryDir + "); reinstall the full container APK";
+        }
+        if (!installedMarker.exists()) return "container not installed";
+        if (!catalog.fingerprint.equals(readStamp(installedMarker))) {
+            return "container outdated after app update — tap Install";
+        }
+        if (!new File(rootfs, "bin/sh").exists()) {
+            return "container shell missing (rootfs/bin/sh) — tap Install";
+        }
+        return null;
+    }
+
+    /** Recreate bin -> usr/bin and usr/bin/sh -> dash when extraction lost
+     *  them but the shell itself is present. No-op on a healthy rootfs. */
+    private void repairShellLink() {
+        File dash = new File(rootfs, "usr/bin/dash");
+        if (!dash.exists() || new File(rootfs, "bin/sh").exists()) return;
+        try {
+            File usrBinSh = new File(rootfs, "usr/bin/sh");
+            if (!usrBinSh.exists()) {
+                usrBinSh.delete();
+                Os.symlink("dash", usrBinSh.getAbsolutePath());
+            }
+            File bin = new File(rootfs, "bin");
+            if (!new File(bin, "sh").exists()) {
+                // An empty directory here replaced the symlink during an
+                // overlay extraction; a non-empty one is left alone.
+                bin.delete();
+                if (!bin.exists()) Os.symlink("usr/bin", bin.getAbsolutePath());
+            }
+        } catch (Exception ignored) {
+            // installProblem() will name the missing shell instead.
+        }
+    }
+
+    /** Drop apt lists shipped inside the overlays. They are a snapshot from
+     *  overlay build time: trixie-security's InRelease is only valid for
+     *  a week, so weeks later every apt operation that touches the stale
+     *  lists fails with "Release file ... is expired" until a successful
+     *  apt-get update replaces them. The suites themselves are live
+     *  (deb.debian.org trixie/trixie-updates/trixie-security), so
+     *  deleting the snapshot and letting the first update fetch fresh
+     *  lists is enough; no Valid-Until check needs weakening. */
+    private void clearStaleAptLists() {
+        File lists = new File(rootfs, "var/lib/apt/lists");
+        File[] entries = lists.listFiles();
+        if (entries == null) return;
+        for (File entry : entries) {
+            if (!"auxfiles".equals(entry.getName())
+                    && !"lock".equals(entry.getName())) {
+                deleteRecursively(entry);
+            }
+        }
+    }
+
+    /** True when a previous install exists but predates this catalog. */
+    public boolean hasStaleInstall() {
+        return !isInstalled()
+                && (installedMarker.exists()
+                    || new File(rootfs, "bin/sh").exists());
     }
 
     public boolean isDesktopInstalled() {
-        return new File(scripts, ".provisioned-desktop").exists();
+        // The marker alone survived overlays that never landed the desktop
+        // binaries; starting then died with a bare "exited with code 1".
+        return new File(scripts, ".provisioned-desktop").exists()
+                && new File(rootfs, "usr/bin/Xvnc").exists()
+                && new File(rootfs, "usr/bin/startxfce4").exists();
+    }
+
+    /** Last lines of the desktop session log, for error messages. */
+    public String desktopLogTail() {
+        File log = new File(scripts, "desktop.log");
+        if (!log.isFile()) return "";
+        try (java.io.RandomAccessFile in = new java.io.RandomAccessFile(log, "r")) {
+            long start = Math.max(0, in.length() - 8192);
+            in.seek(start);
+            byte[] buffer = new byte[(int) (in.length() - start)];
+            in.readFully(buffer);
+            String[] lines = new String(buffer, StandardCharsets.UTF_8).split("\n");
+            StringBuilder tail = new StringBuilder();
+            for (int i = Math.max(0, lines.length - 6); i < lines.length; i++) {
+                String line = lines[i].trim();
+                if (line.isEmpty()) continue;
+                if (tail.length() > 0) tail.append(" | ");
+                tail.append(line);
+            }
+            String result = tail.toString();
+            return result.length() > 600
+                    ? result.substring(result.length() - 600) : result;
+        } catch (IOException e) {
+            return "";
+        }
     }
 
     public boolean isProvisioned() {
@@ -143,6 +247,12 @@ public final class ContainerManager {
      *  is skipped entirely; otherwise it runs in a visible terminal session. */
     public void install(boolean withDesktop, ProgressListener listener) throws Exception {
         synchronized (ContainerManager.class) {
+            // Without the APK's PRoot libraries isInstalled() can never
+            // become true; fail before wiping/downloading instead of
+            // reporting "ready" and then "install the container first".
+            if (!prootBinary().exists() || !prootLoader().exists()) {
+                throw new IOException(installProblem());
+            }
             // Start from a clean filesystem. Re-extracting over a rootfs left by
             // an interrupted apt run can restore a half-configured dpkg database.
             reset();
@@ -220,7 +330,16 @@ public final class ContainerManager {
             // The desktop overlay also ships the old websockify launcher, so
             // re-apply our /desktop relay launcher after extracting it.
             writeLaunchers();
-            installedMarker.createNewFile();
+            repairShellLink();
+            clearStaleAptLists();
+            writeFile(installedMarker, catalog.fingerprint + "\n");
+            // Never report ready for an install isInstalled() rejects:
+            // that looped reinstall -> "install the container first".
+            String problem = installProblem();
+            if (problem != null) {
+                installedMarker.delete();
+                throw new IOException("Install incomplete: " + problem);
+            }
             listener.onProgress(prebuilt
                     ? (desktopPrebuilt ? "Container and desktop ready"
                         : withDesktop ? "Container ready. Installing desktop…" : "Container ready")
@@ -230,16 +349,26 @@ public final class ContainerManager {
         }
     }
 
-    /** Clear the installed state so the next install re-downloads everything. */
+    /** Clear the installed state so the next install re-downloads everything.
+     *  Downloads, scripts, bin and tmp go too: stale .deb/archives from a
+     *  previous catalog and stale asset files (including file-vs-directory
+     *  leftovers from an older APK) otherwise survive an update and can
+     *  break the reinstall that is supposed to replace them. */
     public void reset() {
         installedMarker.delete();
-        new File(scripts, ".provisioned-base").delete();
-        new File(scripts, ".provisioned-desktop").delete();
         deleteRecursively(rootfs);
         deleteRecursively(runtime);
         deleteRecursively(g4fSourceDir());
+        deleteRecursively(downloads);
+        deleteRecursively(scripts);
+        deleteRecursively(binDir);
+        deleteRecursively(temp);
         rootfs.mkdirs();
         runtime.mkdirs();
+        downloads.mkdirs();
+        scripts.mkdirs();
+        binDir.mkdirs();
+        temp.mkdirs();
     }
 
     /** Build the argv used to launch PRoot with a command inside Debian. */
@@ -266,6 +395,13 @@ public final class ContainerManager {
         argv.add(nativeLibraryDir.getAbsolutePath() + ":/g4f-native");
         argv.add("-b");
         argv.add(binDir.getAbsolutePath() + ":/g4f-bin");
+        // On-device llama.cpp: the app process owns llama-server and its
+        // Unix socket; bind the socket directory so the container's
+        // LlamaCpp provider can reach it (LLAMACPP_SOCKET below). Starting
+        // it is triggered through the mobile MCP startLocalLlm tool.
+        argv.add("-b");
+        argv.add(dev.g4f.android.LocalLlm.dataDir(context).getAbsolutePath()
+                + ":/g4f-llama");
         argv.add("-b");
         argv.add(resolvConf.getAbsolutePath() + ":/etc/resolv.conf");
         argv.add("-w");
@@ -311,7 +447,9 @@ public final class ContainerManager {
                 "GIT_SSL_CAINFO=/etc/ssl/certs/ca-certificates.crt",
                 "NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt",
                 "G4F_MOBILE_MCP=1",
-                "G4F_MOBILE_MCP_URL=" + MobileMcpServer.ENDPOINT
+                "G4F_MOBILE_MCP_URL=" + MobileMcpServer.ENDPOINT,
+                "LLAMACPP_SOCKET=/g4f-llama/llama.sock",
+                "LLAMACPP_MODEL=" + dev.g4f.android.LocalLlm.MODEL_NAME
         };
     }
 
@@ -401,9 +539,14 @@ public final class ContainerManager {
 
     private static String readStamp(File file) {
         if (!file.isFile()) return null;
-        try {
-            return new String(java.nio.file.Files.readAllBytes(file.toPath()),
-                    java.nio.charset.StandardCharsets.UTF_8).trim();
+        // java.nio.file.Files is API 26+; minSdk is 24, where it throws
+        // NoSuchMethodError and every install looked uninstalled.
+        try (InputStream in = new FileInputStream(file)) {
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            int count;
+            while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+            return new String(out.toByteArray(), StandardCharsets.UTF_8).trim();
         } catch (IOException e) {
             return null;
         }
@@ -637,10 +780,15 @@ public final class ContainerManager {
                     continue;
                 }
                 if (entry.isDirectory()) {
-                    // A stale symlink here must not redirect mkdirs() outside the rootfs.
-                    target.delete();
-                    target.mkdirs();
-                    chmod(target, entry.getMode());
+                    // Keep a symlink-to-directory (bin -> usr/bin): deleting
+                    // it would replace the link with an empty real directory.
+                    // resolveSafeChild canonicalized the parent inside the
+                    // rootfs, so mkdirs() cannot escape through it either.
+                    if (!isSymbolicLink(target)) {
+                        target.delete();
+                        target.mkdirs();
+                        chmod(target, entry.getMode());
+                    }
                 } else if (entry.isSymbolicLink()) {
                     // Debian images use absolute links like /bin/more. On Android
                     // those would escape the rootfs, so store them as equivalent
@@ -666,10 +814,17 @@ public final class ContainerManager {
                         Log.w("g4f-container", "Skipping path-escaping hardlink target: " + entry.getLinkName());
                         continue;
                     }
-                    try {
-                        Os.link(linkTarget.getAbsolutePath(), target.getAbsolutePath());
-                    } catch (Exception ignored) {
+                    // link(2) on a symlink hard-links the link itself, whose
+                    // relative target may not resolve from this directory;
+                    // copy through it instead.
+                    if (isSymbolicLink(linkTarget)) {
                         copyFile(linkTarget, target);
+                    } else {
+                        try {
+                            Os.link(linkTarget.getAbsolutePath(), target.getAbsolutePath());
+                        } catch (Exception ignored) {
+                            copyFile(linkTarget, target);
+                        }
                     }
                 } else if (entry.isFile()) {
                     target.getParentFile().mkdirs();
@@ -713,11 +868,28 @@ public final class ContainerManager {
     }
 
     private static File resolveSafeChild(File destinationRoot, String relativeName) throws IOException {
-        File candidate = new File(destinationRoot, relativeName).getCanonicalFile();
-        if (!candidate.toPath().startsWith(destinationRoot.toPath())) {
+        // Canonicalize only the parent, never the final component. The
+        // overlays overlap (base and desktop both ship libbrotli1, gnutls,
+        // ...): canonicalizing an existing symlink entry such as
+        // libbrotlidec.so.1 resolved through it to libbrotlidec.so.1.0.9,
+        // the extractor then deleted that real file and recreated the link
+        // on top of it as a self-loop, and the following file entry was
+        // skipped because canonicalizing the loop throws. Xvnc then died
+        // with "libbrotlidec.so.1: cannot open shared object file: Error 40"
+        // (ELOOP). The parent may still contain in-rootfs symlinks
+        // (lib -> usr/lib); its canonical form must stay inside the root.
+        File lexical = new File(destinationRoot, relativeName);
+        File parent = lexical.getParentFile();
+        File canonicalParent = parent == null
+                ? destinationRoot : parent.getCanonicalFile();
+        // File.toPath() is API 26+; minSdk is 24.
+        String rootPath = destinationRoot.getPath();
+        String parentPath = canonicalParent.getPath();
+        if (!parentPath.equals(rootPath)
+                && !parentPath.startsWith(rootPath + File.separator)) {
             throw new IOException("Archive entry escapes destination: " + relativeName);
         }
-        return candidate;
+        return new File(canonicalParent, lexical.getName());
     }
 
     /** Split a path into safe segments, resolving "." and ".." lexically. */
@@ -760,7 +932,13 @@ public final class ContainerManager {
         List<String> result = new ArrayList<>();
         for (int i = common; i < linkDir.size(); i++) result.add("..");
         result.addAll(target.subList(common, target.size()));
-        return String.join("/", result);
+        // String.join is API 26+; minSdk is 24.
+        StringBuilder joined = new StringBuilder();
+        for (String part : result) {
+            if (joined.length() > 0) joined.append('/');
+            joined.append(part);
+        }
+        return joined.toString();
     }
 
     private static void chmod(File file, int mode) {
@@ -796,6 +974,9 @@ public final class ContainerManager {
 
     /** Copy the contents of an APK asset directory into a filesystem directory. */
     private void copyAssetTree(String assetPath, File targetDir) throws IOException {
+        // An older APK may have left a file where this one ships a directory
+        // (or the reverse below); replace it instead of failing the install.
+        if (targetDir.isFile()) targetDir.delete();
         targetDir.mkdirs();
         String[] children = context.getAssets().list(assetPath);
         if (children == null) {
@@ -806,6 +987,7 @@ public final class ContainerManager {
             String[] grandchildren = context.getAssets().list(childPath);
             if (grandchildren == null || grandchildren.length == 0) {
                 File target = new File(targetDir, child);
+                if (target.isDirectory()) deleteRecursively(target);
                 target.getParentFile().mkdirs();
                 try (InputStream in = context.getAssets().open(childPath);
                      OutputStream out = new FileOutputStream(target)) {
@@ -829,8 +1011,26 @@ public final class ContainerManager {
         }
     }
 
+    /** API-24-safe symlink test (java.nio.file.Files needs API 26). */
+    private static boolean isSymbolicLink(File file) {
+        try {
+            return (Os.lstat(file.getAbsolutePath()).st_mode & 0170000) == 0120000;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private static void deleteRecursively(File file) {
-        if (file == null || !file.exists()) return;
+        if (file == null) return;
+        // Never follow symlinks: the rootfs is full of them (bin -> usr/bin,
+        // links into /sdcard or back to an ancestor). Following one could
+        // delete outside the container or recurse forever, which made a
+        // reinstall after an update fail until the data was cleared.
+        if (isSymbolicLink(file)) {
+            file.delete();
+            return;
+        }
+        if (!file.exists()) return;
         File[] children = file.listFiles();
         if (children != null) {
             for (File child : children) deleteRecursively(child);
