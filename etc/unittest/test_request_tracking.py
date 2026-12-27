@@ -5,8 +5,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from aiohttp import web
+
 import g4f.debug
 from g4f.requests.tracking import (
+    MAX_REQUEST_BODY_BYTES,
     RequestTracker,
     add_request_sink,
     remove_request_sink,
@@ -70,6 +73,51 @@ class RequestTrackerTest(unittest.TestCase):
         self.assertEqual(self.entries[0]["error"], "connection refused")
         self.assertIsNone(self.entries[0]["status"])
 
+    def test_chunk_capture_is_bounded(self):
+        tracker = RequestTracker("POST", "https://example.com/")
+        tracker.add_body_chunk(b"a" * MAX_REQUEST_BODY_BYTES)
+        tracker.add_body_chunk(b"b")
+        tracker.finish(status=200)
+        self.assertEqual(
+            self.entries[0]["request_body"],
+            f"<request body exceeds {MAX_REQUEST_BODY_BYTES} bytes>",
+        )
+
+
+class AiohttpRequestTrackingTest(unittest.IsolatedAsyncioTestCase):
+    async def test_post_body_is_captured_without_changing_request(self):
+        from g4f.requests.aiohttp import StreamSession, close_shared_connectors
+
+        entries = []
+        add_request_sink(entries.append)
+        self.addCleanup(remove_request_sink, entries.append)
+        app = web.Application()
+
+        async def echo(request):
+            return web.Response(body=await request.read(), content_type="application/json")
+
+        app.router.add_post("/", echo)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        self.addAsyncCleanup(runner.cleanup)
+        self.addAsyncCleanup(close_shared_connectors)
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = runner.addresses[0][1]
+        async with StreamSession() as session:
+            async with session.post(f"http://127.0.0.1:{port}/", json={"model": "auto"}) as response:
+                self.assertEqual(await response.json(), {"model": "auto"})
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["request_body"], '{"model": "auto"}')
+
+        from g4f.requests import curl_cffi
+        if curl_cffi.has_curl_cffi:
+            async with curl_cffi.StreamSession() as session:
+                async with session.post(f"http://127.0.0.1:{port}/", json={"model": "auto"}) as response:
+                    self.assertEqual(await response.json(), {"model": "auto"})
+            self.assertEqual(len(entries), 2)
+            self.assertEqual(entries[1]["request_body"], '{"model": "auto"}')
+
 
 @unittest.skipUnless(has_api_deps, "uvicorn/fastapi not installed")
 class ApiOutgoingEntryTest(unittest.TestCase):
@@ -100,6 +148,54 @@ class ApiOutgoingEntryTest(unittest.TestCase):
         self.assertIsNone(entry["response_body"])
         self.assertEqual(entry["request_headers"]["Authorization"], "***")
         self.assertEqual(entry["request_headers"]["X-Test"], "1")
+
+    def test_outgoing_body_is_captured_and_redacted_without_audit(self):
+        from g4f.api import _record_outgoing_request, _request_log
+
+        with patch.object(g4f.debug, "logging", False):
+            _record_outgoing_request({
+                "method": "POST",
+                "url": "https://example.com/",
+                "status": 200,
+                "request_headers": {"Content-Type": "application/json"},
+                "request_body": '{"messages":["hello"],"api_key":"secret"}',
+            })
+        entry = _request_log.pop()
+        self.assertEqual(entry["request_body"], {"messages": ["hello"], "api_key": "***"})
+
+    def test_form_body_redacts_credentials(self):
+        from g4f.api import _record_outgoing_request, _request_log
+
+        with patch.object(g4f.debug, "logging", False):
+            _record_outgoing_request({
+                "method": "POST",
+                "url": "https://example.com/",
+                "status": 200,
+                "request_headers": {"Content-Type": "application/x-www-form-urlencoded"},
+                "request_body": "prompt=hello&password=secret",
+            })
+        entry = _request_log.pop()
+        self.assertEqual(entry["request_body"], "prompt=hello&password=%2A%2A%2A")
+
+    def test_invalid_json_and_oversized_bodies_are_not_stored(self):
+        from g4f.api import _record_outgoing_request, _request_log
+
+        with patch.object(g4f.debug, "logging", False):
+            for body in ('{"api_key":"secret"', "a" * (MAX_REQUEST_BODY_BYTES + 1)):
+                _record_outgoing_request({
+                    "method": "POST",
+                    "url": "https://example.com/",
+                    "status": 200,
+                    "request_headers": {"Content-Type": "application/json"},
+                    "request_body": body,
+                })
+        oversized = _request_log.pop()
+        invalid = _request_log.pop()
+        self.assertEqual(invalid["request_body"], "<unparseable JSON request body>")
+        self.assertEqual(
+            oversized["request_body"],
+            f"<request body exceeds {MAX_REQUEST_BODY_BYTES} bytes>",
+        )
 
     def test_outgoing_body_is_written_to_har_and_can_be_loaded(self):
         from g4f.api import (
@@ -132,7 +228,7 @@ class ApiOutgoingEntryTest(unittest.TestCase):
             self.assertIsNotNone(har_path)
             self.assertTrue(har_path.startswith(directory))
             self.assertEqual(body, {"model": "auto", "messages": []})
-            self.assertIsNone(entry["request_body"])
+            self.assertEqual(entry["request_body"], {"model": "auto", "messages": []})
 
 
 if __name__ == "__main__":

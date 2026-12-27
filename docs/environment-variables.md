@@ -49,7 +49,7 @@ default-on feature. The tables note which is which.
 | `G4F_CORS_ORIGINS` | Comma-separated CORS origins, replacing the built-in list (`https://g4f.dev`, `https://g4f.space`, sandbox `*.g4f.local`) | built-in list | `g4f/api/__init__.py` |
 | `G4F_BACKEND_URL` | Fallback backend that missing media files are fetched from (`<url>/media/<file>`) | — | `g4f/api/__init__.py` |
 | `G4F_PROXY_ALLOWED_HOSTS` | Extra hosts (comma-separated) the API's media proxy may fetch from, on top of the built-in allowlist | — | `g4f/api/__init__.py` |
-| `G4F_ENABLE_AUDIT_LOG` | `1`/`true`/`yes`: log request/response bodies in `/api/logs` (secret fields redacted, `/v1/secret/*` bodies never logged). Explicit opt-in only; GUI+debug/Docker do not enable it | off | `g4f/api/__init__.py` |
+| `G4F_ENABLE_AUDIT_LOG` | `1`/`true`/`yes`: log incoming request/response bodies in `/api/logs` (secret fields redacted, `/v1/secret/*` bodies never logged). Outgoing textual request bodies are logged by default, up to 1 MB; JSON and form secret fields are redacted, but unstructured text may contain sensitive data. Limit access to `/logs`. | off | `g4f/api/__init__.py` |
 | `G4F_HAR_LOG_DIR` | Directory for HAR request logs (debug mode) | `<cache>/request_logs` | `g4f/api/__init__.py` |
 | `G4F_HAR_LOG_MIN_STATUS` | Minimum response status saved as HAR; overrides the debug default | `400`, or `0` (all) in debug mode | `g4f/api/__init__.py` |
 | `G4F_STORE_REQUESTS` | `1`/`true`/`yes`/`on`: store every finished request+response as JSONL under `<cookies>/.requests/` (credentials are never written) | off | `g4f/tools/request_store.py` |
@@ -263,6 +263,11 @@ time by the domain router (see sandbox section).
 | `G4F_DESKTOP_UPDATE_ATTEMPTS` | apt update attempts during desktop install | `3` | `bin/install-desktop.sh` |
 | `G4F_DESKTOP_INSTALL_ATTEMPTS` | apt install attempts during desktop install | `2` | `bin/install-desktop.sh` |
 | `G4F_DESKTOP_LOG_PREFIX` | Log line prefix of the desktop installer | `[g4f-desktop]` | `bin/install-desktop.sh` |
+| `G4F_DESKTOP_LOCK_FILE` | Provisioning flock serializing desktop/base installs | `/var/lock/g4f-provision.lock` | `bin/install-desktop.sh` |
+| `G4F_DESKTOP_ETC_DIR` | Account database directory (tests) | `/etc` | `bin/install-desktop.sh` |
+| `G4F_DESKTOP_VAR_DIR` | dpkg/apt state root (tests) | `/var` | `bin/install-desktop.sh` |
+| `G4F_DESKTOP_RETRY_SLEEP` | Seconds between desktop install retries | `5` | `bin/install-desktop.sh` |
+| `G4F_DESKTOP_ACCOUNT_LOCK_WAIT` | Seconds to wait for a live account-lock holder before clearing it as stale | `5` | `bin/install-desktop.sh` |
 | `G4F_SANDBOX_DISPLAY` | X display of the Polli sandbox bootstrap | `:1` | `bin/polli-sandbox-bootstrap.sh` |
 | `G4F_SANDBOX_VNC_PORT` | VNC port of the Polli sandbox bootstrap | `5900` | `bin/polli-sandbox-bootstrap.sh` |
 | `G4F_SANDBOX_API_PORT` | API port of the Polli sandbox bootstrap | `8080` | `bin/polli-sandbox-bootstrap.sh` |
@@ -363,7 +368,7 @@ and `G4F_MEDIA_PROVIDER` are documented above.
 | `ANONDROP_KEY_FILE` | Path of the stored AnonDrop account key | `$XDG_CONFIG_HOME/anondrop/key` or `~/.config/anondrop/key` | `tools/anondrop.py` |
 | `XDG_CONFIG_HOME` | Config home for the AnonDrop key file | `~/.config` | `tools/anondrop.py` |
 | `APPDATA` | Windows config-dir base when `~/.g4f` does not exist | `~/AppData/Roaming` | `g4f/config.py` |
-| `G4F_DEBUG` | Any value: debug output in the Rust bridge's Python worker | off | `rust/crates/g4f-bridge/python/g4f_bridge_worker.py` |
+| `G4F_DEBUG` | `1`/`true`/`yes`/`on`: debug logging for the API/GUI server (same as `--debug`, incl. uvicorn log level); any value: debug output in the Rust bridge's Python worker. Colored logs: `FORCE_COLOR=1` forces, `NO_COLOR` disables, otherwise TTY detection | off | `g4f/api/__init__.py`, `rust/crates/g4f-bridge/python/g4f_bridge_worker.py` |
 | `G4F_BRIDGE_BENCH` | Any value: enables the bridge worker's `bench_stream` op | off | `rust/crates/g4f-bridge/python/g4f_bridge_worker.py` |
 | `G4F_TEST_WORKERS` | pytest-xdist worker count for the unit-test runner | `auto` | `etc/unittest/run.py` |
 | `G4F_LIVE` | Any value: enables the live update script (git fetch/reset/pull) | off (exits) | `etc/tool/update.py` |

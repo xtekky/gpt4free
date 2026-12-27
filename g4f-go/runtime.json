@@ -1,43 +1,43 @@
 {
   "comment": "Runtime archives are downloaded at first run (never embedded in the binary). pbs = python-build-standalone (astral-sh). Termux/Android builds use Termux's python package and are not listed here. SHA256 listed as empty must be filled after downloading (curl ... | sha256sum) and re-pinned.",
-  "pbs_tag": "20261026",
+  "pbs_tag": "20261215",
   "platforms": {
     "darwin-arm64": {
       "arch": "arm64",
       "kind": "pbs",
-      "sha256": "285a6b924713bec9c1cdf442ba5ebfbafbab070060b34d607c30546b758e64a6",
-      "size": 27888331,
-      "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.15.2+20261026-aarch64-apple-darwin-install_only.tar.gz"
+      "sha256": "9c1903c3ab5bfc0af38a946b434b03e85c5a531f4ca1d13271f599e606a52536",
+      "size": 25448640,
+      "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.15.3+20261215-aarch64-apple-darwin-install_only.tar.gz"
     },
     "darwin-x64": {
       "arch": "amd64",
       "kind": "pbs",
-      "sha256": "c09fb50147ca9743a6d21e765d6243d8a21da04aed2d83b74f5a5c164d8d85bc",
-      "size": 28042617,
-      "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.15.2+20261026-x86_64-apple-darwin-install_only.tar.gz"
+      "sha256": "dac94977ad1c1cbf87f2fea190eae3bc088bc5bafb424db33914640a887304e9",
+      "size": 25222710,
+      "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.15.3+20261215-x86_64-apple-darwin-install_only.tar.gz"
     },
     "linux-arm64": {
       "arch": "arm64",
       "kind": "pbs",
-      "sha256": "6fc73e8a4c80a65d2a0ed21535c65383f7b9f96bb58a5f40ed035bd7ee318616",
-      "size": 63596086,
-      "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.15.2+20261026-aarch64-unknown-linux-gnu-install_only.tar.gz"
+      "sha256": "0d8b85bd41118a9fcb280fd246473671ed0ff97549cdc01908709ccb2f00ba6b",
+      "size": 56780606,
+      "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.15.3+20261215-aarch64-unknown-linux-gnu-install_only.tar.gz"
     },
     "linux-x64": {
       "arch": "amd64",
       "kind": "pbs",
-      "sha256": "08d4ae9024a7cfbd3b70e559241afa2571cd3208d7bd5f96f88e0080dd4092aa",
-      "size": 82941798,
-      "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.15.2+20261026-x86_64-unknown-linux-gnu-install_only.tar.gz"
+      "sha256": "77d546b24ce1aa47a12680ce41ed6daab65f55777fe56de6592a1bab71dbe49f",
+      "size": 73403623,
+      "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.15.3+20261215-x86_64-unknown-linux-gnu-install_only.tar.gz"
     },
     "windows-amd64": {
       "arch": "amd64",
       "kind": "pbs",
-      "sha256": "17769f04c4c8c228e9fb838a37d92f6a6401b170c5cd27fb3073f233f73bb2f9",
-      "size": 53107795,
-      "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.15.2+20261026-x86_64-pc-windows-msvc-install_only.tar.gz"
+      "sha256": "99a8b2506ed3cf898e92b8eb1105dde2e86e22a22e107206c316edbe5082fa68",
+      "size": 54193337,
+      "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.15.3+20261215-x86_64-pc-windows-msvc-install_only.tar.gz"
     }
   },
-  "python": "3.15.2",
+  "python": "3.15.3",
   "version": 1
 }

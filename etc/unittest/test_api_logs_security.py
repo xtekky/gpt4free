@@ -131,6 +131,20 @@ class TestLogsAccessGate(_LogsTestCase):
 
 class TestLogContents(_LogsTestCase):
 
+    def test_outgoing_body_is_visible_with_secrets_redacted(self):
+        client = _client(audit=False)
+        g4f.api._record_outgoing_request({
+            "method": "POST",
+            "url": "https://example.com/",
+            "status": 200,
+            "request_headers": {"Content-Type": "application/json"},
+            "request_body": '{"prompt":"hello","api_key":"dummy-body-key"}',
+        })
+        response = client.get("/api/logs")
+        entries = [e for e in response.json()["entries"] if e["direction"] == "outgoing"]
+        self.assertEqual(entries[0]["request_body"], {"prompt": "hello", "api_key": "***"})
+        self.assertNotIn("dummy-body-key", response.text)
+
     def test_secret_route_bodies_and_headers_never_logged(self):
         with patch.dict(os.environ, {"G4F_ENABLE_AUDIT_LOG": "1"}):
             client = _client(audit=True)

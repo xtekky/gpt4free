@@ -8,6 +8,7 @@ from typing import Any, Iterable, Mapping, Optional, Sequence, Tuple, Type, Unio
 
 from .. import debug
 from ..tools.auth import AuthManager, ProviderAuthStatus
+from .provider_health import ProviderHealth
 from .retry_provider import ProviderCircuitBreaker
 
 # Provider model lists are discovered lazily.  The cache keeps a request for an
@@ -550,6 +551,11 @@ class ProviderRouter:
                 1
                 if has_tools and getattr(provider, "supports_native_tools", False)
                 else 0,
+                # Health bucket (0..10): measured latency/error EWMA.
+                # Coarse buckets keep auth/active ordering meaningful for
+                # providers of similar health, while a failing or very
+                # slow provider sinks below healthy ones automatically.
+                int(ProviderHealth.score(name) // 10),
                 _AUTH_SCORES.get(status.source, 0),
                 1 if not getattr(provider, "needs_auth", False) else 0,
                 1 if getattr(provider, "active_by_default", False) else 0,

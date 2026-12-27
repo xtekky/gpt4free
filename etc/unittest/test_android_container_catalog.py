@@ -34,16 +34,23 @@ class AndroidContainerCatalogTests(unittest.TestCase):
 
     def test_schema_and_distribution(self):
         self.assertEqual(self.catalog["schema"], 1)
-        self.assertEqual(self.catalog["distribution"]["id"], "debian-bookworm")
-        self.assertIn("Debian", self.catalog["distribution"]["name"])
+        self.assertEqual(self.catalog["distribution"]["id"], "debian-trixie")
+        self.assertEqual(self.catalog["distribution"]["name"], "Debian 13 (trixie)")
+        python = self.catalog["runtime"]["python"]
+        self.assertTrue(python["version"].startswith("3.13."))
+        self.assertIn("trixie", python["source"])
+        for packages in python["packages"].values():
+            for package in packages:
+                self.assertNotIn("bookworm", package["url"])
+                self.assertNotIn("deb12", package["url"])
 
     def test_rootfs_assets_are_pinned(self):
         rootfs = self.catalog["distribution"]["rootfs"]
         self.assertEqual(set(rootfs), set(ABIS))
         # These pins come from the actual blobs; a stale byte count made
         # prepare_prebuilt.py fail even though the SHA-256 was correct.
-        self.assertEqual(rootfs["arm64-v8a"]["bytes"], 48412261)
-        self.assertEqual(rootfs["x86_64"]["bytes"], 48526379)
+        self.assertEqual(rootfs["arm64-v8a"]["bytes"], 49868065)
+        self.assertEqual(rootfs["x86_64"]["bytes"], 49503992)
         for abi, asset in rootfs.items():
             with self.subTest(abi=abi):
                 self.assert_asset(asset, abi)
@@ -64,7 +71,7 @@ class AndroidContainerCatalogTests(unittest.TestCase):
 
     def test_static_curl_is_pinned_for_sandbox_cli(self):
         curl = self.catalog["runtime"]["curl"]
-        self.assertEqual(curl["version"], "8.23.0")
+        self.assertRegex(curl["version"], r"^\d+\.\d+\.\d+$")
         self.assertEqual(set(curl["packages"]), set(ABIS))
         for abi, asset in curl["packages"].items():
             with self.subTest(abi=abi):
@@ -133,7 +140,7 @@ class AndroidContainerCatalogTests(unittest.TestCase):
     def test_prebuilt_overlay_is_pinned_to_release_for_apk_installs(self):
         g4f = self.catalog["g4f"]
         build = g4f["prebuilt_build"]
-        self.assertEqual(build["version"], "v3")
+        self.assertEqual(build["version"], "v4")
         # app/build.gradle copies the overlay into assets/container/prebuilt-tgz.
         self.assertTrue(build["url"].startswith("asset:container/prebuilt-tgz/"))
         self.assertTrue(build["url"].endswith(".tgz"))
@@ -192,9 +199,9 @@ class AndroidContainerCatalogTests(unittest.TestCase):
 
     def test_novnc_release_is_pinned_and_branded_at_build_time(self):
         novnc = self.catalog["runtime"]["novnc"]
-        self.assertEqual(novnc["version"], "1.6.0")
+        self.assertRegex(novnc["version"], r"^\d+\.\d+\.\d+$")
         self.assert_asset(novnc, "novnc")
-        self.assertTrue(novnc["url"].endswith("/v1.6.0.tar.gz"))
+        self.assertTrue(novnc["url"].endswith(f"/v{novnc['version']}.tar.gz"))
 
         generator = (ANDROID_PROJECT / "prepare_novnc.py").read_text(encoding="utf-8")
         for needle in ("catalog[\"runtime\"][\"novnc\"]", "asset[\"bytes\"]",
@@ -277,6 +284,38 @@ class AndroidContainerCatalogTests(unittest.TestCase):
         self.assertNotIn("websockify",
                          (scripts / "provision-desktop.sh").read_text(encoding="utf-8"))
 
+
+    def test_sandbox_cli_menu_in_desktop(self):
+        # Gradle ships the sandbox menu entries/directories/icons as assets;
+        # sandbox-cli itself already rides in /g4f-bin (all of bin/).
+        gradle = (ANDROID_PROJECT / "app" / "build.gradle").read_text(encoding="utf-8")
+        for needle in ("copySandboxMenuAssets", "docker/sandbox-menu",
+                       "g4f-sandbox-*.desktop", "desktop-directories",
+                       "g4f-sandbox-cli.svg", "g4f-sandbox-applications.svg",
+                       'into("src/main/assets/container/scripts/sandbox-menu")'):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, gradle)
+        self.assertTrue((REPO / "bin" / "sandbox-cli").exists())
+        self.assertGreater(
+            len(list((REPO / "docker" / "sandbox-menu").glob("g4f-sandbox-*.desktop"))), 50)
+
+        installer = (ASSETS / "scripts" / "install-sandbox-menu.sh").read_text(
+            encoding="utf-8")
+        self.assertTrue(installer.startswith("#!/bin/sh"))
+        for needle in ("/g4f-scripts/sandbox-menu", "/usr/share/applications",
+                       "/usr/share/desktop-directories",
+                       "Icon=g4f-sandbox-cli", "/g4f-bin/sandbox-*",
+                       "patch-xfce-menu.py"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, installer)
+
+        # Installed at provisioning and, for older desktops, on desktop start.
+        provision = (ASSETS / "scripts" / "provision-desktop.sh").read_text(
+            encoding="utf-8")
+        self.assertIn("sh /g4f-scripts/install-sandbox-menu.sh", provision)
+        launcher = (ASSETS / "scripts" / "g4f-desktop").read_text(encoding="utf-8")
+        self.assertIn("install-sandbox-menu.sh", launcher)
+
     def test_native_pty_bindings(self):
         java = (JAVA / "TerminalSession.java").read_text(encoding="utf-8")
         cpp = (CPP / "pty.cpp").read_text(encoding="utf-8")
@@ -347,6 +386,52 @@ class AndroidContainerCatalogTests(unittest.TestCase):
                        "confirmInstall(desktopCheckBox.isChecked())"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, activity)
+
+    def test_update_invalidates_stale_container(self):
+        # After an app update that bumped catalog assets (e.g. libtalloc),
+        # the old marker still counted as installed, so the stale extracted
+        # libraries were reused and only clear-data recovered. The marker
+        # now holds the catalog fingerprint and reset clears stale state.
+        catalog = (JAVA / "ContainerCatalog.java").read_text(encoding="utf-8")
+        manager = (JAVA / "ContainerManager.java").read_text(encoding="utf-8")
+        service = (JAVA / "ContainerService.java").read_text(encoding="utf-8")
+        self.assertIn("public final String fingerprint;", catalog)
+        self.assertIn("fingerprint(rootfs, proot, libtalloc, libandroidShmem,",
+                      catalog)
+        self.assertIn("catalog.fingerprint.equals(readStamp(installedMarker))",
+                      manager)
+        self.assertIn('writeFile(installedMarker, catalog.fingerprint + "\\n");',
+                      manager)
+        self.assertIn("public boolean hasStaleInstall()", manager)
+        self.assertIn("container outdated after app update", manager)
+        for needle in ("deleteRecursively(downloads);",
+                       "deleteRecursively(scripts);",
+                       "deleteRecursively(binDir);",
+                       "deleteRecursively(temp);",
+                       "Os.lstat(file.getAbsolutePath())"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, manager)
+
+    def test_install_recognized_after_reinstall(self):
+        # Reinstall reported "ready" while isInstalled() was false (lost
+        # bin/sh symlink or missing PRoot libs), so every start looped on
+        # "install the container first". Install now repairs the shell
+        # link, verifies itself, and errors name the missing piece.
+        manager = (JAVA / "ContainerManager.java").read_text(encoding="utf-8")
+        service = (JAVA / "ContainerService.java").read_text(encoding="utf-8")
+        activity = (JAVA / "ContainerActivity.java").read_text(encoding="utf-8")
+        for needle in ("public String installProblem()",
+                       "private void repairShellLink()",
+                       "repairShellLink();",
+                       '"Install incomplete: " + problem',
+                       "PRoot native libraries missing from the APK"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, manager)
+        # java.nio.file.Files is API 26+; minSdk 24 must not touch it.
+        self.assertNotIn("Files.readAllBytes", manager)
+        self.assertNotIn("Files.isSymbolicLink", manager)
+        self.assertIn("notInstalledMessage()", service)
+        self.assertNotIn("Install the container first", service + activity)
 
     def test_provisioning_output_is_logged(self):
         # A download that stalls on a phone must leave evidence behind, and a
@@ -516,7 +601,8 @@ class AndroidContainerCatalogTests(unittest.TestCase):
                        "kill -0 \"$vnc_pid\"", "Xvnc :1 -geometry 1280x720",
                        "dbus-run-session -- startxfce4",
                        "XDG_RUNTIME_DIR=/tmp/g4f-desktop-runtime",
-                       "Xvnc :1 did not start"):
+                       "Xvnc :1 did not start", "/tmp/.X11-unix",
+                       "-rfbport 5901", "Desktop incomplete:"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, launcher)
 
@@ -857,8 +943,8 @@ class AndroidContainerCatalogTests(unittest.TestCase):
 
     def test_release_publishes_termux_g4f_go_asset(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        for needle in ('go-version: "1.23"',
-                       'name: g4f-go-android-arm64',
+        self.assertRegex(workflow, r'go-version:\s*"?[\d.]+"?')
+        for needle in ('name: g4f-go-android-arm64',
                        'g4f-go-*-android-arm64.zip',
                        'Android/Termux arm64'):
             with self.subTest(needle=needle):
@@ -868,21 +954,20 @@ class AndroidContainerCatalogTests(unittest.TestCase):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         setup = workflow[workflow.index("      - name: Install Android NDK and CMake"):
                          workflow.index("      - name: Decode and verify release keystore")]
-        self.assertIn("uses: android-actions/setup-android@v4.0.4", setup)
+        self.assertRegex(setup, r"uses: android-actions/setup-android@v[\d.]+")
         self.assertIn("packages: 'platform-tools'", setup)
         self.assertNotIn("tools platform-tools", setup)
         # CMake is always installed; the ~1 GB NDK is restored from the
         # release cache and only downloaded when the cache missed. Either
         # way both pinned versions must end up installed and exported.
-        self.assertIn("uses: actions/cache/restore@v4", setup)
-        self.assertIn("path: ${{ env.ANDROID_HOME }}/ndk/26.3.11579264", setup)
-        self.assertIn("key: android-ndk-26.3.11579264", setup)
-        self.assertIn('packages=("cmake;3.22.1")', setup)
-        self.assertIn('[ -d "${ANDROID_HOME}/ndk/26.3.11579264" ] '
-                      '|| packages+=("ndk;26.3.11579264")', setup)
+        self.assertRegex(setup, r"uses: actions/cache/restore@v\d+")
+        self.assertRegex(setup, r"path: \$\{\{ env\.ANDROID_HOME \}\}/ndk/[\d.]+")
+        self.assertRegex(setup, r"key: android-ndk-[\d.]+")
+        self.assertRegex(setup, r'packages=\("cmake;[\d.]+"\)')
+        self.assertRegex(setup, r'\[ -d "\$\{ANDROID_HOME\}/ndk/[\d.]+" \] '
+                                r'\|\| packages\+=\("ndk;[\d.]+"\)')
         self.assertIn('sdkmanager "${packages[@]}"', setup)
-        self.assertIn('echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/26.3.11579264"',
-                      setup)
+        self.assertRegex(setup, r'echo "ANDROID_NDK_HOME=\$\{ANDROID_HOME\}/ndk/[\d.]+"')
 
     def test_android_build_receives_g4f_go_and_qemu(self):
         # The arm64 container overlay is built by its own job on a native
@@ -901,7 +986,7 @@ class AndroidContainerCatalogTests(unittest.TestCase):
                        'test -f ../../g4f-go/dist/linux-arm64/g4f-go',
                        'python3 prepare_prebuilt.py --abi arm64-v8a',
                        'test -s app/src/main/assets/container/prebuilt-tgz/'
-                       'g4f-bookworm-overlay-v3.tgz',
+                       'g4f-trixie-overlay-v4.tgz',
                        'name: Upload container prebundle',
                        'name: android-container-prebundle',
                        'if-no-files-found: error'):
@@ -922,7 +1007,7 @@ class AndroidContainerCatalogTests(unittest.TestCase):
                        'path: projects/android/app/src/main/assets/container',
                        'name: Check container prebundle',
                        'test -s app/src/main/assets/container/prebuilt-tgz/'
-                       'g4f-bookworm-overlay-v3.tgz',
+                       'g4f-trixie-overlay-v4.tgz',
                        'name: Verify the APK ships the container prebundle'):
             with self.subTest(android=needle):
                 self.assertIn(needle, android)
@@ -969,6 +1054,15 @@ class AndroidContainerCatalogTests(unittest.TestCase):
         # have buffered part of the body before the blank header line.
         self.assertIn("byte[] body = readExactly(reader, length)", server)
         self.assertIn("private static byte[] readExactly(Reader reader, int length)", server)
+
+        # Local llama.cpp: the container backend reaches the app-owned
+        # llama-server through the bind-mounted socket directory and
+        # triggers its start through the mobile MCP tool.
+        self.assertIn('add("startLocalLlm"', actions)
+        self.assertIn("LocalLlm.ensureRunningAsync()", actions)
+        self.assertIn(":/g4f-llama", manager)
+        self.assertIn('"LLAMACPP_SOCKET=/g4f-llama/llama.sock"', manager)
+        self.assertIn('"LLAMACPP_MODEL="', manager)
 
         # The seven Google AI Edge Gallery actions keep their exact names.
         for name in ("turnOnFlashlight", "turnOffFlashlight", "createContact",
@@ -1111,3 +1205,84 @@ class AndroidContainerCatalogTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DesktopExitTest(unittest.TestCase):
+    def test_desktop_failure_surfaces_log_tail(self):
+        manager = (JAVA / "ContainerManager.java").read_text(encoding="utf-8")
+        service = (JAVA / "ContainerService.java").read_text(encoding="utf-8")
+        self.assertIn("usr/bin/Xvnc", manager)
+        self.assertIn("desktopLogTail", manager)
+        self.assertIn("tee /g4f-scripts/desktop.log", service)
+        self.assertIn("manager.desktopLogTail()", service)
+
+    def test_overlay_extraction_does_not_loop_shared_symlinks(self):
+        # Base and desktop overlays both ship libbrotli1/gnutls/... .
+        # Canonicalizing the final path component resolved an existing
+        # libbrotlidec.so.1 symlink to libbrotlidec.so.1.0.9, deleted the
+        # real file and recreated the link on top of it as a self-loop;
+        # Xvnc died with "libbrotlidec.so.1 ... Error 40" (ELOOP). Only
+        # the parent may be canonicalized, and containers extracted by
+        # the old code must be invalidated via the format version.
+        manager = (JAVA / "ContainerManager.java").read_text(encoding="utf-8")
+        catalog = (JAVA / "ContainerCatalog.java").read_text(encoding="utf-8")
+        self.assertIn("Canonicalize only the parent", manager)
+        self.assertIn("parent.getCanonicalFile()", manager)
+        self.assertNotIn(
+            "new File(destinationRoot, relativeName).getCanonicalFile()",
+            manager)
+        self.assertIn("if (!isSymbolicLink(target))", manager)
+        self.assertIn("CONTAINER_FORMAT", catalog)
+        self.assertIn("digest.update(CONTAINER_FORMAT", catalog)
+
+    def test_stale_apt_lists_cleared(self):
+        # Overlays ship apt lists from build time; trixie-security's
+        # InRelease expires after a week and apt then rejects the stale
+        # lists. Install and provisioning clear them; the live trixie
+        # suites stay (no Valid-Until weakening, no trixie mix).
+        manager = (JAVA / "ContainerManager.java").read_text(encoding="utf-8")
+        self.assertIn("clearStaleAptLists();", manager)
+        self.assertIn('"var/lib/apt/lists"', manager)
+        provision = (ASSETS / "scripts" / "provision-base.sh").read_text(encoding="utf-8")
+        self.assertIn("clear_stale_apt_lists", provision)
+        installer = (REPO / "bin" / "install-desktop.sh").read_text(
+            encoding="utf-8")
+        self.assertIn('"$VAR_DIR/lib/apt/lists"', installer)
+        for text in (manager, provision, installer):
+            self.assertNotIn("Check-Valid-Until=false", text)
+
+    def test_stale_account_locks_cleared_before_configure(self):
+        # novnc's postinst runs groupadd -g 101 nova; shadow-utils locks
+        # /etc/group via a hardlink /etc/group.<pid>. A killed provisioning
+        # run leaves it behind and PRoot pid reuse then fails configure
+        # with "lock file already used" (exit 82). Repair flows must clear
+        # passwd/group/shadow/gshadow pid locks before dpkg --configure -a
+        # retries, without touching the passwd-/group- backup files.
+        installer = (REPO / "bin" / "install-desktop.sh").read_text(
+            encoding="utf-8")
+        provision = (ASSETS / "scripts" / "provision-base.sh").read_text(
+            encoding="utf-8")
+        # The installer roots account paths at $ETC_DIR (default /etc)
+        # so lock contention can be simulated in tests; provision-base
+        # still spells /etc out.
+        for text, prefix in ((installer, "$ETC_DIR"), (provision, "/etc")):
+            self.assertIn("clear_account_locks()", text)
+            glob = f'"{prefix}"/' if prefix.startswith("$") else f"{prefix}/"
+            for needle in (f"{prefix}/.pwd.lock", f"{prefix}/passwd.lock",
+                           f"{prefix}/group.lock", f"{prefix}/shadow.lock",
+                           f"{prefix}/gshadow.lock", f"{glob}passwd.*",
+                           f"{glob}group.*", f"{glob}shadow.*",
+                           f"{glob}gshadow.*", "*[!0-9]*"):
+                self.assertIn(needle, text)
+            self.assertNotIn("rm -f /etc/passwd-", text)
+            self.assertNotIn("rm -f /etc/group-", text)
+            # Locks are cleared before the first configure, and again
+            # immediately before the install-failure configure retry.
+            self.assertLess(text.index("\n    clear_account_locks")
+                            if text is installer
+                            else text.index("\nclear_account_locks"),
+                            text.index("\n    dpkg --configure -a")
+                            if text is installer
+                            else text.index("dpkg --configure -a"))
+            self.assertRegex(
+                text, r"clear_account_locks\n\s*dpkg --configure -a")

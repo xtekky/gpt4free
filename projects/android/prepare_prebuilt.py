@@ -3,7 +3,7 @@
 
 The old pinned v2 overlay carried a stale ``/opt/g4f-venv`` and no CA store, so
 it could not work with the current g4f-go based container. This script builds a
-new v3 overlay from the pinned Debian rootfs in ``catalog.json``:
+new v4 overlay from the pinned Debian rootfs in ``catalog.json``:
 
   * the bundled Mozilla CA bundle and profile exports,
   * the small apt packages used by the interactive container,

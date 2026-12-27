@@ -8,6 +8,17 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 log() { echo "[g4f-provision] $*"; }
 
+# Serialize with install-desktop.sh (same flock): base and desktop
+# provisioning must never run apt/dpkg concurrently, or postinst
+# groupadd/useradd races on the account locks (novnc's nova group).
+if command -v flock >/dev/null 2>&1; then
+    mkdir -p /var/lock 2>/dev/null || true
+    if ( >>/var/lock/g4f-provision.lock ) 2>/dev/null; then
+        exec 9>/var/lock/g4f-provision.lock
+        flock -w 900 9 || { log "another provisioning run is still active"; exit 1; }
+    fi
+fi
+
 # dpkg's base-files conffile can restore the image's resolver while packages
 # are being configured. Write it again before every network step so a brief
 # network/DNS interruption does not turn into a fatal apt error (exit 100).
@@ -28,8 +39,38 @@ clear_apt_locks() {
     rm -f /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/cache/apt/archives/lock
 }
 
+# shadow-utils (groupadd/useradd in package postinsts) locks the account
+# databases by hardlinking them to /etc/group.<pid> etc. A killed run
+# leaves that file behind and PRoot pid reuse makes the next groupadd
+# fail with "lock file already used" (novnc's nova group), leaving the
+# package unconfigured. One provisioning session at a time, so these are
+# stale by construction. Backup files (passwd-, group-, ...) stay.
+clear_account_locks() {
+    rm -f /etc/.pwd.lock /etc/passwd.lock /etc/group.lock \
+        /etc/shadow.lock /etc/gshadow.lock \
+        /etc/subuid.lock /etc/subgid.lock
+    for lock in /etc/passwd.* /etc/group.* /etc/shadow.* /etc/gshadow.* \
+        /etc/subuid.* /etc/subgid.*; do
+        case ${lock##*.} in
+            ''|*[!0-9]*) continue ;;
+        esac
+        rm -f "$lock"
+    done
+}
+
+# The overlays ship apt lists from their build date; trixie-security's
+# InRelease expires a week later, after which apt rejects the stale lists
+# ("Release file ... is expired") before update can replace them. Drop the
+# snapshot so the update below fetches fresh lists from the live suites.
+clear_stale_apt_lists() {
+    find /var/lib/apt/lists -mindepth 1 -maxdepth 1 \
+        ! -name auxfiles ! -name lock -exec rm -rf {} + 2>/dev/null || true
+}
+
 log "repairing dpkg state"
 clear_apt_locks
+clear_account_locks
+clear_stale_apt_lists
 write_resolv
 dpkg --configure -a || true
 write_resolv
@@ -70,6 +111,7 @@ if apt-get install -y --no-install-recommends ca-certificates \
 else
     log "apt CA refresh unavailable; keeping the bundled CA bundle"
 fi
+clear_account_locks
 dpkg --configure -a || true
 write_resolv
 if [ ! -s /etc/ssl/certs/ca-certificates.crt ]; then
@@ -100,6 +142,7 @@ for attempt in 1 2; do
         break
     fi
     log "package install failed (attempt $attempt/2), repairing and retrying"
+    clear_account_locks
     dpkg --configure -a || true
     write_resolv
     apt-get update -qq || true

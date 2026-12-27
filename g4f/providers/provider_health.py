@@ -1,0 +1,141 @@
+from __future__ import annotations
+
+"""Provider health scoring for the auto router.
+
+Every provider attempt (success or failure, with its latency) feeds an
+exponentially weighted moving average (EWMA), so recent behaviour counts
+more than old behaviour and a provider that just started failing sinks in
+the ranking immediately, while a recovered provider climbs back after a
+few good calls.  The router (``ProviderRouter.rank``) uses the resulting
+score as an ordering signal; the circuit breaker still handles hard
+cooldowns.
+
+Score is 0..100, higher is better.  Unknown providers score
+``NEUTRAL_SCORE`` so they neither win nor lose against measured ones by
+default.  Latency is scored on a log scale: ~200 ms is excellent, ~2 s is
+mediocre, >= 20 s is terrible.  Error rate dominates: a provider failing
+half its calls can never outrank a reliable one just by being fast.
+
+Disable with ``G4F_DISABLE_HEALTH_SCORING=1`` (score always neutral).
+Tune responsiveness with ``G4F_HEALTH_ALPHA`` (0..1, default 0.3).
+"""
+
+import math
+import os
+import threading
+import time
+from typing import Any, Iterable, Optional
+
+NEUTRAL_SCORE = 50.0
+
+
+def _alpha() -> float:
+    try:
+        return min(1.0, max(0.01, float(os.environ.get("G4F_HEALTH_ALPHA", "0.3"))))
+    except ValueError:
+        return 0.3
+
+
+def _disabled() -> bool:
+    return os.environ.get("G4F_DISABLE_HEALTH_SCORING", "").lower() in ("1", "true")
+
+
+class ProviderHealth:
+    """EWMA latency/error stats per provider name.
+
+    ``_stats[name]`` is a dict with ``latency_ms`` (EWMA, None until a
+    timed sample), ``error_rate`` (EWMA 0..1), ``successes``, ``failures``
+    and ``updated`` (wall clock of the last sample).
+    """
+
+    _stats: dict[str, dict[str, Any]] = {}
+    _lock = threading.Lock()
+
+    @classmethod
+    def _entry(cls, name: str) -> dict[str, Any]:
+        return cls._stats.setdefault(
+            name,
+            {
+                "latency_ms": None,
+                "error_rate": 0.0,
+                "successes": 0,
+                "failures": 0,
+                "updated": 0.0,
+            },
+        )
+
+    @classmethod
+    def _record(
+        cls, name: str, ok: bool, latency: Optional[float] = None
+    ) -> None:
+        if not name or _disabled():
+            return
+        alpha = _alpha()
+        with cls._lock:
+            entry = cls._entry(name)
+            first = entry["successes"] + entry["failures"] == 0
+            error = 0.0 if ok else 1.0
+            entry["error_rate"] = (
+                error if first else alpha * error + (1 - alpha) * entry["error_rate"]
+            )
+            if latency is not None and latency >= 0:
+                ms = latency * 1000.0
+                entry["latency_ms"] = (
+                    ms
+                    if entry["latency_ms"] is None
+                    else alpha * ms + (1 - alpha) * entry["latency_ms"]
+                )
+            entry["successes" if ok else "failures"] += 1
+            entry["updated"] = time.time()
+
+    @classmethod
+    def record_success(cls, name: str, latency: Optional[float] = None) -> None:
+        """Record a successful attempt; *latency* in seconds."""
+        cls._record(name, True, latency)
+
+    @classmethod
+    def record_failure(cls, name: str, latency: Optional[float] = None) -> None:
+        """Record a failed attempt; *latency* in seconds (time to fail)."""
+        cls._record(name, False, latency)
+
+    @classmethod
+    def score(cls, name: str) -> float:
+        """Health score 0..100 for *name* (neutral when unmeasured)."""
+        if _disabled():
+            return NEUTRAL_SCORE
+        with cls._lock:
+            entry = cls._stats.get(name)
+            if entry is None or entry["successes"] + entry["failures"] == 0:
+                return NEUTRAL_SCORE
+            error_rate = entry["error_rate"]
+            latency_ms = entry["latency_ms"]
+        # Reliability: 100 at 0% errors, 0 at 100% errors (quadratic so a
+        # few percent of errors barely hurt but 50% is already bad).
+        reliability = 100.0 * (1.0 - error_rate) ** 2
+        if latency_ms is None:
+            latency_score = NEUTRAL_SCORE
+        else:
+            # Log scale: 200ms -> 100, 2s -> 50, 20s -> 0.
+            latency_score = 100.0 - 50.0 * math.log10(max(latency_ms, 1.0) / 200.0)
+            latency_score = max(0.0, min(100.0, latency_score))
+        # Latency only modulates reliability: failing fast is not healthy.
+        return round(reliability * (0.7 + 0.3 * latency_score / 100.0), 2)
+
+    @classmethod
+    def order(cls, names: Iterable[str]) -> list[str]:
+        """*names* sorted best-health first (stable for equal scores)."""
+        return sorted(names, key=cls.score, reverse=True)
+
+    @classmethod
+    def snapshot(cls) -> dict[str, dict[str, Any]]:
+        """Copy of all stats plus the computed score, for APIs/dashboards."""
+        with cls._lock:
+            stats = {name: dict(entry) for name, entry in cls._stats.items()}
+        for name, entry in stats.items():
+            entry["score"] = cls.score(name)
+        return stats
+
+    @classmethod
+    def reset(cls) -> None:
+        with cls._lock:
+            cls._stats.clear()

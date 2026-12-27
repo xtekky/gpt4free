@@ -10,8 +10,8 @@
 # `python3 -m g4f` instead of g4f-go's downloaded CPython runtime. The g4f-go
 # binary is still available on PATH for its sandbox/client helpers.
 
-ARG GO_BUILDER=golang:1.25-bookworm
-ARG NODE_IMAGE=node:24-bookworm-slim
+ARG GO_BUILDER=golang:bookworm
+ARG NODE_IMAGE=node:bookworm-slim
 ARG SANDBOX_BASE=debian:trixie-slim
 
 # ---------------------------------------------------------------------------

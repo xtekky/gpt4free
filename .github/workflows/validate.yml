@@ -43,7 +43,7 @@ jobs:
         uses: actions/setup-python@v6
         with:
           # tomllib (stdlib TOML parser) needs 3.11+.
-          python-version: "3.13"
+          python-version: "3.15.3"
       - name: Validate pyproject.toml files
         run: python .github/scripts/validate_sources.py pyproject
 
@@ -56,7 +56,7 @@ jobs:
       matrix:
         # Oldest and newest Python the unittest workflow runs: 3.10
         # catches too-new syntax, 3.15 catches removed syntax.
-        python-version: ["3.10", "3.15"]
+        python-version: ["3.10", "3.15.3"]
     steps:
       - uses: actions/checkout@v6
       - name: Set up Python ${{ matrix.python-version }}
@@ -101,7 +101,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
-          python-version: "3.12"
+          python-version: "3.15.3"
       # Only mypy is installed: third-party imports are treated as Any
       # (ignore_missing_imports), so the result does not depend on which
       # optional g4f dependencies happen to be present.
@@ -119,7 +119,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
-          python-version: "3.12"
+          python-version: "3.15.3"
           cache: 'pip'
           cache-dependency-path: requirements-min.txt
       # Minimum requirements only: importing g4f needs them, and the
