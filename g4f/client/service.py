@@ -34,7 +34,7 @@ def convert_to_provider(provider: str) -> Optional[ProviderType]:
     return None
 
 
-def resolve_provider_default_model(provider: Any, model: Any) -> Any:
+def resolve_provider_default_model(provider: Any, model: str) -> str:
     """Replace an empty/"auto" model with the provider's default model.
 
     Upstream APIs reject ``model=""`` ("model must be a non-empty string
