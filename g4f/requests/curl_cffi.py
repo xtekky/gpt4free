@@ -101,8 +101,8 @@ if has_curl_cffi:
         async def sse(self) -> AsyncGenerator[dict[str, Any], None]:
             """Asynchronously iterate over the Server-Sent Events of the response."""
             async for line in self.iter_lines():
-                if line.startswith(b"data: "):
-                    chunk = line[6:]
+                if line.startswith(b"data:"):  # The space after it is optional.
+                    chunk = line[5:].strip()
                     if chunk == b"[DONE]":
                         break
                     try:

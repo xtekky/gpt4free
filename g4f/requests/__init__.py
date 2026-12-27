@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from contextlib import asynccontextmanager
 from importlib import import_module
 from typing import TYPE_CHECKING, Any, AsyncIterator, Awaitable, Callable, Coroutine, Iterator, Optional
@@ -227,7 +228,11 @@ async def get_args_from_webview(url: str) -> dict[str, Any]:
     window = _resolve("webview").create_window("", url, hidden=True)
     await asyncio.sleep(2)
     body = None
+    deadline = time.monotonic() + 120
     while body is None:
+        if time.monotonic() > deadline:
+            window.destroy()
+            raise TimeoutError(f"{url} was not ready after 120 seconds")
         try:
             await asyncio.sleep(1)
             body = window.dom.get_element("body:not(.no-js)")
@@ -277,7 +282,8 @@ async def clear_cookies_for_url(
             await tab.send(
                 _resolve("_cdp").network.delete_cookies(
                     name=c.get("name"),
-                    domain=dom,
+                    # With its leading dot, or cookies of a whole domain stay.
+                    domain=c.get("domain"),
                     path=c.get("path"),
                 )
             )
@@ -311,7 +317,7 @@ async def get_args_from_nodriver(
     try:
         if clear_cookies_except:
             debug.log(f"Clear Cookies for url: {url}")
-            await clear_cookies_for_url(browser, url)
+            await clear_cookies_for_url(browser, url, clear_cookies_except)
         debug.log(f"Open CDP browser with url: {url}")
         if cookies is None:
             cookies = {}
@@ -330,7 +336,10 @@ async def get_args_from_nodriver(
         user_agent = await page.evaluate(
             "window.navigator.userAgent", return_by_value=True
         )
+        deadline = time.monotonic() + timeout
         while not await page.evaluate("!!document.querySelector('body:not(.no-js)')"):
+            if time.monotonic() > deadline:
+                raise TimeoutError(f"{url} was not ready after {timeout} seconds")
             await asyncio.sleep(1)
         if wait_for is not None:
             await page.wait_for(wait_for, timeout=timeout)

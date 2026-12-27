@@ -5,6 +5,7 @@ import random
 from abc import abstractmethod
 from collections.abc import AsyncGenerator
 import json
+import os
 import re
 from inspect import signature, Parameter, iscoroutinefunction
 import threading
@@ -16,8 +17,8 @@ NoneType = type(None)
 
 from ..typing import AsyncResult, Messages
 from .types import BaseProvider
-from .asyncio import run_async, to_sync_generator, to_async_iterator
-from .response import BaseConversation, AuthResult
+from .asyncio import iterate_in_thread, run_async, to_sync_generator, to_async_iterator
+from .response import BaseConversation, AuthResult, is_content
 from ..cookies import get_cookies_dir
 # Direct submodule import: the package attribute of the same name is
 # shadowed by the submodule in this import cycle (mypy: module not callable).
@@ -149,9 +150,12 @@ def get_async_provider_method(provider: Any) -> Callable[..., AsyncIterator[Any]
         return wrap_async
     if hasattr(provider, "create_completion"):
 
-        async def wrap_sync(*args: Any, **kwargs: Any) -> AsyncIterator[Any]:
-            for chunk in provider.create_completion(*args, **kwargs):
-                yield chunk
+        def wrap_sync(*args: Any, **kwargs: Any) -> AsyncIterator[Any]:
+            def chunks() -> Iterator[Any]:
+                yield from provider.create_completion(*args, **kwargs)
+
+            # A local model or a blocking request must not stop the server.
+            return iterate_in_thread(chunks())
 
         return wrap_sync
     raise NotImplementedError(f"{provider.__name__} does not implement an async method")
@@ -201,12 +205,12 @@ class AbstractProvider(BaseProvider):
                         return [cast(list[Any], PARAMETER_EXAMPLES[key])[-1]]
                     return PARAMETER_EXAMPLES[key]
                 if isinstance(annotation, type):
-                    if issubclass(annotation, int):
+                    if issubclass(annotation, bool):  # Before int: a bool is one.
+                        return False
+                    elif issubclass(annotation, int):
                         return 0
                     elif issubclass(annotation, float):
                         return 0.0
-                    elif issubclass(annotation, bool):
-                        return False
                     elif issubclass(annotation, str):
                         return ""
                     elif issubclass(annotation, dict):
@@ -473,7 +477,11 @@ class ProviderModelMixin:
             debug.log(f"{cls.__name__}: Using model '{alias}' for alias '{model}'")
             return alias
         
-        for m in [] if iscoroutinefunction(cls.get_models) else cls.get_models(**kwargs):
+        models = [] if iscoroutinefunction(cls.get_models) else cls.get_models(**kwargs)
+        if model and model in models:
+            # Not another model that ends with this name, "x/gpt-4o" for "gpt-4o".
+            return model
+        for m in models:
             if not model or model == "auto":
                 if m == "auto" or m.endswith("/free"):
                     cls.default_model = m
@@ -539,29 +547,19 @@ class RaiseErrorMixin:
     def raise_error(data: dict[str, Any], status: Optional[int] = None, headers: Any = None) -> None:
         """Raise the error in an API error body. *headers* (the response's)
         supply Retry-After, stored on the error as ``retry_after``."""
+        # Successful answers can have the key as well: "error": null or false.
+        error_data = data.get("error")
         message = None
-        if "error_message" in data:
+        if data.get("error_message"):
             message = data["error_message"]
-        elif "error" in data:
-            if isinstance(data["error"], str):
-                message = data["error"]
-            elif isinstance(data["error"], bool):
-                message = str(data)
-            elif "code" in data["error"] and data["error"]["code"]:
-                message = "\n".join(
-                    [
-                        e
-                        for e in [
-                            f'Error {data["error"]["code"]}: {data["error"]["message"]}',
-                            data["error"].get("failed_generation"),
-                        ]
-                        if e is not None
-                    ]
-                )
-            elif "message" in data["error"]:
-                message = data["error"]["message"]
-            else:
-                message = str(data["error"])
+        elif isinstance(error_data, dict) and error_data:
+            message = error_data.get("message") or str(error_data)
+            if error_data.get("code"):
+                message = f"Error {error_data['code']}: {message}"
+                if error_data.get("failed_generation"):
+                    message += f"\n{error_data['failed_generation']}"
+        elif error_data:
+            message = str(data) if isinstance(error_data, bool) else str(error_data)
         if message is not None:
             if status is None:
                 raise ResponseError(f"Error: {message}")
@@ -645,12 +643,22 @@ class AsyncAuthedProvider(AsyncGeneratorProvider, AuthFileMixin):
                         return obj.get_dict()
                     return str(obj)
 
-                with cache_file.open("w") as file:
-                    json.dump(auth_result, file, default=toJSON)
+                content = json.dumps(auth_result, default=toJSON)
             except TypeError as e:
                 raise RuntimeError(
                     f"Failed to save: {auth_result.get_dict()}\n{type(e).__name__}: {e}"
                 )
+            # In one step: a request that reads half a file at the same time
+            # would delete it and start another login.
+            temporary = cache_file.with_name(
+                f"{cache_file.name}.{os.getpid()}.{threading.get_ident()}.tmp"
+            )
+            try:
+                temporary.write_text(content, encoding="utf-8")
+                os.replace(temporary, cache_file)
+            except OSError:
+                temporary.unlink(missing_ok=True)
+                raise
         # elif cache_file.exists():
         #    cache_file.unlink()
 
@@ -662,13 +670,44 @@ class AsyncAuthedProvider(AsyncGeneratorProvider, AuthFileMixin):
         cache_file = cls.get_cache_file()
         if cache_file.exists():
             try:
-                with cache_file.open("r") as f:
+                with cache_file.open("r", encoding="utf-8") as f:
                     return AuthResult(**json.load(f))
-            except json.JSONDecodeError:
-                cache_file.unlink()
+            except (ValueError, TypeError):  # No JSON, or no JSON object.
+                cache_file.unlink(missing_ok=True)
                 raise MissingAuthError(f"Invalid auth file: {cache_file}")
         else:
             raise MissingAuthError
+
+    @classmethod
+    async def _answer(
+        cls, model: str, messages: Messages, auth_result: AuthResult, kwargs: dict[str, Any]
+    ) -> AsyncIterator[Any]:
+        """The chunks of create_authed(), each within the timeout."""
+        timeout = (
+            kwargs.get("stream_timeout")
+            if cls.use_stream_timeout
+            else kwargs.get("timeout")
+        )
+        response = cast(
+            "AsyncGenerator[Any, None]",
+            to_async_iterator(
+                cls.create_authed(model, messages, **kwargs, auth_result=auth_result)
+            ),
+        )
+        try:
+            while True:
+                try:
+                    yield await asyncio.wait_for(response.__anext__(), timeout=timeout)
+                except (TimeoutError, asyncio.TimeoutError) as e:
+                    raise TimeoutError(
+                        "The operation timed out after {} seconds in {}".format(
+                            timeout, cls.__name__
+                        )
+                    ) from e
+                except StopAsyncIteration:
+                    break
+        finally:
+            await response.aclose()
 
     @classmethod
     async def create_async_generator(
@@ -676,39 +715,23 @@ class AsyncAuthedProvider(AsyncGeneratorProvider, AuthFileMixin):
     ) -> AsyncResult:
         auth_result: Optional[AuthResult] = None
         cache_file: Optional[Path] = cls.get_cache_file()
+        started = False
+        response: Any = None
         try:
             auth_result = cls.get_auth_result()
-            response = to_async_iterator(
-                cls.create_authed(model, messages, **kwargs, auth_result=auth_result)
-            )
-            if "stream_timeout" in kwargs or "timeout" in kwargs:
-                timeout = (
-                    kwargs.get("stream_timeout")
-                    if cls.use_stream_timeout
-                    else kwargs.get("timeout")
-                )
-                while True:
-                    try:
-                        yield await asyncio.wait_for(
-                            response.__anext__(), timeout=timeout
-                        )
-                    except (TimeoutError, asyncio.TimeoutError) as e:
-                        raise TimeoutError(
-                            "The operation timed out after {} seconds in {}".format(
-                                timeout, cls.__name__
-                            )
-                        ) from e
-                    except StopAsyncIteration:
-                        break
-            else:
-                async for chunk in response:
-                    yield chunk
+            response = cls._answer(model, messages, auth_result, kwargs)
+            async for chunk in response:
+                started = started or is_content(chunk)
+                yield chunk
         except (MissingAuthError, NoValidHarFileError, CloudflareError):
             # The cached auth is no longer valid (e.g. a revoked or expired
             # access token). Drop the persisted cache file and any in-memory
             # auth state so the re-login below fetches fresh credentials
             # instead of reusing the rejected ones.
             cls.reset_auth()
+            if started:
+                # The new answer would be added to the half one.
+                raise
             response = cls.on_auth_async(**kwargs)
             async for chunk in response:
                 if isinstance(chunk, AuthResult):
@@ -717,14 +740,16 @@ class AsyncAuthedProvider(AsyncGeneratorProvider, AuthFileMixin):
                     yield chunk
             if auth_result is None:
                 raise MissingAuthError(f"{cls.__name__}: login returned no credentials")
-            response = to_async_iterator(
-                cls.create_authed(model, messages, **kwargs, auth_result=auth_result)
-            )
+            response = cls._answer(model, messages, auth_result, kwargs)
             async for chunk in response:
                 if cache_file is not None:
                     cls.write_cache_file(cache_file, auth_result)
                     cache_file = None
                 yield chunk
+        finally:
+            # Also when the reader leaves early.
+            if hasattr(response, "aclose"):
+                await response.aclose()
 
 
 class ExplicitAuthMixin(AsyncAuthedProvider):
@@ -848,25 +873,10 @@ class ExplicitAuthMixin(AsyncAuthedProvider):
         # Caller-supplied credentials are used only for this request:
         # see the class docstring for the no-browser/no-cache contract.
         response = cast(
-            "AsyncGenerator[Any, None]",
-            cls.create_authed(model, messages, auth_result=auth_result, **kwargs),
-        )
-        timeout = (
-            kwargs.get("stream_timeout")
-            if cls.use_stream_timeout
-            else kwargs.get("timeout")
+            "AsyncGenerator[Any, None]", cls._answer(model, messages, auth_result, kwargs)
         )
         try:
-            while True:
-                try:
-                    yield await asyncio.wait_for(response.__anext__(), timeout=timeout)
-                except TimeoutError as error:
-                    raise TimeoutError(
-                        "The operation timed out after {} seconds in {}".format(
-                            timeout, cls.__name__
-                        )
-                    ) from error
-                except StopAsyncIteration:
-                    break
+            async for chunk in response:
+                yield chunk
         finally:
             await response.aclose()
