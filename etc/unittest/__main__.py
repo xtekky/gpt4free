@@ -192,6 +192,7 @@ from .test_ci_collection import *
 from .test_media_provider import *
 from .test_conversation_export import *
 from .test_prompt_templates import *
+from .test_doctor import *
 from .test_har_log_guard import *
 from .test_secret_user_binding import *
 try:
