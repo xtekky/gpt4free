@@ -134,7 +134,7 @@ class TraceMiddleware:
     def __init__(self, app: Any) -> None:
         self.app = app
 
-    async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
         if scope.get("type") != "http":
             await self.app(scope, receive, send)
             return
@@ -145,7 +145,7 @@ class TraceMiddleware:
         started = time.monotonic()
         status: dict[str, int] = {}
 
-        async def send_wrapper(message: dict) -> None:
+        async def send_wrapper(message: dict[str, Any]) -> None:
             if message.get("type") == "http.response.start":
                 status["code"] = message.get("status", 0)
             await send(message)
