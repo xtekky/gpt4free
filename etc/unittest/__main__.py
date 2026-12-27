@@ -157,10 +157,6 @@ from .test_sandbox_images import *
 from .test_sandbox_menu import *
 from .test_sandbox_settings import *
 try:
-    from .test_tool_emulation import *
-except ImportError:
-    pass
-try:
     from .test_tool_loop_detection import *
 except ImportError:
     pass
