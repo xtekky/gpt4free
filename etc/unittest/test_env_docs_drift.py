@@ -17,9 +17,11 @@ anything new must be documented or added there deliberately.
 
 from __future__ import annotations
 
+import os
 import re
 import unittest
 from pathlib import Path
+from typing import Iterator
 
 __all__ = ["TestEnvDocsDrift"]
 
@@ -32,7 +34,7 @@ DOC = ROOT / "docs" / "environment-variables.md"
 TOKEN = re.compile(r"(?<![A-Z0-9_])G4F_[A-Z0-9]+(?:_[A-Z0-9]+)*(?![A-Z0-9_])")
 
 CODE_SUFFIXES = {".py", ".rs", ".sh", ".js", ".ts", ".java", ".kt", ".go"}
-SKIP_DIRS = {".git", "__pycache__", "node_modules", "generated_media", ".venv"}
+SKIP_DIRS = {".git", "__pycache__", "node_modules", "generated_media", ".venv", "dist"}
 
 # G4F_* identifiers in code that are not environment variables.
 NOT_ENV_VARS = {
@@ -50,6 +52,20 @@ DYNAMIC_VARS = {
     for tier in ("FABLE", "OPUS", "SONNET", "HAIKU")
     for kind in ("MODEL", "PROVIDER")
 }
+
+
+def _source_files(directory: Path) -> Iterator[Path]:
+    """Files of this repository: no build output, no nested checkouts.
+
+    A local g4f.dev clone or a g4f-go/dist build is not part of the
+    repository, but would be scanned as if it were.
+    """
+    for current, dirs, files in os.walk(directory):
+        dirs[:] = [
+            name for name in dirs
+            if name not in SKIP_DIRS and not Path(current, name, ".git").exists()
+        ]
+        yield from (Path(current, name) for name in files)
 
 
 def _is_code_file(path: Path) -> bool:
@@ -73,8 +89,8 @@ def _is_code_file(path: Path) -> bool:
 
 def _code_tokens() -> dict[str, set[str]]:
     found: dict[str, set[str]] = {}
-    for path in ROOT.rglob("*"):
-        if not path.is_file() or not _is_code_file(path):
+    for path in _source_files(ROOT):
+        if not _is_code_file(path):
             continue
         try:
             text = path.read_text(encoding="utf-8", errors="ignore")

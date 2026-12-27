@@ -133,6 +133,9 @@ class TestBackendApi(unittest.TestCase):
         self.assertIn("version", response)
         self.assertIn("latest_version", response)
 
+    # A rebuilt list (it depends on the installed extras) would otherwise
+    # overwrite the packaged g4f/providers.json.
+    @patch("g4f.gui.server.api.Api._write_providers_cache", new=MagicMock(return_value=False))
     def test_get_providers(self):
         response = self.api.get_providers()
         self.assertIsInstance(response, list)

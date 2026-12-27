@@ -35,6 +35,7 @@ from .test_deepseek_upload import *
 from .test_deepseek_explicit_auth import *
 from .test_auth_retry import *
 from .test_api_route import *
+from .test_client_disconnect import *
 from .test_issue_3547_providers import *
 from .test_muse_provider import *
 from .test_models_cache import *

@@ -58,7 +58,7 @@ from starlette.responses import FileResponse
 from starlette.background import BackgroundTask
 
 try:
-    from a2wsgi import WSGIMiddleware
+    import a2wsgi
 
     has_a2wsgi = True
 except ImportError:
@@ -139,6 +139,7 @@ from g4f.providers.any_model_map import (
     video_models,
 )
 from g4f.config import AppConfig as AppConfig
+from .disconnect import AbortableWSGIMiddleware, ClientDisconnect, TaskIterator, run_until_disconnect
 from .model_routing import resolve_model
 from .color_probe import answer_color_probe, probe_completion, probe_stream_chunks
 from g4f.client.factory import AbstractClientFactory
@@ -1218,7 +1219,7 @@ def create_app() -> FastAPI:
             raise MissingRequirementsError(
                 "a2wsgi is required for GUI. Install it with: pip install a2wsgi"
             )
-        gui_app = WSGIMiddleware(
+        gui_app = AbortableWSGIMiddleware(
             get_gui_app(AppConfig.demo, AppConfig.timeout, AppConfig.stream_timeout)
         )
         # The chat's backend-api over one WebSocket; registered before the
@@ -1226,8 +1227,6 @@ def create_app() -> FastAPI:
         from .backend_ws import register_backend_ws
 
         register_backend_ws(app)
-        # a2wsgi's __call__ typing is narrower than Starlette's ASGIApp,
-        # but WSGIMiddleware is an ASGI app at runtime.
         app.mount("/", cast(Any, gui_app))
 
     # Register authorization after the domain router so HTTP requests for
@@ -2171,7 +2170,7 @@ class Api:
                 )
 
                 if not config.stream:
-                    result = await response
+                    result = await run_until_disconnect(request, response)
                     if conversation_key is not None:
                         self.conversations.set(
                             conversation_key, getattr(result, "conversation", None)
@@ -2191,7 +2190,7 @@ class Api:
                         headers=upstream_headers(result) or None,
                     )
 
-                first_chunk = await response.__anext__()
+                first_chunk = await run_until_disconnect(request, response.__anext__())
                 trace.record_output(first_chunk)
 
                 def to_event(chunk: Any) -> str:
@@ -2202,10 +2201,12 @@ class Api:
                         )
                     return f"data: {chunk.model_dump_json() if hasattr(chunk, 'model_dump_json') else chunk.json()}\n\n"
 
+                chunks: TaskIterator[Any] = TaskIterator(response)
+
                 async def streaming() -> AsyncIterator[str]:
                     try:
                         yield to_event(first_chunk)
-                        async for chunk in response:
+                        async for chunk in chunks:
                             if request is not None and await request.is_disconnected():
                                 debug.log("Client disconnected, aborting streaming response.")
                                 return
@@ -2223,17 +2224,17 @@ class Api:
                         return
                     finally:
                         trace.finish()
-                        if hasattr(response, "aclose"):
-                            try:
-                                await response.aclose()
-                            except Exception:
-                                pass
+                        await chunks.aclose()
                     yield "data: [DONE]\n\n"
 
                 headers = upstream_headers(first_chunk)
                 return StreamingResponse(
                     streaming(), media_type="text/event-stream", headers=headers
                 )
+            except ClientDisconnect:
+                debug.log("Client disconnected, aborting chat completion.")
+                trace.finish()
+                return Response(status_code=499)
             except Exception as e:
                 _log_exception(e)
                 trace.record_error(e)

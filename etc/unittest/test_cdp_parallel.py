@@ -9,7 +9,7 @@ tab closes.
 import asyncio
 import json
 import os
-import time
+import tempfile
 import urllib.request
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -225,6 +225,27 @@ class TestCDPSessionParallel(unittest.TestCase):
     """Integration tests that launch a real shared browser and open multiple tabs."""
 
     def setUp(self):
+        # An installed Lightpanda is preferred over Chrome in headless mode,
+        # but it numbers its targets per connection and has no /json tabs.
+        # A browser that already runs on this machine is adopted, and then
+        # neither closed when idle nor ours to test with. So launch a separate
+        # Chrome, on a profile of its own.
+        profile = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(profile.cleanup)
+        patchers = [
+            patch.object(cdp_module, "find_lightpanda_path", return_value=None),
+            patch.object(cdp_module, "_read_saved_browser_port", return_value=None),
+            patch.object(cdp_module, "find_running_cdp_browser", return_value=(None, False)),
+        ]
+        try:
+            import platformdirs  # noqa: F401
+
+            patchers.append(patch("platformdirs.user_config_dir", return_value=profile.name))
+        except ImportError:
+            patchers.append(patch("tempfile.gettempdir", return_value=profile.name))
+        for patcher in patchers:
+            patcher.start()
+            self.addCleanup(patcher.stop)
         _force_terminate_shared_browser()
 
     def tearDown(self):

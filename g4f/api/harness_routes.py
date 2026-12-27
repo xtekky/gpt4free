@@ -24,10 +24,11 @@ import logging
 from typing import Any, AsyncIterator, Callable, Optional, cast
 
 from fastapi import Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from ..providers.response import BaseConversation
 from . import protocols as P
+from .disconnect import ClientDisconnect, TaskIterator, run_until_disconnect
 from .model_routing import resolve_model, describe_routes
 
 logger = logging.getLogger(__name__)
@@ -217,7 +218,7 @@ class ProtocolRunner:
             )
             input_tokens = P.estimate_tokens(chat_kwargs.get("messages"))
             if not stream:
-                result = await response
+                result = await run_until_disconnect(request, response)
                 self._record_used(model, provider)
                 trace.record_output(result)
                 trace.finish()
@@ -227,15 +228,20 @@ class ProtocolRunner:
                 return JSONResponse(data, headers=upstream_headers(result) or None)
 
             try:
-                first_chunk = await response.__anext__()
+                first_chunk = await run_until_disconnect(request, response.__anext__())
             except StopAsyncIteration:
                 first_chunk = None
             encoder = encoder_factory(model, input_tokens)
+        except ClientDisconnect:
+            trace.finish()
+            return Response(status_code=499)
         except Exception as exc:
             logger.exception(exc)
             trace.record_error(exc)
             trace.finish()
             return _protocol_error(protocol, 500, _message(exc), exc)
+
+        chunks: TaskIterator[Any] = TaskIterator(response)
 
         async def generate() -> AsyncIterator[str]:
             try:
@@ -244,7 +250,7 @@ class ProtocolRunner:
                     for event in encoder.feed(first_chunk):
                         yield event
                 if first_chunk is not None:
-                    async for chunk in response:
+                    async for chunk in chunks:
                         if await request.is_disconnected():
                             return
                         if isinstance(chunk, BaseConversation):
@@ -264,11 +270,7 @@ class ProtocolRunner:
                     yield event
             finally:
                 trace.finish()
-                if hasattr(response, "aclose"):
-                    try:
-                        await response.aclose()
-                    except Exception:
-                        pass
+                await chunks.aclose()
 
         headers = {**upstream_headers(first_chunk),
                    "Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
