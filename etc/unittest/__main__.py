@@ -185,6 +185,7 @@ except ImportError:
 # test_secret_user_binding skips its cryptography/fastapi tests when
 # those optional dependencies are absent (minimum-requirements job).
 from .test_ci_collection import *
+from .test_media_provider import *
 from .test_har_log_guard import *
 from .test_secret_user_binding import *
 try:

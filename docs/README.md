@@ -38,6 +38,7 @@ git clone --depth 1 https://github.com/gpt4free/g4f.dev.git ../g4f.dev
 - [Custom model routing with `config.yaml`](config-yaml-routing.md)
 - [Coding-agent harnesses & native APIs (Claude Code, Codex, Gemini, ...)](harnesses.md)
 - [AnonDrop file drops (`bin/anondrop`)](anondrop.md)
+- [Media provider (yt-dlp)](media-provider.md) — search, stream candidates with exact headers, download metadata
 - [Reasoning standardization](reasoning-standardization.md)
 - [Android container app](android-container.md) — rootless Debian, optional desktop, in-app PTY terminal
 - [Build workflow](build-workflow.md)
