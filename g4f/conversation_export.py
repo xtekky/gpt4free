@@ -31,7 +31,7 @@ import io
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple, cast
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 __all__ = [
     "INSTALL_HINT",
@@ -86,7 +86,7 @@ def default_input_dir() -> Path:
     try:
         from .tools.request_store import store_dir
 
-        return cast(Path, store_dir())
+        return store_dir()
     except Exception:
         return Path.home() / ".g4f" / "cache" / ".requests"
 
