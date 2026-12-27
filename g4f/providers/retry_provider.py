@@ -223,6 +223,36 @@ class ProviderCircuitBreaker:
         cls._cooldowns.pop(provider_name, None)
 
     @classmethod
+    def snapshot(cls, provider_name: Optional[str] = None) -> Any:
+        """Circuit-breaker state for APIs/debug output.
+
+        With *provider_name*: one dict (``available``,
+        ``consecutive_failures``, ``cooldown_remaining_s``).  Without: a
+        dict of those per provider that has recorded failures/cooldowns.
+        Expired cooldowns report as available with 0 remaining, matching
+        :meth:`is_available` without mutating state from a read path.
+        """
+        now = time.time()
+
+        def one(name: str) -> dict[str, Any]:
+            remaining = max(0.0, cls._cooldowns.get(name, 0.0) - now)
+            disabled = os.environ.get(
+                "G4F_DISABLE_CIRCUIT_BREAKER", ""
+            ).lower() in ("1", "true")
+            return {
+                "available": disabled or remaining <= 0,
+                "consecutive_failures": cls._failures.get(name, 0),
+                "cooldown_remaining_s": round(remaining, 1),
+            }
+
+        if provider_name is not None:
+            return one(provider_name)
+        return {
+            name: one(name)
+            for name in sorted(set(cls._failures) | set(cls._cooldowns))
+        }
+
+    @classmethod
     def reset(cls) -> None:
         cls._failures.clear()
         cls._cooldowns.clear()
