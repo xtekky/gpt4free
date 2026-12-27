@@ -131,6 +131,7 @@ from .test_lazy_imports import *
 from .test_desktop_install import *
 from .test_discord_bot import *
 from .test_files import *
+from .test_media_and_search import *
 from .test_install_sh import *
 from .test_minimax import *
 from .test_optimize_request import *

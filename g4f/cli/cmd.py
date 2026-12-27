@@ -139,6 +139,7 @@ def extract_command(text: str) -> str:
     fence = re.search(r"```(?:\w+)?\s*\n?(.*?)```", text, re.DOTALL)
     if fence:
         text = fence.group(1).strip()
+    text = re.sub(r"\\\r?\n\s*", "", text)  # One command on several lines.
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     if not lines:
         return ""
@@ -147,7 +148,9 @@ def extract_command(text: str) -> str:
     command = re.sub(r"^\$\s+", "", command)
     command = re.sub(r"^(?:command|cmd)\s*:\s*", "", command, flags=re.IGNORECASE)
     if len(command) >= 2 and command[0] == command[-1] and command[0] in "`'\"":
-        command = command[1:-1].strip()
+        # Not for: "my program" "my file"
+        if command[0] not in command[1:-1]:
+            command = command[1:-1].strip()
     return command
 
 
@@ -220,6 +223,7 @@ def run_command(
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
+        errors="replace",
         bufsize=1,
     )
     chunks: list[str] = []
