@@ -107,8 +107,8 @@ class ProviderHealth:
             entry = cls._stats.get(name)
             if entry is None or entry["successes"] + entry["failures"] == 0:
                 return NEUTRAL_SCORE
-            error_rate = entry["error_rate"]
-            latency_ms = entry["latency_ms"]
+            error_rate: float = entry["error_rate"]
+            latency_ms: Optional[float] = entry["latency_ms"]
         # Reliability: 100 at 0% errors, 0 at 100% errors (quadratic so a
         # few percent of errors barely hurt but 50% is already bad).
         reliability = 100.0 * (1.0 - error_rate) ** 2
