@@ -18,6 +18,7 @@ from .models import *
 from .mcp import *
 from .tool_support_provider import *
 from .config_provider import *
+from .test_config_routing import *
 from .test_gemini import *
 from .test_registry import *
 from .test_duckduckgo_solver import *
