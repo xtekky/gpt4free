@@ -272,11 +272,31 @@ _DIRECTION_RE = re.compile(r"^\[(.+)\]\s*$")
 _PAUSE_RE = re.compile(
     r"^(?:pause|stille|silence)\s*:?\s*([0-9]+(?:[.,][0-9]+)?)\s*s?$", re.IGNORECASE
 )
-# NAME: text  /  NAME (direction): text -- name: letters of any script,
-# digits, space, - ' .
-_DIALOGUE_RE = re.compile(
-    r"^([^\W\d_][\w .'\-]{0,40}?)(?:\s*\(([^)]*)\))?\s*:\s+(.+)$"
-)
+# A speaker name: letters of any script, digits, space, - ' .
+_SPEAKER_RE = re.compile(r"[^\W\d_][\w .'\-]{0,40}")
+
+
+def _split_dialogue(line: str) -> Optional[tuple[str, str, str]]:
+    """Split ``NAME: text`` or ``NAME (direction): text``.
+
+    Returns the name, the direction and the text, or ``None`` when *line* has
+    another form.
+    """
+    end = next((i for i, char in enumerate(line) if char in ":("), None)
+    if end is None:
+        return None
+    name, rest, direction = line[:end].strip(), line[end:], ""
+    if rest[0] == "(":
+        direction, closed, rest = rest[1:].partition(")")
+        if not closed:
+            return None
+        rest = rest.lstrip()
+    text = rest[1:].strip()
+    if rest[:1] != ":" or not rest[1:2].isspace() or not text:
+        return None
+    if not _SPEAKER_RE.fullmatch(name):
+        return None
+    return name, direction.strip(), text
 
 
 def _parse_role_decl(script: Script, rest: str) -> None:
@@ -377,17 +397,17 @@ def _parse_lines(script: Script, text: str) -> None:
                 script.lines.append(ScriptLine(type="direction", direction=inner))
             current = None
             continue
-        dialogue = _DIALOGUE_RE.match(line)
+        dialogue = _split_dialogue(line)
         # A dialogue speaker is a declared role, an ALL-CAPS name, or a
         # single capitalised word -- this keeps prose lines containing a
         # colon ("Es war einmal: ...") from becoming fake speakers.
-        if dialogue and _looks_like_speaker(script, dialogue.group(1)):
-            role = script.role(dialogue.group(1).strip())
+        if dialogue and _looks_like_speaker(script, dialogue[0]):
+            role = script.role(dialogue[0])
             current = ScriptLine(
                 type="dialogue",
                 speaker=role.name,
-                text=dialogue.group(3).strip(),
-                direction=(dialogue.group(2) or "").strip() or None,
+                text=dialogue[2],
+                direction=dialogue[1] or None,
             )
             script.lines.append(current)
             continue
