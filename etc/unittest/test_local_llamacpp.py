@@ -134,6 +134,10 @@ class TestLlamaCppOnAndroid(unittest.IsolatedAsyncioTestCase):
             return response
 
         app = web.Application()
+        async def health(request):
+            return web.Response(text="ok")
+
+        app.router.add_get("/health", health)
         app.router.add_post("/v1/chat/completions", completions)
         self.tmp = tempfile.TemporaryDirectory()
         self.socket_path = os.path.join(self.tmp.name, "llama.sock")
@@ -169,6 +173,28 @@ class TestLlamaCppOnAndroid(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.requests[0]["model"], "qwen3-0.6b")
         self.assertEqual(self.requests[0]["temperature"], 0.2)
         self.assertTrue(self.requests[0]["stream"])
+
+
+class TestLlamaCppInContainer(TestLlamaCppOnAndroid):
+    """Container backend: socket bind-mounted from the app, MCP trigger."""
+
+    async def test_socket_env_models_and_chat(self):
+        env = {"LLAMACPP_SOCKET": self.socket_path, "LLAMACPP_MODEL": "qwen3-0.6b"}
+        with patch.dict(os.environ, env), \
+                patch.object(llamacpp_module, "android_local_llm", return_value=None), \
+                patch.object(llamacpp_module, "_trigger_android_start") as trigger:
+            self.assertEqual(LlamaCpp.get_models(), ["qwen3-0.6b"])
+            chunks = [chunk async for chunk in LlamaCpp.create_async_generator(
+                "1.7b", [{"role": "user", "content": "hi"}])]
+        self.assertEqual("".join(c for c in chunks if isinstance(c, str)), "Hello")
+        trigger.assert_called_once_with()
+        self.assertEqual(self.requests[0]["model"], "qwen3-0.6b")
+
+    def test_bonsai_alias_resolves_to_local(self):
+        from g4f.Provider import ProviderLoader
+
+        for name in ("bonsai", "Bonsai", "bonsai2", "webgpu", "chromeai"):
+            self.assertIs(ProviderLoader.from_name(name), LlamaCpp)
 
 
 class TestSandboxCliLlamaCpp(unittest.TestCase):

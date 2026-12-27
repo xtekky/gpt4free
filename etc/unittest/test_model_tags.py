@@ -10,6 +10,8 @@ from g4f.providers.base_provider import ProviderModelMixin, get_model_tags
 
 class DummyProvider(ProviderModelMixin):
     default_model = "gpt-4o"
+    default_image_model = "flux"
+    default_vision_model = "gpt-4o"
     models = ["gpt-4o", "flux", "tts", "other"]
     image_models = ["flux"]
     vision_models = ["gpt-4o"]
@@ -25,6 +27,15 @@ class TestModelTags(unittest.TestCase):
         self.assertEqual(get_model_tags(DummyProvider, "tts"), ["audio"])
         self.assertEqual(get_model_tags(DummyProvider, "video"), ["video"])
         self.assertEqual(get_model_tags(DummyProvider, "unknown"), [])
+
+    def test_defaults_are_not_swapped(self):
+        # image = generation, vision = understanding
+        self.assertEqual(DummyProvider.default_image_model, "flux")
+        self.assertEqual(DummyProvider.default_vision_model, "gpt-4o")
+        self.assertIn("image", get_model_tags(DummyProvider, "flux"))
+        self.assertNotIn("vision", get_model_tags(DummyProvider, "flux"))
+        self.assertIn("vision", get_model_tags(DummyProvider, "gpt-4o"))
+        self.assertNotIn("image", get_model_tags(DummyProvider, "gpt-4o"))
 
     def test_upstream_flags_and_tags_are_merged(self):
         model = {"tags": ["custom", "vision"], "image": True}

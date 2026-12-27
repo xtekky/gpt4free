@@ -3,6 +3,7 @@
 # whole bundle, 2026-12-12: 154 of 1567 modules compile).  build.py
 # skips these without probing; the probe drops any others that fail.
 # Delete a line to retry a package after a pyaot improvement.
+asgiref              # async-to-sync bridge; GUI views are sync now, keep it Python in the native binary
 a2wsgi               # a native pyaot metaclass cannot be used with a foreign base class in pyaot
 aiohappyeyeballs     # cannot unpack set:foreign in tuple literal
 aiohttp              # cannot import 'X' from 'X': no such function, class, or variable

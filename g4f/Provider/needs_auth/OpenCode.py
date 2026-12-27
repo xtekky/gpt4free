@@ -43,7 +43,7 @@ class OpenCode(OpenaiTemplate):
     ]
 
     @classmethod
-    def get_models(cls, api_key: Optional[str] = None, **kwargs: Any) -> list[str]:
+    def get_models(cls, api_key: Optional[str] = None, **kwargs: Any) -> dict[str, Any] | list[str]:
         models = super().get_models(api_key=api_key, **kwargs)
         # Filter on every call: the template cache is keyed by API key and
         # base URL, so a later call can hand back an unfiltered catalogue
@@ -54,7 +54,7 @@ class OpenCode(OpenaiTemplate):
                 if _is_chat_completions(model)
             }
             if chat:
-                cls.models = chat
+                cls.models = chat  # type: ignore[assignment]  # catalogue dict
                 cls.vision_models = [
                     model_id for model_id, model in chat.items()
                     if any(

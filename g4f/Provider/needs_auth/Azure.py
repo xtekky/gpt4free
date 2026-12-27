@@ -35,7 +35,7 @@ class Azure(OpenaiTemplate):
     failed: dict[str, int] = {}
 
     @classmethod
-    def get_models(cls, api_key: Optional[str] = None, **kwargs: Any) -> list[str]:
+    def get_models(cls, api_key: Optional[str] = None, **kwargs: Any) -> dict[str, Any] | list[str]:
         api_keys = os.environ.get("AZURE_API_KEYS")
         if api_keys:
             try:
