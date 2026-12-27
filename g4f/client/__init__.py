@@ -144,6 +144,7 @@ class Completions:
                 provider = AnyProvider
         if isinstance(provider, str):
             provider = _service.convert_to_provider(provider)
+        model_name = _service.resolve_provider_default_model(provider, model_name)
         stop = [stop] if isinstance(stop, str) else stop
         if ignore_stream:
             kwargs["ignore_stream"] = True
@@ -622,6 +623,7 @@ class AsyncCompletions:
                 provider = AnyProvider
         if isinstance(provider, str):
             provider = _service.convert_to_provider(provider)
+        model_name = _service.resolve_provider_default_model(provider, model_name)
         stop = [stop] if isinstance(stop, str) else stop
         if ignore_stream:
             kwargs["ignore_stream"] = True

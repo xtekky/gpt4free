@@ -158,6 +158,7 @@ try:
 except ImportError:
     pass
 
+from .test_empty_model_default import *
 from .test_android_container_catalog import *
 from .test_android_models import *
 from .test_example_models import *

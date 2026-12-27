@@ -342,6 +342,10 @@ class Pollinations(AsyncGeneratorProvider, ProviderModelMixin):
                         break
             model = "openai-audio" if has_audio else cast(str, cls.default_model)
         if cls.get_models(api_key=api_key, timeout=kwargs.get("timeout", 15)):
+            if not model:
+                # default_model is None until models load; never send an
+                # empty model upstream (rejected as non-empty-string).
+                model = next(iter(getattr(cls, "text_models", {}) or {}), "") or cls.get_model("")
             if model in cls.model_aliases:
                 mapped = cls.model_aliases[model]
                 model = random.choice(mapped) if isinstance(mapped, list) else mapped

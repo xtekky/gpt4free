@@ -34,6 +34,35 @@ def convert_to_provider(provider: str) -> Optional[ProviderType]:
     return None
 
 
+def resolve_provider_default_model(provider: Any, model: Any) -> Any:
+    """Replace an empty/"auto" model with the provider's default model.
+
+    Upstream APIs reject ``model=""`` ("model must be a non-empty string
+    when provided"), so an explicitly chosen provider with no model must
+    fall back to its ``default_model`` or first listed model. Uses only
+    static attributes (no network). Retry providers resolve per inner
+    provider and are left unchanged.
+    """
+    if not isinstance(model, str) or (model.strip() and model.strip() != "auto"):
+        return model
+    if isinstance(provider, BaseRetryProvider):
+        return model
+    default_model = getattr(provider, "default_model", None)
+    if isinstance(default_model, str) and default_model.strip():
+        return default_model
+    models = getattr(provider, "models", None)
+    if isinstance(models, dict):
+        models = list(models.keys())
+    for candidate in models or []:
+        if isinstance(candidate, str) and candidate.strip():
+            if candidate == "auto" or candidate.endswith("/free"):
+                return candidate
+    for candidate in models or []:
+        if isinstance(candidate, str) and candidate.strip():
+            return candidate
+    return model
+
+
 def get_model_and_provider(
     model: Union[Model, str],
     provider: Union[ProviderType, str, None],
@@ -137,6 +166,8 @@ def get_model_and_provider(
 
     if isinstance(model, Model):
         model = model.get_long_name()
+
+    model = resolve_provider_default_model(provider, model)
 
     if not ignore_working and not provider.working:
         raise ProviderNotWorkingError(f"{provider_name} is not working")

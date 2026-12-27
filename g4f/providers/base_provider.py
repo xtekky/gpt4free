@@ -460,7 +460,9 @@ class ProviderModelMixin:
 
     @classmethod
     def get_model(cls, model: str, **kwargs: Any) -> str:
-        if (not model or model == "auto") and cls.default_model is not None:
+        if isinstance(model, str):
+            model = model.strip()
+        if (not model or model == "auto") and cls.default_model:
             return cls.default_model
         if cls.model_aliases is not None and model in cls.model_aliases:
             alias = cls.model_aliases[model]
@@ -473,7 +475,15 @@ class ProviderModelMixin:
             debug.log(f"{cls.__name__}: Using model '{alias}' for alias '{model}'")
             return alias
         
-        for m in [] if iscoroutinefunction(cls.get_models) else cls.get_models(**kwargs):
+        models = [] if iscoroutinefunction(cls.get_models) else cls.get_models(**kwargs)
+        if isinstance(models, dict):
+            models = list(models.keys())
+        first_model = ""
+        for m in models or []:
+            if not isinstance(m, str) or not m.strip():
+                continue
+            if not first_model:
+                first_model = m
             if not model or model == "auto":
                 if m == "auto" or m.endswith("/free"):
                     cls.default_model = m
@@ -481,6 +491,14 @@ class ProviderModelMixin:
             elif m.lower().endswith(model.lower()):
                 debug.log(f"{cls.__name__}: Using model '{m}'")
                 return m
+        if not model or model == "auto":
+            # Upstream APIs reject an empty model ("model must be a
+            # non-empty string when provided"); fall back to the
+            # provider's first listed model instead of sending "".
+            if first_model:
+                cls.default_model = first_model
+                return first_model
+            return cls.default_model or model
         return model
 
 
