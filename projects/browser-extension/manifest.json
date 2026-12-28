@@ -50,6 +50,7 @@
   },
   "optional_permissions": [],
   "host_permissions": [
+    "https://g4f.dev/*",
     "https://g4f.space/*",
     "https://*.g4f.space/*",
     "http://localhost:*/*",

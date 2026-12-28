@@ -50,7 +50,7 @@ context, image generation, quick actions — with all conversations stored
 
 With *Where g4f runs: In this browser* in the settings, the extension needs no
 server: the g4f API server, compiled from Python to WebAssembly, runs in an
-offscreen document and answers the lite chat, the popup and the settings page.
+offscreen document and answers the side panel, the popup and the settings page.
 
 The engine is not in the repository or in the released zip. Build it with
 `python etc/web/build.py --extension` (see [etc/web](../../etc/web/README.md))
@@ -73,8 +73,16 @@ made from a background tab of the *same origin*, over the DevTools protocol
 The **Logs** page (`>_` in the side panel and popup, or in the settings) shows
 the server's output and every request to a provider, without its query string.
 
-Only the extension's own pages can use this; websites cannot. Providers that
-need WebSockets, a browser of their own or another thread do not work, and
+The full chat at `https://g4f.dev/chat/` uses it too, in the side panel and in
+a tab (reload tabs that were open before). The page itself still comes from
+g4f.dev; its requests for the providers, their models and answers go to the
+extension. Your g4f.dev login is not passed on to providers. Not everything
+stays in the browser: the page's *Live* and *Custom* providers, file uploads,
+sharing and cloud sync work as on the website, and when a provider fails the
+page may try one of those providers next. Only images can be attached.
+
+No other website can use this g4f. Providers that need WebSockets, a browser of
+their own (DeepInfra without an API key) or a lasting thread do not work, and
 g4f's files (cookies, caches) are lost when the browser is closed.
 
 ## How it fits together
@@ -103,6 +111,7 @@ browser-extension/
 │   ├── g4f-client.js        /v1/models, /v1/chat/completions (SSE), /v1/images/generations
 │   ├── cdp-agent.js         Optional browser-as-provider bridge (chrome.debugger)
 │   ├── engine.js            g4f in this browser: starts engine/ and sends it requests
+│   ├── chat-page.js         Answers the g4f.dev chat page with g4f in this browser
 │   ├── page-fetch.js        Requests without CORS from a tab of the same origin (CDP)
 │   ├── port-fetch.js        fetch() over a chrome.runtime port
 │   ├── markdown.js          Dependency-free markdown renderer

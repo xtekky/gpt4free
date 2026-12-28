@@ -14,6 +14,9 @@ import { getSettings } from "../lib/storage.js";
 import {
   chatCompletion, generateImage, listModels, listProviders, checkHealth,
 } from "../lib/g4f-client.js";
+import { engineFetch } from "../lib/engine.js";
+import { serveFetch } from "../lib/port-fetch.js";
+import { registerChatPage, isChatPage, chatPageFetch } from "../lib/chat-page.js";
 import { startAgent, stopAgent, getAgentState } from "../lib/cdp-agent.js";
 
 /** port.name -> port for streaming fan-out */
@@ -56,6 +59,29 @@ chrome.runtime.onInstalled.addListener(async (details) => {
     // Open the options page so the user can point the extension at their server.
     chrome.runtime.openOptionsPage();
   }
+});
+
+/* ------------------------------------------------------------------ */
+/* The g4f.dev chat page on the g4f in this browser                    */
+/* ------------------------------------------------------------------ */
+
+const usesEngine = async () => (await getSettings()).engine === "browser";
+let registering = Promise.resolve(); // one change at a time
+function updateChatPage() {
+  registering = registering.then(async () => registerChatPage(await usesEngine()))
+    .catch((error) => console.error("g4f chat page:", error));
+}
+updateChatPage();
+chrome.storage.sync.onChanged.addListener(updateChatPage);
+
+const answerChatPage = chatPageFetch(engineFetch);
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== "g4f-chat-page") return;
+  if (!isChatPage(port.sender)) return port.disconnect();
+  serveFetch(port, async (url, init) => {
+    if (!await usesEngine()) throw new Error("g4f is no longer set to this browser: reload the page");
+    return answerChatPage(url, init);
+  });
 });
 
 /* ------------------------------------------------------------------ */
