@@ -203,7 +203,8 @@ def extract_rootfs(archive: Path, destination: Path) -> None:
                 member.mode &= 0o777  # No setuid programs in the overlay.
             members.append(member)
         # Our own build output: keep absolute links and all other modes.
-        tar.extraction_filter = tarfile.fully_trusted_filter
+        if hasattr(tarfile, "fully_trusted_filter"):
+            tar.extraction_filter = tarfile.fully_trusted_filter
         tar.extractall(destination, members=members)
 
 
