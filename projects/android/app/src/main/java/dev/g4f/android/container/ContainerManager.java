@@ -625,8 +625,39 @@ public final class ContainerManager {
         }
     }
 
+    /** A download that fails the same way every time. */
+    private static final class PermanentDownloadException extends IOException {
+        PermanentDownloadException(String message) {
+            super(message);
+        }
+    }
+
+    /** Download with retries: one HTTP 503 or a short loss of the connection
+     *  must not abort the whole install. */
     private void download(ContainerCatalog.Asset asset, File destination,
                           ProgressListener listener) throws Exception {
+        int attempts = 4;
+        for (int attempt = 1; ; attempt++) {
+            try {
+                downloadOnce(asset, destination, listener);
+                return;
+            } catch (IOException error) {
+                if (attempt == attempts || asset.url.startsWith("asset:")
+                        || error instanceof PermanentDownloadException) {
+                    throw error;
+                }
+                int seconds = 3 << (attempt - 1);
+                Log.w("g4f-container", "Download failed, attempt " + attempt
+                        + "/" + attempts, error);
+                listener.onProgress("Download failed, trying again in "
+                        + seconds + " s");
+                Thread.sleep(seconds * 1000L);
+            }
+        }
+    }
+
+    private void downloadOnce(ContainerCatalog.Asset asset, File destination,
+                              ProgressListener listener) throws Exception {
         HttpURLConnection connection = null;
         InputStream source;
         String verb = asset.url.startsWith("asset:") ? "Bundled " : "Downloaded ";
@@ -649,7 +680,11 @@ public final class ContainerManager {
             connection.connect();
             int status = connection.getResponseCode();
             if (status < 200 || status >= 300) {
-                throw new IOException("HTTP " + status + " for " + asset.url);
+                String message = "HTTP " + status + " for " + asset.url;
+                if (status < 500 && status != 408 && status != 429) {
+                    throw new PermanentDownloadException(message);
+                }
+                throw new IOException(message);
             }
             source = connection.getInputStream();
         }
@@ -674,7 +709,7 @@ public final class ContainerManager {
             String actual = hex(digest.digest());
             if (!actual.equalsIgnoreCase(asset.sha256)) {
                 partial.delete();
-                throw new IOException("Checksum mismatch for " + destination.getName() +
+                throw new PermanentDownloadException("Checksum mismatch for " + destination.getName() +
                         ": expected " + asset.sha256 + ", got " + actual);
             }
             if (destination.exists()) destination.delete();
