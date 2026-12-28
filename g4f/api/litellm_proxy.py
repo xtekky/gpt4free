@@ -47,7 +47,7 @@ import subprocess
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, AsyncIterator, Iterator, NamedTuple, Optional
+from typing import Any, AsyncIterator, Iterator, NamedTuple, Optional, cast
 from urllib.parse import urlsplit
 
 logger = logging.getLogger(__name__)
@@ -326,7 +326,9 @@ def build_g4f_custom_llm() -> Any:
     base = getattr(litellm, "CustomLLM", None)
     if base is None:
         try:
-            from litellm.llms.custom_llm import CustomLLM as base  # type: ignore[no-redef]
+            from litellm.llms.custom_llm import CustomLLM as imported_base
+
+            base = imported_base
         except Exception:  # noqa: BLE001
             return None
 
@@ -389,7 +391,7 @@ def register_g4f_provider() -> bool:
         try:
             from litellm.utils import custom_llm_setup
 
-            custom_llm_setup()
+            cast(Any, custom_llm_setup)()
         except Exception:  # noqa: BLE001
             provider_list = getattr(litellm, "provider_list", None)
             if provider_list is not None and G4F_PROVIDER not in provider_list:
