@@ -17,7 +17,7 @@ async def _get_turnstile_token_async(model: str) -> str:
     enters text, and polls for the Cloudflare Turnstile token.
     """
 
-    async with CDPSession(headless=False) as session:
+    async with CDPSession(headless=False, window="offscreen") as session:
         url = f"https://deepinfra.com/{model}"
         await session.navigate(url)
 

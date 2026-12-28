@@ -529,6 +529,8 @@ async def get_nodriver(
             # wrapper was first created for a headless request.
             if kwargs.get("headless") is False and browser.headless is not False:
                 browser.headless = False
+            if kwargs.get("window") in ("normal", "offscreen"):
+                browser.window = kwargs["window"]
             refcount += 1
             _shared_cdp_browsers[ud_key] = (browser, refcount)
             debug.log(f"CDP: Acquired shared browser (#{refcount} active for {ud_key})")
@@ -542,6 +544,7 @@ async def get_nodriver(
         browser = _resolve("CDPBrowser")(
             headless=headless, proxy=proxy, user_data_dir=user_data_dir,
             browser_args=browser_args,
+            window=kwargs.get("window") if kwargs.get("window") in ("normal", "offscreen") else None,
         )
         _shared_cdp_browsers[ud_key] = (browser, 1)
     debug.log(f"CDP: Started shared browser for {ud_key} (#1 active)")

@@ -19,6 +19,16 @@ class TestAinestraCloud(unittest.TestCase):
         self.models_patch = patch.object(AinestraCloud, "models", {})
         self.models_patch.start()
         self.addCleanup(self.models_patch.stop)
+        # get_models() caches the list on disk for hours: without this, a second
+        # run reads the first run's entry and never makes the request.
+        for name, value in (
+            ("_models_cache", {}),
+            ("_models_cache_loaded", True),
+            ("_save_models_cache_locked", lambda: None),
+        ):
+            cache_patch = patch.object(OPENAI_TEMPLATE_MODULE, name, value)
+            cache_patch.start()
+            self.addCleanup(cache_patch.stop)
 
     def test_named_provider_and_environment_key(self):
         self.assertIs(ProviderLoader.from_name("AinestraCloud"), AinestraCloud)

@@ -50,7 +50,7 @@ from .captcha_solver import (
 
 
 GLM_BASE_URL = "https://chat.z.ai"
-GLM_FE_VERSION = "prod-fe-1.1.98"
+GLM_FE_VERSION = "prod-fe-1.2.115"
 GLM_QUERY_VERSION = "0.0.1"
 GLM_USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
@@ -465,7 +465,13 @@ class GLM(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
         or switched off (SOLVE_RETRIES = 0)."""
         if SOLVE_RETRIES < 1 or not captcha_solver_available():
             return ""
-        return await get_captcha_verify_param()
+        try:
+            return await get_captcha_verify_param()
+        except Exception:
+            # No token: send the request without one — the server's
+            # captcha error then produces the actionable MissingAuthError
+            # (pointing at GLM_API_KEY) instead of a solver traceback.
+            return ""
 
     @staticmethod
     def _is_official_key(api_key: Any) -> bool:

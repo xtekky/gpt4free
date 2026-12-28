@@ -22,6 +22,7 @@ CDP equivalent of Playwright's ``page.route()`` used by the TS reference.
 import asyncio
 import inspect
 import base64
+import json
 import time
 from pathlib import Path
 from typing import Optional
@@ -44,9 +45,14 @@ CAPTCHA_CONFIG = {
 _BUNDLED_SDK_PATH = Path(__file__).parent / "AliyunCaptcha.js.txt"
 
 TOKEN_TTL_S = 45  # captcha_verify_param is cached for 45 seconds
-SOLVE_RETRIES = 0
+SOLVE_RETRIES = 3
 SOLVE_TIMEOUT_MS = 40_000  # hard cap for a single solve attempt
 SDK_LOAD_TIMEOUT_MS = 20_000
+
+# The live frontend (popupCaptcha-*.js in prod-fe-1.2.x) loads the Aliyun
+# Captcha SDK from this CDN URL — the bundled AliyunCaptcha.js.txt copy is
+# outdated and its traceless verification is rejected (verifyCode F001).
+ALIYUN_SDK_URL = "https://o.alicdn.com/captcha-frontend/aliyunCaptcha/AliyunCaptcha.js"
 
 LAUNCH_ARGS = [
     "--no-sandbox",
@@ -75,29 +81,21 @@ def _get_solve_lock() -> asyncio.Lock:
     return _solve_lock
 
 def _load_bundled_sdk() -> str:
-    """Return the bundled Aliyun captcha SDK source.
-
-    The SDK is embedded directly in the page HTML (not loaded from alicdn),
-    matching the TS reference exactly.
-    """
+    """Return the bundled Aliyun captcha SDK source (fallback only)."""
     return _BUNDLED_SDK_PATH.read_text(encoding="utf-8")
 
 
 def _build_page_html() -> str:
     """Build the minimal HTML page that hosts the Aliyun captcha SDK.
 
-    The SDK is embedded directly via ``<script>...</script>`` — NOT loaded from
-    alicdn via ``<script src>``. This matches the TS reference exactly and
-    ensures the SDK's traceless verification is tied to the chat.z.ai origin
-    served via request interception.
+    Loads the live SDK from the Aliyun CDN, exactly like the current
+    chat.z.ai frontend (popupCaptcha bundle). The bundled copy is kept
+    only as a fallback if the CDN copy fails to load.
     """
-    sdk = _load_bundled_sdk()
-    # Escape </script> in the SDK source so it doesn't break the HTML.
-    safe_sdk = sdk.replace("</script>", "<\\/script>")
     return f"""<!DOCTYPE html><html><head></head><body>
 <div id="captcha-element"></div>
 <button id="captcha-button"></button>
-<script>{safe_sdk}</script>
+<script src="{ALIYUN_SDK_URL}"></script>
 </body></html>"""
 
 
@@ -173,9 +171,15 @@ async def _solve_once() -> str:
 
     Mirrors ``solveInBrowser()`` from the TS reference.
     """
+    # headless=False: forces a real Chrome/Chromium window — headless mode
+    # would auto-start Lightpanda, which cannot run the Aliyun captcha
+    # (no Fetch interception / traceless verification support). Same
+    # pattern as the other providers that need a real browser.
     async with get_nodriver_session(
         user_data_dir="glm-captcha",
         browser_args=LAUNCH_ARGS,
+        headless=False,
+        window="offscreen",
     ) as browser:
         page_url = "https://chat.z.ai/"
         html = _build_page_html()
@@ -217,42 +221,64 @@ async def _solve_once() -> str:
             await asyncio.sleep(0.5)
             waited += 500
 
-        # Solve the captcha — identical JS to the TS reference.
+        # Solve the captcha. Fire-and-forget: store the outcome on
+        # window.__glmCaptcha and poll it — a single await_promise
+        # evaluate would hit the CDP call timeout (30s) before the SDK's
+        # own 40s timeout. Like the current frontend, trigger the popup
+        # by clicking the button (startTracelessVerification() alone is
+        # rejected with verifyCode F001 by the live SDK).
         cfg = CAPTCHA_CONFIG
-        solve_js = """
-        (async (cfg) => {
-            return new Promise((resolve, reject) => {
-                const timeout = setTimeout(
-                    () => reject(new Error('Captcha solve timeout after ' + cfg.timeout + 'ms')),
-                    cfg.timeout
-                );
-                window.initAliyunCaptcha({
-                    SceneId: cfg.sceneId,
-                    mode: 'popup',
-                    region: cfg.region,
-                    prefix: cfg.prefix,
-                    language: 'en',
-                    element: '#captcha-element',
-                    button: '#captcha-button',
-                    captchaLogoImg: '',
-                    showErrorTip: false,
-                    success: (param) => { clearTimeout(timeout); resolve(param); },
-                    fail: (err) => { clearTimeout(timeout); reject(new Error('SDK fail: ' + JSON.stringify(err))); },
-                    getInstance: (inst) => { inst.startTracelessVerification(); }
-                });
-            });
-        })
-        """
+        start_js = f"""
+        window.__glmCaptcha = {{state: 'pending'}};
+        window.initAliyunCaptcha({{
+            SceneId: {cfg['sceneId']!r},
+            mode: 'popup',
+            region: {cfg['region']!r},
+            prefix: {cfg['prefix']!r},
+            language: 'en',
+            element: '#captcha-element',
+            button: '#captcha-button',
+            captchaLogoImg: '',
+            showErrorTip: false,
+            timeout: 10000,
+            delayBeforeSuccess: false,
+            success: (param) => {{ window.__glmCaptcha = {{state: 'ok', param}}; }},
+            fail: (err) => {{ window.__glmCaptcha = {{state: 'fail', error: JSON.stringify(err)}}; }},
+            onError: (err) => {{ window.__glmCaptcha = {{state: 'error', error: JSON.stringify(err)}}; }},
+            getInstance: (inst) => {{
+                window.__glmCaptcha.instance = 'got';
+                setTimeout(() => document.getElementById('captcha-button').click(), 300);
+            }}
+        }});
+        'started'"""
+        await tab.evaluate(start_js, await_promise=False)
 
-        param = await tab.evaluate(
-            f"{solve_js}({{'region': {cfg['region']!r}, 'prefix': {cfg['prefix']!r}, "
-            f"'sceneId': {cfg['sceneId']!r}, 'timeout': {SOLVE_TIMEOUT_MS}}})",
-            await_promise=True,
-        )
-        if not isinstance(param, str) or not param:
-            raise RuntimeError(f"Captcha solver returned an invalid token: {param!r}")
-        debug.log("GLM captcha solved successfully")
-        return param
+        deadline = time.monotonic() + SOLVE_TIMEOUT_MS / 1000
+        while time.monotonic() < deadline:
+            await asyncio.sleep(0.5)
+            state = await tab.evaluate(
+                "JSON.stringify(window.__glmCaptcha || null)",
+                await_promise=False,
+            )
+            if not state:
+                continue
+            try:
+                result = json.loads(state) if isinstance(state, str) else state
+            except (ValueError, TypeError):
+                continue
+            if not isinstance(result, dict):
+                continue
+            if result.get("state") == "ok":
+                param = result.get("param")
+                if not isinstance(param, str) or not param:
+                    raise RuntimeError(f"Captcha solver returned an invalid token: {param!r}")
+                debug.log("GLM captcha solved successfully")
+                return param
+            if result.get("state") in ("fail", "error"):
+                raise RuntimeError(
+                    f"Aliyun captcha {result['state']}: {result.get('error')}"
+                )
+        raise TimeoutError("Aliyun captcha solve timed out")
 
 
 async def _solve_with_retry() -> str:
@@ -302,5 +328,22 @@ def invalidate_captcha_token() -> None:
 
 
 def is_available() -> bool:
-    """Whether the captcha solver can run (requires zendriver)."""
-    return True
+    """Whether the captcha solver can run (requires a real Chrome/Chromium).
+
+    Lightpanda cannot run the Aliyun captcha, so a Chrome executable (or a
+    configured CDP endpoint / browser-extension / WebView relay) is required.
+    """
+    import os
+
+    if os.environ.get("G4F_BROWSER_PORT"):
+        return True
+    from ...cookies import BrowserConfig
+
+    if getattr(BrowserConfig, "browser_mode", None) in ("extension", "webview"):
+        return True
+    try:
+        from ...requests.cdp import find_chrome_path
+
+        return find_chrome_path() is not None
+    except Exception:
+        return True

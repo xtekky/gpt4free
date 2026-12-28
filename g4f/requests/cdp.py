@@ -843,7 +843,7 @@ def window_args(headless: bool, window: str = "normal") -> list[str]:
     return []
 
 
-def offscreen_window() -> bool:
+def offscreen_window(window: Optional[str] = None, headless: Optional[bool] = None) -> bool:
     """True when the visible browser must not take OS focus (#3639).
 
     Placement alone doesn't stop focus stealing: creating/activating a
@@ -851,18 +851,27 @@ def offscreen_window() -> bool:
     create targets in the background in this mode; the page only needs
     to *look* focused, which Emulation.setFocusEmulationEnabled gives
     without OS activation.
+
+    ``window``/``headless`` default to the global BrowserConfig; a
+    session may request ``window="offscreen"`` per-session (e.g. the
+    ChatGPT/GLM/DeepInfra providers) without changing the global mode
+    that login flows rely on.
     """
-    return BrowserConfig.window == "offscreen" and not BrowserConfig.headless
+    if window is None:
+        window = BrowserConfig.window
+    if headless is None:
+        headless = BrowserConfig.headless
+    return window == "offscreen" and not headless
 
 
-def create_target_params(url: str = "about:blank") -> dict[str, Any]:
+def create_target_params(url: str = "about:blank", window: Optional[str] = None) -> dict[str, Any]:
     """Target.createTarget params for a processing target.
 
     Offscreen mode opens it in a new background window (``newWindow`` +
     ``background``) so processing neither raises nor activates the
     user's window (#3639). Normal mode keeps a plain new tab."""
     params: dict[str, Any] = {"url": url}
-    if offscreen_window():
+    if offscreen_window(window):
         params["newWindow"] = True
         params["background"] = True
     return params
@@ -875,6 +884,7 @@ def get_shared_browser(
     proxy: Optional[str] = None,
     browser_args: Optional[List[str]] = None,
     disable_web_security: bool = False,
+    window: Optional[str] = None,
 ) -> int:
     """
     Ensure a single shared browser instance is running and return its port.
@@ -1040,7 +1050,7 @@ def get_shared_browser(
                 "--disable-blink-features=AutomationControlled",
                 "--disable-web-security",
             ])
-        cmd.extend(window_args(headless, BrowserConfig.window))
+        cmd.extend(window_args(headless, window or BrowserConfig.window))
         if proxy:
             cmd.append(f"--proxy-server={proxy}")
         if browser_args:
@@ -1481,6 +1491,7 @@ class CDPSession:
         proxy: Optional[str] = None,
         browser_args: Optional[List[str]] = None,
         disable_web_security: Optional[bool] = None,
+        window: Optional[str] = None,
     ) -> None:
         if port is None:
             port = BrowserConfig.port
@@ -1496,6 +1507,10 @@ class CDPSession:
         if disable_web_security is None:
             disable_web_security = BrowserConfig.disable_web_security
         self.disable_web_security = disable_web_security
+        # Per-session window placement ("normal"/"offscreen"); providers
+        # that only process in the browser (no login UI) pass "offscreen"
+        # so no Chrome window pops up, login flows keep the global mode.
+        self.window = window if window in ("normal", "offscreen") else BrowserConfig.window
         self.proxy = proxy
         self.browser_args = browser_args
         self.user_data_dir = (
@@ -1584,6 +1599,7 @@ class CDPSession:
         if self.port is None:
             self.port = get_shared_browser(
                 self.host, self.port, self.headless, self.proxy, self.browser_args, self.disable_web_security,
+                window=getattr(self, "window", None),
             )
 
         # Create a new tab target
@@ -1698,7 +1714,7 @@ class CDPSession:
             # (target_id may already be set when /json/new answered without
             # a webSocketDebuggerUrl.)
             if not self.target_id:
-                result = await self.call("Target.createTarget", **create_target_params())
+                result = await self.call("Target.createTarget", **create_target_params(window=getattr(self, "window", None)))
                 self.target_id = result.get("targetId")
                 if not self.target_id:
                     raise RuntimeError("Target.createTarget returned no targetId")
@@ -2685,7 +2701,7 @@ return (
         # background window), where activating steals focus (#3639).
         # CDP input events don't need OS focus; focus emulation keeps
         # document.hasFocus() true for Turnstile.
-        if offscreen_window() or getattr(self, "_via_webview", False):
+        if offscreen_window(getattr(self, "window", None), getattr(self, "headless", None)) or getattr(self, "_via_webview", False):
             try:
                 await self.call("Emulation.setFocusEmulationEnabled", enabled=True)
             except Exception:

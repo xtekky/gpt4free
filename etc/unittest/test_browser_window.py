@@ -97,6 +97,45 @@ class OffscreenFocusTest(unittest.IsolatedAsyncioTestCase):
         BrowserConfig.window = "normal"
         self.assertEqual(create_target_params(), {"url": "about:blank"})
 
+    async def test_bypass_turnstile_skips_activation_for_offscreen_session(self):
+        # Per-session window="offscreen" (ChatGPT/GLM/DeepInfra) must win
+        # over the global "normal" mode used by login flows.
+        BrowserConfig.window, BrowserConfig.headless = "normal", False
+        session, calls = self._session()
+        session.window = "offscreen"
+        session.headless = False
+        await session.bypass_turnstile()
+        methods = [m for m, _ in calls]
+        self.assertNotIn("Target.activateTarget", methods)
+        self.assertIn(
+            ("Emulation.setFocusEmulationEnabled", {"enabled": True}), calls
+        )
+
+    def test_create_target_params_per_session_offscreen(self):
+        from g4f.requests.cdp import create_target_params
+
+        BrowserConfig.window, BrowserConfig.headless = "normal", False
+        self.assertEqual(
+            create_target_params(window="offscreen"),
+            {"url": "about:blank", "newWindow": True, "background": True},
+        )
+        self.assertEqual(
+            create_target_params(window="normal"), {"url": "about:blank"}
+        )
+
+    def test_session_window_defaults_to_global_config(self):
+        from g4f.requests.cdp import CDPSession
+
+        BrowserConfig.window = "normal"
+        self.assertEqual(CDPSession(headless=False).window, "normal")
+        self.assertEqual(
+            CDPSession(headless=False, window="offscreen").window, "offscreen"
+        )
+        # Unknown values fall back to the global mode.
+        self.assertEqual(
+            CDPSession(headless=False, window="minimised").window, "normal"
+        )
+
     async def test_bypass_turnstile_skips_activation_in_webview(self):
         # Android: the target processes in a background window; activating
         # it would surface it over the chat UI.
