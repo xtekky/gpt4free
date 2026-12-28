@@ -523,17 +523,7 @@ def _database_url(module: Any) -> Optional[str]:
 
 #: Run in a child process: LiteLLM changes the working directory meanwhile.
 _MIGRATE = """
-import subprocess, sys
-from pathlib import Path
-import litellm.proxy
-try:
-    from prisma import Prisma
-except RuntimeError:  # installed, but not generated for LiteLLM's schema yet
-    schema = Path(litellm.proxy.__file__).parent / "schema.prisma"
-    subprocess.run(
-        [sys.executable, "-m", "prisma", "generate", "--schema", str(schema)],
-        check=True,
-    )
+import sys
 from litellm.proxy.db.prisma_client import PrismaManager, should_update_prisma_schema
 if should_update_prisma_schema():
     if not PrismaManager.setup_database(use_migrate=True, use_v2_resolver=True):
@@ -541,33 +531,72 @@ if should_update_prisma_schema():
 """
 
 
-def _prepare_database() -> None:
-    """Generate the Prisma client if needed and migrate the database."""
-    if importlib.util.find_spec("prisma") is None:
-        raise RuntimeError(
-            'a database needs the prisma package: pip install "g4f[litellm]"'
-        )
+def _run_python(*args: str) -> None:
+    """Run this Python with ``args``; raise with its output when it fails."""
     env = dict(os.environ)
     # Prisma starts its generator by name, also when the virtualenv's
     # python was run without activating it.
     env["PATH"] = os.pathsep.join(
         [os.path.dirname(sys.executable), env.get("PATH", os.defpath)]
     )
-    logger.info("Preparing the LiteLLM database (the first time takes a while)")
     result = subprocess.run(
-        [sys.executable, "-c", _MIGRATE],
+        [sys.executable, *args],
         env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
     )
     if result.returncode:
-        password = urlsplit(env.get("DATABASE_URL", "")).password
         output = result.stdout.strip()[-2000:]
+        password = urlsplit(env.get("DATABASE_URL", "")).password
         if password:
             output = output.replace(password, "***")
-        raise RuntimeError(f"database setup failed: {output}")
+        raise RuntimeError(f"LiteLLM database setup failed: {output}")
+
+
+def _generate_prisma_client() -> None:
+    """Generate the Prisma client for LiteLLM's schema, if there is none.
+
+    To be called before LiteLLM is imported: that imports ``prisma``, which
+    then stays without a client until the next start.
+    """
+    prisma = importlib.util.find_spec("prisma")
+    litellm = importlib.util.find_spec("litellm")
+    if prisma is None or prisma.origin is None or litellm is None:
+        return  # reported by _prepare_database()
+    if Path(prisma.origin).with_name("client.py").exists() or not litellm.origin:
+        return
+    logger.info("Generating the Prisma client for LiteLLM (only once)")
+    schema = Path(litellm.origin).parent / "proxy" / "schema.prisma"
+    _run_python("-m", "prisma", "generate", "--schema", str(schema))
     importlib.invalidate_caches()
+
+
+def _wants_database() -> bool:
+    """Return whether a database is configured, without importing LiteLLM."""
+    if os.environ.get("DATABASE_URL", "").strip():
+        return True
+    path = config_path()
+    if not path:
+        return False
+    try:
+        import yaml
+
+        with open(path, "r", encoding="utf-8") as file:
+            config = yaml.safe_load(file) or {}
+        return bool((config.get("general_settings") or {}).get("database_url"))
+    except Exception:  # noqa: BLE001 - LiteLLM reports a broken config itself
+        return False
+
+
+def _prepare_database() -> None:
+    """Create or update LiteLLM's tables."""
+    if importlib.util.find_spec("prisma") is None:
+        raise RuntimeError(
+            'a database needs the prisma package: pip install "g4f[litellm]"'
+        )
+    logger.info("Migrating the LiteLLM database (the first time takes a while)")
+    _run_python("-c", _MIGRATE)
 
 
 @asynccontextmanager
@@ -824,6 +853,8 @@ def register_litellm_proxy(app: Any) -> bool:
         )
         return False
     try:
+        if _wants_database():
+            _generate_prisma_client()
         litellm_asgi = get_litellm_asgi()
     except Exception as e:  # noqa: BLE001 - optional service must not break the API
         logger.warning("LiteLLM proxy not available (%s: %s)", type(e).__name__, e)
