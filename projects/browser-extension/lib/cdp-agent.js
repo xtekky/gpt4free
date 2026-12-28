@@ -74,6 +74,10 @@ function connect() {
   chrome.runtime.sendMessage({ type: "g4f:cdp:connecting" }).catch(() => {});
   getSettings().then((settings) => {
     if (!running) return;
+    if (settings.engine === "browser") { // no server to connect to
+      saveState({ connected: false, error: "Paused: g4f runs in this browser" });
+      return;
+    }
     const base = normalizeBaseUrl(settings.serverUrl).replace(/^http/, "ws");
     const url = new URL(base + "/v1/cdp/agent");
     // Security: only loopback servers may drive this browser. A remote
@@ -302,6 +306,20 @@ chrome.debugger.onDetach.addListener((source) => {
 /* Clean up managed tabs closed by the user */
 chrome.tabs.onRemoved.addListener((tabId) => {
   if (managedTabs.delete(tabId)) attached.delete(tabId);
+});
+
+/* Another server, or none: connect again with the new settings */
+let target = "";
+chrome.storage.onChanged.addListener((changes, area) => {
+  const settings = area === "sync" && changes.settings?.newValue;
+  if (!settings || !running) return;
+  const next = JSON.stringify([settings.engine, settings.serverUrl, settings.apiKey]);
+  if (next === target) return;
+  target = next;
+  if (reconnectTimer) clearTimeout(reconnectTimer);
+  backoffMs = 2000;
+  if (ws) ws.close(); // reconnects
+  else connect();
 });
 
 /* Service worker wake-up: resume if it was running before */

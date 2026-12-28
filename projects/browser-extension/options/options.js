@@ -134,6 +134,7 @@ function wireEvents() {
     });
     settings = await saveSettings(collectForm());
     toast($("#toast-root"), "Settings saved", "ok");
+    loadModelOptions();
   });
 
   $("#reset").addEventListener("click", async () => {
@@ -172,46 +173,43 @@ function wireEvents() {
   $("#cdp-toggle").addEventListener("click", toggleCdp);
 }
 
+/** Replace a select's options, keeping its first one and the choice. */
+function fillSelect(select, options) {
+  const keep = select.value;
+  select.replaceChildren(select.options[0], ...options.map(([value, text]) => new Option(text, value)));
+  select.value = keep;
+  if (select.selectedIndex < 0) select.value = "";
+}
+
 async function loadModelOptions() {
+  const status = $("#models-status");
+  status.textContent = "Loading models and providers…";
+  const request = async (type) => {
+    const res = await chrome.runtime.sendMessage({ type });
+    if (!res?.ok) throw new Error(res?.error || "no answer");
+    return res.data;
+  };
   try {
-    const res = await chrome.runtime.sendMessage({ type: MESSAGE_TYPES.MODELS });
-    if (!res?.ok) throw new Error(res?.error);
-    const modelSel = $("#model");
-    const imgSel = $("#image-model");
-    const provSel = $("#provider");
-    const keepModel = modelSel.value, keepImg = imgSel.value, keepProv = provSel.value;
-
-    modelSel.innerHTML = '<option value="">Server default</option>';
-    imgSel.innerHTML = '<option value="">Server default</option>';
-    provSel.innerHTML = '<option value="">Auto</option>';
-
-    for (const m of res.data) {
-      const tags = Array.isArray(m.tags) ? m.tags : [];
-      const opt = document.createElement("option");
-      opt.value = m.id;          // full id sent to the server
-      opt.textContent = (m.label || m.id) + (tags.includes("image") ? " 🖼" : "") + (tags.includes("vision") ? " 👁" : "");
-      if (m.provider) continue;
-      modelSel.appendChild(opt.cloneNode(true));
-      if (tags.includes("image")) imgSel.appendChild(opt);
+    const providers = await request(MESSAGE_TYPES.PROVIDERS);
+    // The engine has fewer providers than a server; an unknown one fails.
+    const { provider } = settings;
+    if (settings.engine === "browser" && provider && !providers.some((p) => p.id === provider)) {
+      settings = await saveSettings({ provider: "", model: "" });
+      toast($("#toast-root"), `${provider} is not available in this browser, using Auto`, "warn");
     }
+    fillSelect($("#provider"), providers.map((p) => [p.id, p.label]));
+    $("#provider").value = settings.provider;
 
-    try {
-      const pres = await chrome.runtime.sendMessage({ type: MESSAGE_TYPES.PROVIDERS });
-      if (pres?.ok) {
-        for (const p of pres.data) {
-          const opt = document.createElement("option");
-          opt.value = p.id;
-          opt.textContent = p.label;
-          provSel.appendChild(opt);
-        }
-      }
-    } catch { /* providers optional */ }
-
-    modelSel.value = keepModel;
-    imgSel.value = keepImg;
-    provSel.value = keepProv;
-  } catch {
-    /* server offline — leave defaults */
+    const models = (await request(MESSAGE_TYPES.MODELS)).filter((m) => !m.provider);
+    const option = (m) => [m.id, (m.label || m.id) + (m.tags.includes("image") ? " 🖼" : "") + (m.tags.includes("vision") ? " 👁" : "")];
+    fillSelect($("#model"), models.map(option));
+    fillSelect($("#image-model"), models.filter((m) => m.tags.includes("image")).map(option));
+    $("#model").value = settings.model;
+    $("#image-model").value = settings.imageModel;
+    for (const id of ["#model", "#image-model"]) if ($(id).selectedIndex < 0) $(id).value = "";
+    status.textContent = "";
+  } catch (e) {
+    status.textContent = `Could not load the lists: ${e?.message || e}`;
   }
 }
 
