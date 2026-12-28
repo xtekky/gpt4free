@@ -11,6 +11,12 @@ on:
         required: false
         type: string
 
+env:
+  # Build the XFCE overlay for the Android app and publish it with a release.
+  # Off: its Docker export hung on the arm64 runner (test it with the prebundle
+  # option of android-desktop.yml). Without it the app installs with apt.
+  DESKTOP_PREBUNDLE: "false"
+
 jobs:
   prepare:
     runs-on: ubuntu-latest
@@ -361,7 +367,7 @@ jobs:
       # refuses to install without it. Same steps as the Gradle task
       # copyPrebuiltAssets, without needing Java/Gradle on this runner.
       #
-      # A release also gets the desktop overlay (XFCE, TigerVNC, noVNC). It is
+      # With DESKTOP_PREBUNDLE a release also gets the desktop overlay. It is
       # too big for the APK, so the catalog pins its URL in this release and
       # create-release uploads it. Both overlays must come from the same run.
       - name: Build container prebundle
@@ -373,7 +379,7 @@ jobs:
         run: |
           set -euo pipefail
           desktop=()
-          if [ "$IS_RELEASE" = true ]; then
+          if [ "$IS_RELEASE" = true ] && [ "$DESKTOP_PREBUNDLE" = true ]; then
             desktop=(--desktop-url "$RELEASE_URL/$DESKTOP_FILE")
           fi
           test -f ../../g4f-go/dist/linux-arm64/g4f-go
@@ -398,7 +404,7 @@ jobs:
           retention-days: 1
 
       - name: Upload desktop prebundle
-        if: needs.prepare.outputs.is_release == 'true'
+        if: needs.prepare.outputs.is_release == 'true' && env.DESKTOP_PREBUNDLE == 'true'
         uses: actions/upload-artifact@v6
         with:
           name: android-desktop-prebundle
@@ -750,6 +756,7 @@ jobs:
           path: ./release/android
       # The APK pins this file's URL and checksum (catalog.json).
       - name: Download Android desktop prebundle
+        if: env.DESKTOP_PREBUNDLE == 'true'
         uses: actions/download-artifact@v7
         with:
           name: android-desktop-prebundle
@@ -774,7 +781,9 @@ jobs:
           cp -v ./release/g4f-go/individual/* ./release/flat/ 2>/dev/null || true
           cp -v ./release/g4f-rs/* ./release/flat/ 2>/dev/null || true
           cp -v ./release/android/* ./release/flat/ 2>/dev/null || true
-          cp -v ./release/android-desktop/*.tgz ./release/flat/
+          if [ "$DESKTOP_PREBUNDLE" = true ]; then
+            cp -v ./release/android-desktop/*.tgz ./release/flat/
+          fi
           cp -v ./release/g4f-app-android/* ./release/flat/g4f-app-${{ needs.prepare.outputs.version }}.apk 2>/dev/null || true
           cp -v ./release/extension/* ./release/flat/ 2>/dev/null || true
           echo "--- Final release assets ---"
@@ -836,6 +845,9 @@ jobs:
             ```
           - Docs: [docker/sandbox-menu/README.md](https://github.com/xtekky/gpt4free/blob/main/docker/sandbox-menu/README.md)
           EOF
+          if [ "$DESKTOP_PREBUNDLE" != true ]; then
+            sed -i '/g4f-desktop-overlay-/d' downloads.md
+          fi
           sed -i "s/@TAG@/${TAG}/g" downloads.md
           if gh release view "$TAG" --json body -q .body > notes.md 2>/dev/null; then
             gh release upload "$TAG" ./release/flat/* --clobber

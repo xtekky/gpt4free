@@ -212,6 +212,10 @@ class AndroidContainerCatalogTests(unittest.TestCase):
         release = workflow[workflow.index("  create-release:"):]
         self.assertIn("name: android-desktop-prebundle", release)
         self.assertIn("cp -v ./release/android-desktop/*.tgz ./release/flat/\n", release)
+        # One switch for building, uploading and publishing it.
+        self.assertRegex(workflow, r'\n  DESKTOP_PREBUNDLE: "(true|false)"\n')
+        self.assertEqual(workflow.count("env.DESKTOP_PREBUNDLE == 'true'"), 2)
+        self.assertEqual(workflow.count('"$DESKTOP_PREBUNDLE" = true ]'), 2)
 
     def test_app_falls_back_to_apt_without_the_desktop_overlay(self):
         manager = (JAVA / "ContainerManager.java").read_text(encoding="utf-8")

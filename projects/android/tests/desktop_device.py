@@ -4,18 +4,22 @@
     projects/android/tests/desktop_device.py app-debug.apk [--serial S] [--out DIR]
 
 Taps "Desktop" and "Install" like a user, waits for the setup, checks that the
-app itself reports the desktop as installed, then reads the picture that the
-Desktop tab would show. Needs a debug APK (run-as), built for the device:
+container is provisioned (its g4f API answers) and that the app itself reports
+the desktop as installed, then reads the picture that the Desktop tab would
+show. Needs a debug APK (run-as), built for the device:
 x86_64 devices need -PcontainerPythonAbi=x86_64.
 
 An installed app is left alone unless --replace is given: that deletes the app
 with its container and all data.
 """
 import argparse
+import http.client
+import json
 import re
 import subprocess
 import sys
 import time
+import urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -55,6 +59,23 @@ class Device:
     def tap(self, node: dict[str, str]) -> None:
         left, top, right, bottom = map(int, re.findall(r"\d+", node["bounds"]))
         self.adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+
+
+def check_api(url: str, seconds: float = 180) -> None:
+    """Wait for the g4f API in the container: Python and g4f work there."""
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            with urllib.request.urlopen(url, timeout=30) as response:
+                models = json.load(response)["data"]
+            break
+        except (OSError, http.client.HTTPException, ValueError, KeyError) as error:
+            if time.monotonic() > deadline:
+                raise RuntimeError(f"the g4f API in the container does not answer: {error}") from None
+            time.sleep(3)
+    if not models:
+        raise RuntimeError("the g4f API in the container has no models")
+    print(f"ok   the g4f API in the container lists {len(models)} models")
 
 
 def run(device: Device, options: argparse.Namespace) -> None:
@@ -98,12 +119,15 @@ def run(device: Device, options: argparse.Namespace) -> None:
         if time.monotonic() - started > options.timeout:
             raise RuntimeError(f"not finished after {options.timeout}s, last state: {shown}")
         time.sleep(5)
+    if not device.app_file(".provisioned-base"):
+        raise RuntimeError("the container is not provisioned")
     if not device.app_file(".provisioned-desktop"):
         raise RuntimeError("the app reports a desktop, but its setup did not finish")
     print(f"ok   the app reports: {shown}")
 
     device.adb("forward", f"tcp:{LOCAL_PORT}", "tcp:1337")
     try:
+        check_api(f"http://127.0.0.1:{LOCAL_PORT}/v1/models")
         subprocess.run([sys.executable, str(Path(__file__).with_name("rfb_screenshot.py")),
                         f"ws://127.0.0.1:{LOCAL_PORT}/desktop/websockify",
                         str(options.out / "desktop.png"), "180"], check=True)
