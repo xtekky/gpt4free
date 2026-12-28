@@ -170,6 +170,24 @@ SUPERPOWERS_PLUGIN="superpowers@git+https://github.com/obra/superpowers.git"
 GRAPHIFY_PACKAGE="graphifyy"
 CLAUDE_MEM_PACKAGE="claude-mem@15.4.0"
 KIRO_INSTALLER="https://cli.kiro.dev/install"
+# RSCode is VS Code ported to Rust. The release API carries the SHA-256 of each
+# package, which its own installer checks as well.
+RSCODE_RELEASE_API="https://api.github.com/repos/rokartur/rscode/releases/latest"
+# Opensky is a voice/text desktop agent (Electron, x64 only). It drives the X11
+# desktop through xdotool, which is installed with it.
+OPENSKY_REPO="saadkamal/opensky"
+OPENSKY_RELEASE_BASE="https://github.com/$OPENSKY_REPO/releases/download"
+# Open Interpreter (a Codex fork for open models) and CodeWhale are prebuilt
+# terminal agents; both installers verify checksums and write ~/.local/bin.
+INTERPRETER_INSTALLER="https://www.openinterpreter.com/install"
+CODEWHALE_INSTALLER="https://codewhale.net/install.sh"
+# RTK compresses command output before a coding agent reads it. RTK_EDITION=oss
+# selects the Apache-2.0 build; the default one adds BUSL-1.1 parts.
+RTK_INSTALLER="https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh"
+CHERRY_STUDIO_REPO="CherryHQ/cherry-studio"
+CHERRY_STUDIO_RELEASE_BASE="https://github.com/$CHERRY_STUDIO_REPO/releases/download"
+# AnythingLLM keeps stable AppImage asset names, like Orca.
+ANYTHINGLLM_LATEST_BASE="https://github.com/Mintplex-Labs/anything-llm/releases/latest/download"
 KIMI_INSTALLER="https://code.kimi.com/kimi-code/install.sh"
 # Roomote is a self-hosted service, not a CLI: its installer needs root, brings
 # up Docker plus a Compose stack under /opt/roomote and drops the `roomote`
@@ -1668,6 +1686,8 @@ install_appimage() { # <label> <url> <opt dir name> <binary>
     chmod +x "$dir/$name.AppImage"
     ( cd "$dir" && "./$name.AppImage" --appimage-extract >/dev/null 2>&1 ) \
         || die "could not unpack the $label AppImage"
+    # The launcher runs the unpacked copy; the download only takes up space.
+    rm -f "$dir/$name.AppImage"
     write_appimage_launcher "$name" "$bin"
     have "$bin" || die "$bin not on PATH after installing $label"
 }
@@ -1859,6 +1879,126 @@ ensure_openscreen() {
     install_appimage OpenScreen \
         "$OPENSCREEN_RELEASE_BASE/$tag/Openscreen-Linux-${tag#v}.AppImage" \
         openscreen openscreen
+}
+
+# RSCode's vendor installer (https://rscode.app/install) needs a terminal for
+# its prompts, so background installs would fail. Install the same .deb here,
+# with the same checksum test.
+ensure_rscode() {
+    have rscode && return 0
+    local arch release url digest tmp
+    case "$(dpkg --print-architecture 2>/dev/null || echo amd64)" in
+        amd64|x86_64) arch=x64 ;;
+        arm64|aarch64) arch=arm64 ;;
+        *) die "RSCode publishes no Linux package for $(dpkg --print-architecture)" ;;
+    esac
+    release="$(curl -fsSL "$RSCODE_RELEASE_API")" \
+        || die "could not look up the latest RSCode release"
+    read -r url digest < <(jq -r --arg end "-linux-$arch.deb" '
+        first(.assets[] | select(.name | endswith($end)))
+        | "\(.browser_download_url) \(.digest // "")"' <<<"$release")
+    case "${digest:-}" in
+        sha256:*) ;;
+        *) die "the latest RSCode release has no verifiable .deb for $arch" ;;
+    esac
+    log "installing RSCode (${url##*/})..."
+    tmp="$(mktemp --suffix=.deb)" || die "cannot create a temp file for RSCode"
+    curl -fsSL --retry 3 -o "$tmp" "$url" || die "could not download RSCode ($url)"
+    printf '%s  %s\n' "${digest#sha256:}" "$tmp" | sha256sum --check --status \
+        || { rm -f "$tmp"; die "SHA-256 mismatch for ${url##*/}"; }
+    # apt reads the package as the _apt user.
+    chmod 0644 "$tmp"
+    as_root env DEBIAN_FRONTEND=noninteractive apt-get -qq update \
+        || die "apt-get update failed"
+    as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$tmp" \
+        || die "could not install the RSCode .deb"
+    rm -f "$tmp"
+    have rscode || die "rscode not on PATH after installing the .deb"
+}
+
+# Opensky publishes a Linux AppImage for x64 only. xdotool is what it clicks and
+# types with on X11, so it is installed before the app.
+ensure_opensky() {
+    ensure_apt xdotool xdotool
+    have opensky && return 0
+    local tag
+    case "$(dpkg --print-architecture 2>/dev/null || echo amd64)" in
+        amd64|x86_64) ;;
+        *) die "Opensky publishes no Linux AppImage for $(dpkg --print-architecture); only x64 is available" ;;
+    esac
+    tag="$(latest_release_tag_redirect "$OPENSKY_REPO" Opensky)"
+    install_appimage Opensky \
+        "$OPENSKY_RELEASE_BASE/$tag/Opensky-${tag#v}-linux-x64.AppImage" \
+        opensky opensky
+}
+
+ensure_cherry_studio() {
+    have cherry-studio && return 0
+    local tag arch
+    case "$(dpkg --print-architecture 2>/dev/null || echo amd64)" in
+        amd64|x86_64) arch=x64 ;;
+        arm64|aarch64) arch=arm64 ;;
+        *) die "Cherry Studio publishes no AppImage for $(dpkg --print-architecture)" ;;
+    esac
+    tag="$(latest_release_tag_redirect "$CHERRY_STUDIO_REPO" "Cherry Studio")"
+    install_appimage "Cherry Studio" \
+        "$CHERRY_STUDIO_RELEASE_BASE/$tag/Cherry-Studio-${tag#v}-linux-$arch.AppImage" \
+        cherry-studio cherry-studio
+}
+
+ensure_anythingllm() {
+    have anythingllm && return 0
+    local asset
+    case "$(dpkg --print-architecture 2>/dev/null || echo amd64)" in
+        amd64|x86_64) asset=AnythingLLMDesktop.AppImage ;;
+        arm64|aarch64) asset=AnythingLLMDesktop-Arm64.AppImage ;;
+        *) die "AnythingLLM publishes no AppImage for $(dpkg --print-architecture)" ;;
+    esac
+    log "the AnythingLLM download is large (650-900 MB)"
+    install_appimage AnythingLLM "$ANYTHINGLLM_LATEST_BASE/$asset" \
+        anythingllm anythingllm
+}
+
+# The installer offers to start the app and to remove another Codex install;
+# non-interactive mode answers no to both.
+ensure_interpreter() {
+    have interpreter && return 0
+    log "installing Open Interpreter..."
+    curl -fsSL "$INTERPRETER_INSTALLER" \
+        | env OPEN_INTERPRETER_NONINTERACTIVE=1 sh \
+        || die "the Open Interpreter install script failed"
+    have interpreter || die "interpreter not on PATH after the Open Interpreter install"
+}
+
+ensure_codewhale() {
+    have codewhale && return 0
+    log "installing CodeWhale..."
+    # Its installer refuses a directory that others can write to, which is what
+    # a permissive umask leaves behind.
+    mkdir -p "$HOME/.local/bin"
+    chmod go-w "$HOME/.local/bin" || die "could not fix the permissions of ~/.local/bin"
+    curl -fsSL "$CODEWHALE_INSTALLER" | env CODEWHALE_NO_MODIFY_PATH=1 sh \
+        || die "the CodeWhale install script failed"
+    have codewhale || die "codewhale not on PATH after the CodeWhale install"
+}
+
+ensure_rtk() {
+    have rtk && return 0
+    log "installing RTK (Apache-2.0 edition)..."
+    curl -fsSL "$RTK_INSTALLER" | env RTK_EDITION=oss sh \
+        || die "the RTK install script failed"
+    have rtk || die "rtk not on PATH after the RTK install"
+}
+
+# MarkItDown supports Python up to 3.14 and the image's embedded CPython is
+# 3.15, so uv installs it with its own interpreter.
+ensure_markitdown() {
+    have markitdown && return 0
+    ensure_uv
+    log "installing MarkItDown (uv tool install)..."
+    uv tool install --force --python 3.13 "markitdown[all]" \
+        || die "uv tool install markitdown failed"
+    have markitdown || die "markitdown not on PATH after the install"
 }
 
 # CC Switch is a Tauri provider manager for the coding agents already in the
@@ -2791,6 +2931,42 @@ configure_opencode_g4f() {
         return 0
     fi
     export OPENCODE_CONFIG_CONTENT="$config"
+}
+
+# CodeWhale sends no API key to an address that comes from the environment, so
+# the g4f provider lives in its config file. The file is created once; later
+# starts only refresh the g4f address, and a provider the user chose is kept.
+configure_codewhale_g4f() {
+    local dir file model tmp
+    dir="${CODEWHALE_HOME:-$HOME/.codewhale}"
+    file="$dir/config.toml"
+    export G4F_API_KEY="${G4F_API_KEY:-g4f}"
+    if [ ! -e "$file" ]; then
+        mkdir -p "$dir" || die "could not create $dir"
+        ( umask 077; cat >"$file" <<TOML
+provider = "g4f"
+
+[providers.g4f]
+kind = "openai-compatible"
+base_url = "$G4F_API_BASE_URL"
+api_key_env = "G4F_API_KEY"
+TOML
+        ) || die "could not write $file"
+    elif grep -qF '[providers.g4f]' "$file"; then
+        tmp="$(mktemp)" || die "could not create a temporary file"
+        awk -v url="$G4F_API_BASE_URL" '
+            /^[[:space:]]*\[/ { in_g4f = ($0 ~ /^[[:space:]]*\[providers\.g4f\]/) }
+            in_g4f && /^[[:space:]]*base_url[[:space:]]*=/ { print "base_url = \"" url "\""; next }
+            { print }' "$file" >"$tmp" && cat "$tmp" >"$file" \
+            || die "could not update $file"
+        rm -f "$tmp"
+    fi
+    grep -qsE '^[[:space:]]*provider[[:space:]]*=[[:space:]]*"g4f"' "$file" || return 0
+    # "auto" is the name of CodeWhale's own model router; g4f answers to
+    # "default" for the same thing.
+    model="$G4F_PROVIDER_MODEL"
+    [ "$model" = "$G4F_AUTO_MODEL" ] && model=default
+    export CODEWHALE_MODEL="${CODEWHALE_MODEL:-$model}"
 }
 
 # OpenCode does its network traffic in a persistent background server
@@ -3798,6 +3974,141 @@ run_tool() {
             log "opening OpenBot on the desktop"
             nohup setsid openbot >/tmp/openbot.log 2>&1 &
             exit 0 ;;
+        rscode)
+            ensure_rscode
+            if [ "$INSTALL_ONLY" = 1 ]; then
+                log "RSCode is installed and ready"
+                exit 0
+            fi
+            log "opening RSCode on the desktop"
+            # It refuses to run as root (the Android container) without these.
+            local -a rscode_args=()
+            if [ "$(id -u)" -eq 0 ]; then
+                rscode_args=(--no-sandbox --user-data-dir "$HOME/.config/RSCode")
+            fi
+            nohup setsid rscode "${rscode_args[@]}" "${@:2}" >/tmp/rscode.log 2>&1 &
+            exit 0 ;;
+        opensky)
+            ensure_opensky
+            if [ "$INSTALL_ONLY" = 1 ]; then
+                log "Opensky is installed and ready"
+                exit 0
+            fi
+            configure_g4f
+            # Opensky uses this key once the same address is entered in its
+            # setup; the address itself cannot be preset from outside.
+            export OPENSKY_CUSTOM_BASE_URL="$G4F_API_BASE_URL"
+            export OPENSKY_CUSTOM_API_KEY="${G4F_API_KEY:-g4f}"
+            log "to use g4f, choose \"Connect your own server\" in the setup and enter"
+            log "  $G4F_API_BASE_URL"
+            log "then pick a model that accepts images (Opensky sends screenshots)"
+            log "opening Opensky on the desktop"
+            nohup setsid opensky >/tmp/opensky.log 2>&1 &
+            exit 0 ;;
+        cherry-studio)
+            ensure_cherry_studio
+            if [ "$INSTALL_ONLY" = 1 ]; then
+                log "Cherry Studio is installed and ready"
+                exit 0
+            fi
+            configure_g4f
+            log "to use g4f, add an OpenAI-compatible provider with the address"
+            log "  $G4F_API_BASE_URL"
+            log "opening Cherry Studio on the desktop"
+            nohup setsid cherry-studio >/tmp/cherry-studio.log 2>&1 &
+            exit 0 ;;
+        anythingllm)
+            ensure_anythingllm
+            if [ "$INSTALL_ONLY" = 1 ]; then
+                log "AnythingLLM is installed and ready"
+                exit 0
+            fi
+            configure_g4f
+            log "to use g4f, add an OpenAI-compatible provider with the address"
+            log "  $G4F_API_BASE_URL"
+            log "opening AnythingLLM on the desktop"
+            nohup setsid anythingllm >/tmp/anythingllm.log 2>&1 &
+            exit 0 ;;
+        interpreter)
+            ensure_interpreter
+            if [ "$INSTALL_ONLY" = 1 ]; then
+                log "Open Interpreter is installed and ready"
+                exit 0
+            fi
+            configure_g4f
+            # Its CLI takes Codex-style -c overrides. The provider refuses an
+            # empty key, so send a placeholder when the API needs none.
+            export G4F_API_KEY="${G4F_API_KEY:-g4f}"
+            local -a interpreter_args=(
+                -c 'model_providers.g4f.name="g4f"'
+                -c "model_providers.g4f.base_url=\"$G4F_API_BASE_URL\""
+                -c 'model_providers.g4f.env_key="G4F_API_KEY"'
+                -c 'model_providers.g4f.wire_api="chat"'
+            )
+            # A provider saved in the user's own config stays the default.
+            if ! grep -qsE '^[[:space:]]*model_provider[[:space:]]*=' \
+                "${INTERPRETER_HOME:-$HOME/.openinterpreter}/config.toml"; then
+                interpreter_args+=(-c 'model_provider="g4f"'
+                    -c "model=\"$G4F_PROVIDER_MODEL\"")
+            fi
+            launch "Open Interpreter" interpreter "${interpreter_args[@]}" "${@:2}" ;;
+        codewhale)
+            ensure_codewhale
+            if [ "$INSTALL_ONLY" = 1 ]; then
+                log "CodeWhale is installed and ready"
+                exit 0
+            fi
+            # Usage reporting is on by default upstream; keep it off here
+            # unless the user asked for it.
+            export CODEWHALE_TELEMETRY="${CODEWHALE_TELEMETRY:-0}"
+            configure_g4f
+            configure_codewhale_g4f
+            launch CodeWhale codewhale "${@:2}" ;;
+        freebuff)
+            ensure_npm freebuff freebuff
+            launch Freebuff freebuff "${@:2}" ;;
+        rtk)
+            ensure_rtk
+            if [ "$INSTALL_ONLY" = 1 ]; then
+                log "RTK is installed and ready"
+                exit 0
+            fi
+            if [ $# -gt 1 ]; then
+                launch RTK rtk "${@:2}"
+            fi
+            # `rtk init -g` shows a menu of the installed agents; nothing is
+            # changed for an agent that is not ticked there.
+            log "choose the coding agents RTK should compress command output for"
+            rtk init -g || true
+            log "try: rtk gain  (tokens saved)  or  rtk git status"
+            exec bash -i ;;
+        edge-tts)
+            ensure_pip edge-tts edge-tts
+            if [ "$INSTALL_ONLY" = 1 ]; then
+                log "edge-tts is installed and ready"
+                exit 0
+            fi
+            if [ $# -gt 1 ]; then
+                launch edge-tts edge-tts "${@:2}"
+            fi
+            log "edge-tts is ready (the text is sent to Microsoft). Examples:"
+            log "  edge-tts --text 'Hello world' --write-media hello.mp3"
+            log "  edge-tts --list-voices"
+            exec bash -i ;;
+        markitdown)
+            ensure_markitdown
+            if [ "$INSTALL_ONLY" = 1 ]; then
+                log "MarkItDown is installed and ready"
+                exit 0
+            fi
+            if [ $# -gt 1 ]; then
+                launch MarkItDown markitdown "${@:2}"
+            fi
+            # Bare `markitdown` waits for a document on stdin.
+            log "MarkItDown is ready. Examples:"
+            log "  markitdown report.pdf -o report.md"
+            log "  markitdown slides.pptx"
+            exec bash -i ;;
         cc-switch)
             ensure_cc_switch
             if [ "$INSTALL_ONLY" = 1 ]; then
@@ -4698,7 +5009,9 @@ list_tools() {
         nemo        "Nemo file manager (Cinnamon)" \
         code-server "VS Code Web (code-server)" \
         kate        "Kate text editor (KDE)" \
-        devtoys     "DevToys desktop developer utility suite"
+        rscode      "RSCode editor (VS Code rebuilt in Rust)" \
+        devtoys     "DevToys desktop developer utility suite" \
+        markitdown  "MarkItDown document to Markdown converter"
     printf '%s\n' "Coding Agents"
     printf '  %-15s %s\n' \
         opencode    "OpenCode coding agent" \
@@ -4726,6 +5039,10 @@ list_tools() {
         aider       "Aider pair-programming CLI" \
         cursor      "Cursor CLI" \
         crush       "Crush agent by Charm" \
+        interpreter "Open Interpreter coding agent for open models" \
+        codewhale   "CodeWhale terminal coding agent" \
+        freebuff    "Freebuff free coding agent (ad-funded)" \
+        rtk         "RTK command-output compressor for coding agents" \
         continue-cli "Continue CLI agent" \
         grok        "xAI Grok Build CLI" \
         droid       "Factory Droid agent" \
@@ -4770,6 +5087,8 @@ list_tools() {
         librechat   "LibreChat web UI (Node + MongoDB)" \
         lobechat    "LobeChat desktop app" \
         msty        "Msty Studio desktop app" \
+        cherry-studio "Cherry Studio multi-model desktop app" \
+        anythingllm "AnythingLLM desktop app (chat with documents)" \
         sillytavern "SillyTavern web UI for role-play chats" \
         open-webui  "Open WebUI chat interface (backed by g4f)" \
         dsh         "DeepSeek Harness web UI (chat + coding)" \
@@ -4779,6 +5098,7 @@ list_tools() {
     printf '  %-15s %s\n' \
         polli       "Pollinations CLI (text, image, audio, video, 3D)" \
         voicestudio "VoiceStudio voice cloning and TTS app" \
+        edge-tts    "edge-tts Microsoft Edge text-to-speech CLI" \
         hyperframes "HyperFrames HTML-to-video renderer" \
         openscreen  "OpenScreen screen recorder and demo editor" \
         tubehaus    "TubeHaus private YouTube client web UI"
@@ -4793,6 +5113,7 @@ list_tools() {
     printf '%s\n' "Assistants"
     printf '  %-15s %s\n' \
         cptr        "Open WebUI Computer (files + terminal + AI)" \
+        opensky     "Opensky voice and text desktop agent" \
         huggingface "Hugging Face Spaces browser (hf CLI)" \
         deeptutor   "DeepTutor personalized learning web app" \
         nanobot     "nanobot personal AI assistant (WebUI)" \

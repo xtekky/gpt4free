@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=RTK
+Comment=RTK compresses command output for coding agents — installs on first click, then asks which agents to set up
+Exec=xfce4-terminal --disable-server --maximize --hide-borders --hide-menubar --title=RTK --icon=g4f-sandbox-rtk --command="/usr/local/bin/sandbox-cli rtk"
+Icon=g4f-sandbox-rtk
+Terminal=false
+Categories=X-G4F-Sandbox;X-G4F-Agent;
+Keywords=rtk;tokens;compress;agent;coding;
+StartupNotify=false

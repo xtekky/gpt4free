@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=MarkItDown
+Comment=MarkItDown converts documents to Markdown — installs on first click, then shows examples
+Exec=xfce4-terminal --disable-server --maximize --hide-borders --hide-menubar --title=MarkItDown --icon=g4f-sandbox-markitdown --command="/usr/local/bin/sandbox-cli markitdown"
+Icon=g4f-sandbox-markitdown
+Terminal=false
+Categories=X-G4F-Sandbox;X-G4F-Files;
+Keywords=markitdown;markdown;pdf;docx;convert;
+StartupNotify=false

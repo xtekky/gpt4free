@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=AnythingLLM
+Comment=AnythingLLM desktop app for chatting with documents — installs on first click, then opens on the desktop
+Exec=xfce4-terminal --disable-server --maximize --hide-borders --hide-menubar --title=AnythingLLM --icon=g4f-sandbox-anythingllm --command="/usr/local/bin/sandbox-cli anythingllm"
+Icon=g4f-sandbox-anythingllm
+Terminal=false
+Categories=X-G4F-Sandbox;X-G4F-ChatUI;
+Keywords=anythingllm;chat;documents;rag;
+StartupNotify=false

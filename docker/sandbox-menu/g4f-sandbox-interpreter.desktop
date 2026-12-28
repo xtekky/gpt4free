@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Open Interpreter
+Comment=Open Interpreter coding agent for open models — installs on first click, then starts in the terminal
+Exec=xfce4-terminal --disable-server --maximize --hide-borders --hide-menubar --title="Open Interpreter" --icon=g4f-sandbox-interpreter --command="/usr/local/bin/sandbox-cli interpreter"
+Icon=g4f-sandbox-interpreter
+Terminal=false
+Categories=X-G4F-Sandbox;X-G4F-Agent;
+Keywords=interpreter;openinterpreter;agent;coding;
+StartupNotify=false

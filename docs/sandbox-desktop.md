@@ -342,6 +342,16 @@ sandbox-cli openhuman       install and open the OpenHuman agent harness
 sandbox-cli nectarlink      install and open the NectarLink Android/PC bridge
 sandbox-cli devtoys         install and open DevToys
 sandbox-cli openscreen      install and open OpenScreen
+sandbox-cli rscode          install and open the RSCode editor
+sandbox-cli opensky         install and open the Opensky desktop agent (x64)
+sandbox-cli interpreter     install and launch Open Interpreter on the g4f API
+sandbox-cli codewhale       install and launch CodeWhale on the g4f API
+sandbox-cli freebuff        install and launch the Freebuff coding agent
+sandbox-cli rtk             install RTK and choose the coding agents to set up
+sandbox-cli cherry-studio   install and open Cherry Studio
+sandbox-cli anythingllm     install and open AnythingLLM
+sandbox-cli edge-tts        install edge-tts and show examples
+sandbox-cli markitdown      install MarkItDown and show examples
 sandbox-cli tubehaus        install and serve the TubeHaus YouTube client on port 8604
 sandbox-cli settings        model, API key, HOME, provider and proxy
 sandbox-cli reset           clear the saved settings

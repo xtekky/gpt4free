@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=edge-tts
+Comment=edge-tts text-to-speech with Microsoft Edge voices — installs on first click, then shows examples
+Exec=xfce4-terminal --disable-server --maximize --hide-borders --hide-menubar --title=edge-tts --icon=g4f-sandbox-edge-tts --command="/usr/local/bin/sandbox-cli edge-tts"
+Icon=g4f-sandbox-edge-tts
+Terminal=false
+Categories=X-G4F-Sandbox;X-G4F-Media;
+Keywords=edge-tts;tts;speech;audio;voice;
+StartupNotify=false

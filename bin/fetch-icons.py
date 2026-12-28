@@ -190,6 +190,17 @@ ICONS: dict[str, list[str]] = {
     "humanizer": [github("blader")],
     "ai-detect": [google("lynote.ai"), github("lynote-ai")],
     "aidetect": [google("lynote.ai"), github("lynote-ai")],
+    # Desktop agent, coding agents, chat apps and converters
+    "rscode": [google("rscode.app"), github("rokartur")],
+    "opensky": [github("saadkamal")],
+    "interpreter": [google("openinterpreter.com"), github("openinterpreter")],
+    "codewhale": [google("codewhale.net"), github("codewhale-hq")],
+    "freebuff": [google("freebuff.com"), github("CodebuffAI")],
+    "rtk": [google("rtk-ai.app"), github("rtk-ai")],
+    "cherry-studio": [google("cherry-ai.com"), github("CherryHQ")],
+    "anythingllm": [google("anythingllm.com"), github("Mintplex-Labs")],
+    "edge-tts": [github("rany2")],
+    "markitdown": [github("microsoft")],
     # Docs
     "glow": [google("charm.sh"), github("charmbracelet")],
 }
