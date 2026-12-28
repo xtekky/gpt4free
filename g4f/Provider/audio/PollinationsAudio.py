@@ -95,13 +95,13 @@ class PollinationsAudio(AsyncGeneratorProvider, ProviderModelMixin):
                 )
                 response.raise_for_status()
                 models = response.json()
-                cls.models = {  # type: ignore[assignment]  # model details keyed by id
+                cls.models = {  # model details keyed by id
                     data.get("name"): {"id": data.get("name"), **data}
                     for data in models
                 }
             except Exception as e:
                 debug.error(e)
-                cls.models = {  # type: ignore[assignment]
+                cls.models = {
                     model: {"id": model} for model in cls.documented_audio_models
                 }
         return cls.models

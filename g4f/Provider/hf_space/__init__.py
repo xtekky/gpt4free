@@ -10,7 +10,7 @@ from .BlackForestLabs_Flux1Dev import BlackForestLabs_Flux1Dev
 from .BlackForestLabs_Flux1KontextDev import BlackForestLabs_Flux1KontextDev
 from .CohereForAI_C4AI_Command import CohereForAI_C4AI_Command
 from .StabilityAI_SD35Large import StabilityAI_SD35Large
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 
 class HuggingSpace(AsyncGeneratorProvider, ProviderModelMixin):
@@ -58,7 +58,7 @@ class HuggingSpace(AsyncGeneratorProvider, ProviderModelMixin):
             cls.models = models
             cls.image_models = list(set(image_models))
             cls.vision_models = list(set(vision_models))
-        return cls.models
+        return cast("list[str]", cls.models)
 
     @classmethod
     async def create_async_generator(

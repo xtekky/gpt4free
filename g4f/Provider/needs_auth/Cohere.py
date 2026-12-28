@@ -10,7 +10,7 @@ from ...errors import MissingAuthError
 from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
 from ... import debug
 from ...tools.auth import AuthManager
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 
 class Cohere(AsyncGeneratorProvider, ProviderModelMixin):
@@ -49,7 +49,7 @@ class Cohere(AsyncGeneratorProvider, ProviderModelMixin):
             cls.vision_models = [
                 model.get("name") for model in models if model.get("supports_vision")
             ]
-        return cls.models
+        return cast("list[str]", cls.models)
 
     @classmethod
     async def create_async_generator(

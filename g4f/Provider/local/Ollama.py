@@ -5,7 +5,7 @@ import re
 import json
 import requests
 import os
-from typing import Any, Optional
+from typing import Any, Optional, cast
 from pathlib import Path
 
 from ..template import OpenaiTemplate
@@ -345,13 +345,13 @@ class Ollama(OpenaiTemplate):
                     "models"
                 ]
             except requests.exceptions.RequestException as e:
-                return cls.models
+                return cast("list[str]", cls.models)
             if cls.live == 0 and models:
                 cls.live += 1
             cls.local_models = [model["name"] for model in models]
             cls.models = cls.models.copy() + cls.local_models
             cls.default_model = next(iter(cls.models), None)
-        return cls.models
+        return cast("list[str]", cls.models)
 
     @classmethod
     async def create_async_generator(

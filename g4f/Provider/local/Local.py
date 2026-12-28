@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from ...locals.models import get_models
-from typing import Any
+from typing import Any, cast
 
 try:
     from ...locals.provider import LocalProvider
@@ -28,7 +28,7 @@ class Local(AbstractProvider, ProviderModelMixin):
         if not cls.models:
             cls.models = list(get_models())
             cls.default_model = cls.models[0]
-        return cls.models
+        return cast("list[str]", cls.models)
 
     @classmethod
     def create_completion(

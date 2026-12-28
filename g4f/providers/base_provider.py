@@ -460,7 +460,7 @@ class ProviderModelMixin:
             if getattr(cls, "get_cache_file")().exists():
                 setattr(cls, "live", getattr(cls, "live", 0) + 1)
         cls.models_loaded = True
-        return cls.models
+        return cast("dict[str, Any] | list[str]", cls.models)
 
     @classmethod
     def get_model(cls, model: str, **kwargs: Any) -> str:

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from ..template import OpenaiTemplate
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 
 class Custom(OpenaiTemplate):
@@ -17,7 +17,7 @@ class Custom(OpenaiTemplate):
         cls, api_key: Optional[str] = None, base_url: Optional[str] = None, **kwargs: Any
     ) -> dict[str, Any] | list[str]:
         if cls.models:
-            return cls.models
+            return cast("dict[str, Any] | list[str]", cls.models)
         try:
             return super().get_models(api_key=api_key, base_url=base_url, **kwargs)
         except Exception as e:

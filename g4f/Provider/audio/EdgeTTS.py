@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import random
 import asyncio
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 try:
     import edge_tts
@@ -35,8 +35,8 @@ class EdgeTTS(AsyncGeneratorProvider, ProviderModelMixin):
             voices = run_async(VoicesManager.create())
             cls.default_model = voices.find(Locale=cls.default_locale)[0]["Name"]
             cls.models = [voice["Name"] for voice in voices.voices]
-            cls.audio_models = cls.models  # type: ignore[assignment]  # a list of voices
-        return cls.models
+            cls.audio_models = cls.models  # a list of voices
+        return cast("list[str]", cls.models)
 
     @classmethod
     async def create_async_generator(

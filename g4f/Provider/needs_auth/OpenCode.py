@@ -54,7 +54,7 @@ class OpenCode(OpenaiTemplate):
                 if _is_chat_completions(model)
             }
             if chat:
-                cls.models = chat  # type: ignore[assignment]  # catalogue dict
+                cls.models = chat  # catalogue dict
                 cls.vision_models = [
                     model_id for model_id, model in chat.items()
                     if any(

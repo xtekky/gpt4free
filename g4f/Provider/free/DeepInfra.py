@@ -166,7 +166,7 @@ class DeepInfra(OpenaiTemplate):
             response = requests.get(url, timeout=kwargs.get("timeout", 15))
             models = response.json()
 
-            cls.models = {  # type: ignore[assignment]  # model details keyed by id
+            cls.models = {  # model details keyed by id
                 model["model_name"]: {"id": model["model_name"], **model}
                 for model in models
                 if model.get("type") == "text-generation"

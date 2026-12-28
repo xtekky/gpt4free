@@ -4,7 +4,7 @@ import json
 import os
 import requests
 import base64
-from typing import Any, Optional, AsyncIterator
+from typing import Any, Optional, AsyncIterator, cast
 
 try:
     from curl_cffi.requests import Response, Session
@@ -73,7 +73,7 @@ class HuggingChat(ExplicitAuthMixin, ProviderModelMixin):
                 debug.error(
                     f"{cls.__name__}: Error reading models: {type(e).__name__}: {e}"
                 )
-        return cls.models
+        return cast("list[str]", cls.models)
 
     @classmethod
     def _explicit_auth(

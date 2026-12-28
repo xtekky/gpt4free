@@ -9,7 +9,7 @@ import secrets
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Optional, Dict
+from typing import Any, Optional, Dict, cast
 from urllib.parse import urlparse, parse_qs
 
 
@@ -307,7 +307,7 @@ class Arena(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
                 debug.log(
                     f"Failed to load models from {cls.url}: {response.status_code} {response.reason}"
                 )
-        return cls.models
+        return cast("list[str]", cls.models)
 
     @classmethod
     async def get_models_async(cls) -> list[str]:
@@ -315,7 +315,7 @@ class Arena(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
             async with StreamSession() as session:
                 async with session.get(cls.models_url) as response:
                     await cls.__load_actions(await response.text())
-        return cls.models
+        return cast("list[str]", cls.models)
 
     @classmethod
     async def get_args_from_nodriver(

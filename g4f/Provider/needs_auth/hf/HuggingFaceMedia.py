@@ -16,7 +16,7 @@ from ....image.copy_images import save_response_media
 from ....image import use_aspect_ratio
 from .... import debug
 from .models import image_model_aliases
-from typing import Any, Optional, Union
+from typing import Any, Optional, Union, cast
 
 
 class HuggingFaceMedia(AsyncGeneratorProvider, ProviderModelMixin):
@@ -92,7 +92,7 @@ class HuggingFaceMedia(AsyncGeneratorProvider, ProviderModelMixin):
                 ]
             else:
                 cls.models = []
-        return cls.models
+        return cast("list[str]", cls.models)
 
     @classmethod
     async def get_mapping(cls, model: str, api_key: Optional[str] = None) -> dict[str, Any]:

@@ -41,7 +41,7 @@ import tempfile
 import uuid
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Optional, NoReturn
+from typing import Any, Optional, NoReturn, cast
 
 from ...typing import AsyncResult, Messages, MediaListType
 from ...errors import MissingRequirementsError, RateLimitError, ResponseError
@@ -190,7 +190,7 @@ class OpenCodeFree(AsyncGeneratorProvider, ProviderModelMixin):
     @classmethod
     def get_models(cls, **kwargs: Any) -> list[str]:
         if cls.models:
-            return cls.models
+            return cast("list[str]", cls.models)
         cli = get_cli_path()
         if not cli:
             return cls.fallback_models
