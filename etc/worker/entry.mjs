@@ -65,6 +65,11 @@ export class Server extends DurableObject {
 
 export default {
   fetch(request, env) {
+    // A Worker is reachable by everyone: serve without a key only on request.
+    if (!env.G4F_API_KEY && env.G4F_PUBLIC !== "true") {
+      return Response.json({ error: { message:
+        "Set the secret G4F_API_KEY, or G4F_PUBLIC to \"true\" to serve everyone" } }, { status: 503 });
+    }
     return env.SERVER.get(env.SERVER.idFromName("global")).fetch(request);
   }
 };

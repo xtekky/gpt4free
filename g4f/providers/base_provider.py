@@ -436,7 +436,7 @@ class ProviderModelMixin:
     default_model: Optional[str] = None
     default_image_model: Optional[str] = None
     default_vision_model: Optional[str] = None
-    models: list[str] = []
+    models: Any = []  # names, or a dict of name -> details
     model_aliases: Optional[dict[str, Union[str, list[str]]]] = None
     models_count: dict[str, Any] = {}
     image_models: list[Any] = []

@@ -43,20 +43,23 @@ async function upstream(request) {
     { headers: { "content-type": "text/event-stream" } });
 }
 
-const worker = new Miniflare(convertV4MiniflareOptions({
+const start = bindings => new Miniflare(convertV4MiniflareOptions({
   host: "127.0.0.1", compatibilityDate: "2026-12-01", cf: {}, modulesRoot: root,
   modules: ["entry.mjs", "g4f.mjs", "sockets.mjs", "g4f.wasm"].map(name => ({
     type: name.endsWith(".wasm") ? "CompiledWasm" : "ESModule", path: join(root, name) })),
+  bindings,
   durableObjects: { SERVER: { className: "Server", useSQLite: true } },
   outboundService: upstream
 }));
+let worker = start({ G4F_API_KEY: "k" });
+const key = { authorization: "Bearer k" };
 
 let failures = 0;
 function check(name, ok, detail = "") {
   if (!ok) failures++;
   console.log(`${ok ? "PASS" : "FAIL"}: ${name}${detail ? ` (${detail})` : ""}`);
 }
-async function get(path, init) {
+async function get(path, init = { headers: key }) {
   const started = performance.now();
   try {
     const response = await Promise.race([worker.dispatchFetch(`http://x${path}`, init),
@@ -85,8 +88,13 @@ try {
   const missing = await get("/v1/nothing-here");
   check("unknown path is a 404", missing.status === 404, brief(missing));
   const invalid = await get("/v1/chat/completions", { method: "POST",
-    headers: { "content-type": "application/json" }, body: "{}" });
+    headers: { ...key, "content-type": "application/json" }, body: "{}" });
   check("invalid request is a 422", invalid.status === 422, brief(invalid));
+  for (const [name, headers] of Object.entries({ "no key": {}, "a wrong key": { authorization: "Bearer x" },
+    "a forged marker": { "x-g4f-authenticated": "true" } })) {
+    const refused = await Promise.all(["/v1/models", "/logs", "/api/logs"].map(path => get(path, { headers })));
+    check(`${name} is refused`, refused.every(r => r.status === 401), refused.map(r => r.status).join(" "));
+  }
   const plain = await chat("hello wörld");
   check("chat", plain.status === 200 && JSON.parse(plain.text).choices[0].message.content === "echo hello wörld", brief(plain));
   const stream = await chat("one two three", { stream: true });
@@ -106,7 +114,19 @@ try {
     }));
   }
   check(`${count} chats, 10 at a time`, wrong === 0, `${wrong} wrong, slowest ${slowest} ms`);
+  // Every server start reads the provider list once.
+  const starts = seen.filter(line => line.endsWith("/providers.json")).length;
+  console.log(`server starts: ${starts}`);
   if (process.env.VERBOSE) console.log([...new Set(seen)].join("\n"));
+
+  await worker.dispose();
+  worker = start({});
+  const closed = await get("/v1/models", {});
+  check("without a key configured nothing is served", closed.status === 503, brief(closed));
+  await worker.dispose();
+  worker = start({ G4F_PUBLIC: "true" });
+  const open = await get("/v1/models", {}), logs = await get("/logs", {});
+  check("public: models yes, logs no", open.status === 200 && logs.status === 403, `${open.status} ${logs.status}`);
 } finally {
   await worker.dispose();
   rmSync(root, { recursive: true, force: true });

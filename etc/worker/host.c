@@ -127,18 +127,21 @@ int bind(int fd, const struct sockaddr *address, socklen_t length) {
 }
 int listen(int fd, int backlog) { (void)backlog; return result(host_listen(fd)); }
 
-static void local_address(struct sockaddr *address, socklen_t *length, int port) {
+static void set_address(struct sockaddr *address, socklen_t *length, in_addr_t ip, int port) {
     struct sockaddr_in in = {0};
     in.sin_family = AF_INET;
-    in.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    in.sin_addr.s_addr = htonl(ip);
     in.sin_port = htons(port);
     if (!address || !length) return;
     memcpy(address, &in, *length < sizeof in ? *length : sizeof in);
     *length = sizeof in;
 }
+// Clients are remote: g4f trusts loopback ones with its logs. The address is
+// one reserved for documentation (192.0.2.1).
+#define CLIENT 0xc0000201
 int accept(int fd, struct sockaddr *address, socklen_t *length) {
     int c = opened(host_accept(fd, OPTION(fd).nonblocking, OPTION(fd).timeout));
-    if (c >= 0) local_address(address, length, c);
+    if (c >= 0) set_address(address, length, CLIENT, c);
     return c;
 }
 int connect(int fd, const struct sockaddr *address, socklen_t length) {
@@ -160,11 +163,11 @@ int poll(struct pollfd *fds, nfds_t count, int timeout) {
 }
 int shutdown(int fd, int how) { if (how != SHUT_RD) host_shutdown(fd); return 0; }
 int getsockname(int fd, struct sockaddr *address, socklen_t *length) {
-    local_address(address, length, OPTION(fd).port);
+    set_address(address, length, INADDR_LOOPBACK, OPTION(fd).port);
     return 0;
 }
 int getpeername(int fd, struct sockaddr *address, socklen_t *length) {
-    local_address(address, length, fd);
+    set_address(address, length, CLIENT, fd);
     return 0;
 }
 int getsockopt(int fd, int level, int option, void *value, socklen_t *length) {
