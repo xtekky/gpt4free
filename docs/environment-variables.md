@@ -49,6 +49,8 @@ default-on feature. The tables note which is which.
 | `G4F_CORS_ORIGINS` | Comma-separated CORS origins, replacing the built-in list (`https://g4f.dev`, `https://g4f.space`, sandbox `*.g4f.local`) | built-in list | `g4f/api/__init__.py` |
 | `G4F_BACKEND_URL` | Fallback backend that missing media files are fetched from (`<url>/media/<file>`) | — | `g4f/api/__init__.py` |
 | `G4F_PROXY_ALLOWED_HOSTS` | Extra hosts (comma-separated) the API's media proxy may fetch from, on top of the built-in allowlist | — | `g4f/api/__init__.py` |
+| `G4F_LITELLM` | Any value except `0`/`false`/`no`/`off`: mount the optional in-process LiteLLM proxy at `/litellm` on the API port (needs `pip install "g4f[litellm]"`; see `docs/litellm-proxy.md`). Empty/unset leaves it to `G4F_LITELLM_CONFIG` | off | `g4f/api/litellm_proxy.py` |
+| `G4F_LITELLM_CONFIG` | Path to a LiteLLM proxy YAML; setting it enables the LiteLLM service on its own. Falls back to `LITELLM_CONFIG`, then a `litellm.yaml` in the config directory | — | `g4f/api/litellm_proxy.py` |
 | `G4F_ENABLE_AUDIT_LOG` | `1`/`true`/`yes`: log incoming request/response bodies in `/api/logs` (secret fields redacted, `/v1/secret/*` bodies never logged). Outgoing textual request bodies are logged by default, up to 1 MB; JSON and form secret fields are redacted, but unstructured text may contain sensitive data. Limit access to `/logs`. | off | `g4f/api/__init__.py` |
 | `G4F_HAR_LOG_DIR` | Directory for HAR request logs (debug mode) | `<cache>/request_logs` | `g4f/api/__init__.py` |
 | `G4F_HAR_LOG_MIN_STATUS` | Minimum response status saved as HAR; overrides the debug default | `400`, or `0` (all) in debug mode | `g4f/api/__init__.py` |

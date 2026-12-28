@@ -221,6 +221,12 @@ from .test_ci_collection import *
 from .test_media_provider import *
 from .test_cli_tool import *
 from .test_markitdown_lite import *
+try:
+    # Imports fastapi at module level; absent in the minimum-requirements
+    # (Python 3.10) job, like test_api_auth above.
+    from .test_litellm_proxy import *
+except ImportError:
+    pass
 from .test_conversation_export import *
 from .test_prompt_templates import *
 from .test_doctor import *

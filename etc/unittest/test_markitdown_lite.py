@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import io
 import json
 import math
@@ -360,7 +361,11 @@ class SitesTest(unittest.TestCase):
                     return (answer if isinstance(answer, str) else json.dumps(answer)).encode(), StreamInfo()
             raise OSError("404")
 
-        with patch("g4f.tools.markitdown.download.download", download):
+        # patch.object on the module itself: the package exports a
+        # download() function under the submodule's name, so the dotted
+        # patch target traverses to the function on Python 3.10.
+        download_module = importlib.import_module("g4f.tools.markitdown.download")
+        with patch.object(download_module, "download", download):
             result = sites.site_to_markdown(url)
         return "" if result is None else str(result.text_content)
 
