@@ -517,6 +517,9 @@ class AndroidContainerCatalogTests(unittest.TestCase):
                       catalog)
         self.assertIn("manager.updateAppFiles(this::notifyProgress);", service)
         self.assertIn("if (updatingAppFiles) return true;", service)
+        # Before the activity connects: it opens a shell right away.
+        created = service.split("public void onCreate() {", 1)[1]
+        self.assertIn("updateAppFilesIfNeeded();", created.split("@Override", 1)[0])
         self.assertIn('writeFile(installedMarker, catalog.fingerprint + "\\n");',
                       manager)
         for needle in ("deleteRecursively(downloads);",

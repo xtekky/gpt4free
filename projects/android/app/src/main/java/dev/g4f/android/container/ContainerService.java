@@ -9,7 +9,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Binder;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.util.Log;
 
@@ -78,6 +80,7 @@ public final class ContainerService extends Service {
     private volatile boolean installing;
     /** Refreshing the app's own files next to an existing container. */
     private volatile boolean updatingAppFiles;
+    private boolean startAfterUpdate;
     private volatile boolean servicesStopped;
     private volatile String provisioningError;
     /** The running "setup" session installs the desktop too. */
@@ -98,6 +101,7 @@ public final class ContainerService extends Service {
             wakeLock.acquire();
         }
         startForeground(NOTIFICATION_ID, buildNotification("Container service starting"));
+        updateAppFilesIfNeeded();
         notifyState(stateText());
     }
 
@@ -145,47 +149,43 @@ public final class ContainerService extends Service {
     /** Bring up the API and Desktop when an already-provisioned app reconnects. */
     public void autoStartIfReady() {
         if (manager == null || !manager.isInstalled()) return;
-        if (installing || isProvisioningRunning()) return;
-        if (!hasSessions() && manager.needsAppFilesUpdate()) {
-            updateAppFilesThenStart();
+        if (updatingAppFiles) {
+            startAfterUpdate = true;
             return;
         }
-        startProvisionedServices();
-    }
-
-    private boolean hasSessions() {
-        synchronized (sessions) {
-            return !sessions.isEmpty();
-        }
-    }
-
-    /** After an app update the container is kept; only the app's own files
-     *  around it are refreshed. Problems must not keep it from starting. */
-    private void updateAppFilesThenStart() {
-        updatingAppFiles = true;
-        notifyState(stateText());
-        executor.execute(() -> {
-            try {
-                manager.updateAppFiles(this::notifyProgress);
-            } catch (Exception error) {
-                Log.e(TAG, "Could not refresh the app files", error);
-                notifyProgress("Container update incomplete: " + error.getMessage());
-            } finally {
-                updatingAppFiles = false;
-                notifyState(stateText());
-            }
-            startProvisionedServices();
-        });
-    }
-
-    private void startProvisionedServices() {
-        if (!manager.isProvisioned() || servicesStopped) return;
+        if (!manager.isProvisioned()) return;
+        if (installing || isProvisioningRunning() || servicesStopped) return;
         try {
             manager.writeLaunchers();
         } catch (Exception error) {
             Log.w(TAG, "Could not refresh launchers", error);
         }
         autoStartServices();
+    }
+
+    /** After an app update the container is kept; only the app's own files
+     *  around it are refreshed. Called from onCreate, before any session can
+     *  use them. Problems must not keep the container from starting. */
+    private void updateAppFilesIfNeeded() {
+        if (manager == null || !manager.needsAppFilesUpdate()) return;
+        updatingAppFiles = true;
+        executor.execute(() -> {
+            try {
+                manager.updateAppFiles(this::notifyProgress);
+                notifyProgress("Container updated; your files and tools were kept");
+            } catch (Exception error) {
+                Log.e(TAG, "Could not refresh the app files", error);
+                notifyProgress("Container update incomplete: " + error.getMessage());
+            }
+            // On the main thread, like autoStartIfReady(), so a start request
+            // cannot slip in between the two flags.
+            new Handler(Looper.getMainLooper()).post(() -> {
+                updatingAppFiles = false;
+                notifyState(stateText());
+                if (startAfterUpdate) autoStartIfReady();
+                notifySessionsChanged();
+            });
+        });
     }
 
     private String notInstalledMessage() {
