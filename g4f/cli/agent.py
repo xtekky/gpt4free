@@ -45,7 +45,7 @@ import socket
 import sys
 import unicodedata
 from dataclasses import dataclass
-from typing import Any, Callable, Mapping, Optional
+from typing import Any, Callable, Mapping, Optional, TextIO
 
 from .cmd import (
     DEFAULT_PROVIDER,
@@ -432,7 +432,7 @@ def run_agent_args(
     ask_model: Optional[AskModel] = None,
     input_fn: Callable[[str], str] = input,
     runner: Optional[Runner] = None,
-    out: Any = None,
+    out: Optional[TextIO] = None,
     status: Optional[EnvironmentStatus] = None,
 ) -> int:
     out = out if out is not None else sys.stdout

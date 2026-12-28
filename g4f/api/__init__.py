@@ -10,7 +10,7 @@ import os
 import re
 import shutil
 import time
-from collections import OrderedDict, deque
+from collections import deque
 from email.utils import formatdate
 import os.path
 import hashlib
@@ -1475,24 +1475,26 @@ class ConversationStore:
     MAX_ENTRIES = 1000
 
     def __init__(self) -> None:
-        self._entries: OrderedDict[tuple[str, ...], BaseConversation] = OrderedDict()
+        # Insertion order is the LRU order: the first key is the oldest.
+        self._entries: dict[tuple[str, ...], BaseConversation] = {}
 
     @staticmethod
     def key(*parts: Any) -> tuple[str, ...]:
         return tuple(str(part or "") for part in parts)
 
     def get(self, key: tuple[str, ...]) -> Optional[BaseConversation]:
-        if key in self._entries:
-            self._entries.move_to_end(key)
-        return self._entries.get(key)
+        conversation = self._entries.pop(key, None)
+        if conversation is not None:
+            self._entries[key] = conversation
+        return conversation
 
     def set(self, key: tuple[str, ...], conversation: Optional[BaseConversation]) -> None:
         if conversation is None:
             return
+        self._entries.pop(key, None)
         self._entries[key] = conversation
-        self._entries.move_to_end(key)
         while len(self._entries) > self.MAX_ENTRIES:
-            self._entries.popitem(last=False)
+            del self._entries[next(iter(self._entries))]
 
 
 class Api:

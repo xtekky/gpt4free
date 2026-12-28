@@ -645,7 +645,7 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
             if yield_request:
                 yield JsonRequest.from_dict(data)
             # Drop parameters this upstream already rejected earlier
-            cache_key: tuple[Any, ...] = (base_url, model)
+            cache_key: tuple[str, str] = (base_url, model)
             for key in _UNSUPPORTED_PARAMS.get(cache_key, set()):
                 data.pop(key, None)
             if cache_key in _FLATTEN_CONTENT:
@@ -825,8 +825,8 @@ import re as _re
 import json as _json
 
 _MAX_COMPAT_RETRIES = 3
-_UNSUPPORTED_PARAMS: dict[tuple[Any, ...], set[str]] = {}
-_FLATTEN_CONTENT: set[tuple[Any, ...]] = set()
+_UNSUPPORTED_PARAMS: dict[tuple[str, str], set[str]] = {}
+_FLATTEN_CONTENT: set[tuple[str, str]] = set()
 
 # Optional fields that are safe to drop without changing the request meaning.
 _DROPPABLE_PARAMS = {
@@ -890,7 +890,7 @@ def flatten_text_content(messages: list[Any]) -> list[Any]:
     return result
 
 
-def _apply_compat_fix(data: dict[str, Any], error_text: str, cache_key: tuple[Any, ...]) -> bool:
+def _apply_compat_fix(data: dict[str, Any], error_text: str, cache_key: tuple[str, str]) -> bool:
     """Mutate `data` to work around a 400 error. Returns True if a retry makes sense."""
     for pattern in _PARAM_PATTERNS:
         for name in pattern.findall(error_text):

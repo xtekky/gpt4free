@@ -35,7 +35,7 @@ import platform
 import re
 import subprocess
 import sys
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, TextIO
 
 DEFAULT_PROVIDER = "Local"
 # Default model for `g4f cmd` with the own local stack: Llama 3.2 3B
@@ -251,7 +251,7 @@ def run_cmd_args(
     ask_model: Optional[AskModel] = None,
     input_fn: Callable[[str], str] = input,
     runner: Runner = run_command,
-    out: Any = None,
+    out: Optional[TextIO] = None,
 ) -> int:
     out = out if out is not None else sys.stdout
     if getattr(args, "agent", False):

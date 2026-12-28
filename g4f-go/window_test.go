@@ -96,8 +96,8 @@ func TestRunWindowCommandStopsServerWhenWindowCloses(t *testing.T) {
 	}
 	dir := t.TempDir()
 	fakePy := filepath.Join(dir, "python")
-	// args: -m g4f gui --host 127.0.0.1 --port N
-	script := "#!/bin/sh\nexec " + python3 + " -m http.server \"$7\" --bind 127.0.0.1 --directory " + dir + " >/dev/null 2>&1\n"
+	// args: .../g4f_native.py gui --host 127.0.0.1 --port N
+	script := "#!/bin/sh\nexec " + python3 + " -m http.server \"$6\" --bind 127.0.0.1 --directory " + dir + " >/dev/null 2>&1\n"
 	if err := os.WriteFile(fakePy, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestRunWindowCommandStopsServerWhenWindowCloses(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	done := make(chan int, 1)
 	go func() {
-		done <- runWindowCommand(context.Background(), fakePy,
+		done <- runWindowCommand(context.Background(), dir, fakePy,
 			[]string{"window", "--browser", fakeBrowser, "--path", "/"}, nil)
 	}()
 	select {

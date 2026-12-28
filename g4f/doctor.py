@@ -218,6 +218,17 @@ def _python_checks() -> List[Check]:
     return checks
 
 
+def _find_spec(name: str) -> Any:
+    """find_spec() that also reads a refused import as "not installed".
+
+    The native build excludes some packages with an import hook that raises.
+    """
+    try:
+        return importlib.util.find_spec(name)
+    except ImportError:
+        return None
+
+
 def _dependency_checks(spec_finder: SpecFinder) -> List[Check]:
     checks: List[Check] = []
     for distribution, import_name in CORE_DEPENDENCIES:
@@ -522,7 +533,7 @@ def _path_checks(environ: Mapping[str, str]) -> List[Check]:
     while not probe.exists() and probe != probe.parent:
         probe = probe.parent
     try:
-        usage = shutil.disk_usage(probe)
+        usage = shutil.disk_usage(str(probe))
     except OSError:
         usage = None
     if usage is not None:
@@ -547,7 +558,7 @@ def run_doctor(
 ) -> DoctorReport:
     """Run all checks. Read-only; never prints or leaks secret values."""
     env: Mapping[str, str] = os.environ if environ is None else environ
-    finder: SpecFinder = importlib.util.find_spec if spec_finder is None else spec_finder
+    finder: SpecFinder = _find_spec if spec_finder is None else spec_finder
     checks: List[Check] = []
     checks.extend(_python_checks())
     checks.extend(_dependency_checks(finder))

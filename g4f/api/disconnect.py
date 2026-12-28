@@ -153,7 +153,10 @@ class AbortableWSGIMiddleware:
         signal = AbortSignal()
         watcher: Optional[asyncio.Future[None]] = None
         send_error: Optional[Exception] = None
-        length = dict(scope.get("headers") or []).get(b"content-length", b"")
+        length: bytes = b""
+        for key, value in scope.get("headers") or []:
+            if key == b"content-length":
+                length = value
         remaining = int(length) if length.isdigit() else None
 
         async def watch() -> None:

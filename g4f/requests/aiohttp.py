@@ -180,6 +180,10 @@ class HttpProxyConnector(TCPConnector):
         return await super().connect(req, traces, timeout)
 
 
+# Bound here: inside StreamResponse the name "json" is also its method.
+_json_loads: Callable[[str], Any] = json.loads
+
+
 class StreamResponse(ClientResponse):
     async def iter_lines(self) -> AsyncIterator[bytes]:
         async for line in self.content:
@@ -193,7 +197,7 @@ class StreamResponse(ClientResponse):
         self,
         *,
         encoding: Optional[str] = None,
-        loads: Callable[[str], Any] = json.loads,
+        loads: Callable[[str], Any] = _json_loads,
         content_type: Optional[str] = None,
     ) -> Any:
         return await super().json(

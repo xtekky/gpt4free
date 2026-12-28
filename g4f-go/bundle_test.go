@@ -85,6 +85,7 @@ func TestEnsureBundleExtractsPackageAndWebAssets(t *testing.T) {
 		filepath.Join("remote_desktop", "__main__.py"),
 		filepath.Join("remote_desktop", "app.py"),
 		filepath.Join("web", "host.html"),
+		nativeEntryName,
 		filepath.Join("web", "view.html"),
 	} {
 		if _, err := os.Stat(filepath.Join(dir, rel)); err != nil {
@@ -98,6 +99,33 @@ func TestEnsureBundleExtractsPackageAndWebAssets(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "remote_desktop", "__main__.py")); err != nil {
 		t.Fatalf("bundle lost after re-run: %v", err)
+	}
+}
+
+// The bundled entry point must stay identical to the one the pyaot build uses.
+func TestBundledNativeEntryMatchesSource(t *testing.T) {
+	want, err := os.ReadFile(filepath.Join("..", "etc", "native", nativeEntryName))
+	if err != nil {
+		t.Skipf("no gpt4free checkout: %v", err)
+	}
+	got, err := embeddedBundle.ReadFile(bundleRoot + "/" + nativeEntryName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(want) {
+		t.Fatal("bundle/g4f_native.py is stale: run ./sync-bundle.sh and bump BundleRevision")
+	}
+}
+
+func TestNativeEntryArgs(t *testing.T) {
+	binDir := t.TempDir()
+	got, err := nativeEntryArgs(binDir, []string{"api", "--port", "8080"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{filepath.Join(bundleDir(binDir), nativeEntryName), "api", "--port", "8080"}
+	if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
+		t.Fatalf("nativeEntryArgs() = %q, want %q", got, want)
 	}
 }
 

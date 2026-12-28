@@ -76,10 +76,14 @@ async def _first_and_close(aiter: AsyncIterator[_T]) -> _T:
     awaited"). Closing explicitly runs its cleanup deterministically.
     """
     try:
-        return await anext(aiter)
+        # Not anext()/getattr(): the native (pyaot) build cannot hand its own
+        # generators to CPython builtins.
+        async for item in aiter:
+            return item
+        raise StopAsyncIteration
     finally:
         # Callers pass async generators; AsyncIterator has no aclose().
-        await getattr(aiter, "aclose")()
+        await aiter.aclose()  # type: ignore[attr-defined]
 
 
 class Client(_BaseClient):

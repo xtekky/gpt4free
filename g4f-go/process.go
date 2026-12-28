@@ -38,7 +38,7 @@ func pythonEnv(extra ...string) []string {
 	return mergeEnv(mergeEnv(os.Environ(), "PYTHONHOME="), extra...)
 }
 
-// runPython executes the embedded interpreter with `-m g4f` args and forwards
+// runPython executes the embedded interpreter with args and forwards
 // stdin/stdout/stderr. The pip bootstrap passes different env via pipEnv().
 func runPython(ctx context.Context, exe string, args []string, extraEnv ...string) (int, error) {
 	cmd := exec.CommandContext(ctx, exe, args...)

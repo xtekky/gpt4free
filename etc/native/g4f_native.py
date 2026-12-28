@@ -1,5 +1,6 @@
 # Multi-call entry for the native g4f binary (built with pyaot, see
-# etc/native/build.py).  One executable provides every console tool:
+# etc/native/build.py).  g4f-go runs the same file with its CPython runtime
+# (copied by g4f-go/sync-bundle.sh).  It provides every console tool:
 #
 #   g4f [api|gui|client|mcp|tray|...]   the g4f CLI (g4f.cli)
 #   g4f remote-desktop [...]            remote_desktop (projects/remote-desktop)
@@ -87,6 +88,8 @@ def run_docs_publish() -> int:
 def run_g4f() -> None:
     from g4f.cli import main as g4f_main
 
+    if sys.argv[0].endswith(".py"):
+        sys.argv[0] = "g4f"  # run as a script (g4f-go): usage shows g4f
     register_prewarm_install()
     g4f_main()
 

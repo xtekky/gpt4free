@@ -262,7 +262,7 @@ class SandboxLimits:
 def scrubbed_env(allow_network: bool = True) -> Dict[str, str]:
     """Minimal environment for sandboxed processes: no secrets inherited."""
     env = {k: os.environ[k] for k in _ENV_ALLOWLIST if k in os.environ}
-    env.update({k: v for k, v in os.environ.items() if k.startswith("LC_")})
+    env.update({k: v for k, v in os.environ.copy().items() if k.startswith("LC_")})
     env = {k: v for k, v in env.items() if not _SECRET_ENV_RE.search(k)}
     env.setdefault("PATH", os.defpath)
     if not allow_network:

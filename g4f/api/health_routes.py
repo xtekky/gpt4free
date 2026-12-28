@@ -143,11 +143,12 @@ class TraceMiddleware:
             await self.app(scope, receive, send)
             return
         started = time.monotonic()
-        status: dict[str, int] = {}
+        code = 0
 
         async def send_wrapper(message: dict[str, Any]) -> None:
+            nonlocal code
             if message.get("type") == "http.response.start":
-                status["code"] = message.get("status", 0)
+                code = int(message.get("status", 0))
             await send(message)
 
         try:
@@ -157,7 +158,6 @@ class TraceMiddleware:
                          latency=time.monotonic() - started,
                          error=type(exc).__name__)
             raise
-        code = status.get("code", 0)
         record_event("http", f"{scope.get('method', '')} {path}",
                      ok=code < 500, latency=time.monotonic() - started,
                      attrs={"status": code})

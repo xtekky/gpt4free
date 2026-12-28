@@ -113,7 +113,7 @@ func parseWindowArgs(args []string) (windowOptions, error) {
 }
 
 // runWindowCommand runs the GUI server and the app window until either ends.
-func runWindowCommand(ctx context.Context, py string, args []string, extraEnv []string) int {
+func runWindowCommand(ctx context.Context, binDir, py string, args []string, extraEnv []string) int {
 	o, err := parseWindowArgs(args)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "g4f-go window:", err)
@@ -127,10 +127,16 @@ func runWindowCommand(ctx context.Context, py string, args []string, extraEnv []
 	}
 	base := fmt.Sprintf("http://127.0.0.1:%d", o.Port)
 
+	pyArgs, err := nativeEntryArgs(binDir, append([]string{"gui",
+		"--host", "127.0.0.1", "--port", strconv.Itoa(o.Port)}, o.Rest...))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "g4f-go window:", err)
+		return 1
+	}
+
 	serverCtx, stopServer := context.WithCancel(ctx)
 	defer stopServer()
-	server := exec.CommandContext(serverCtx, py, append([]string{"-m", "g4f", "gui",
-		"--host", "127.0.0.1", "--port", strconv.Itoa(o.Port)}, o.Rest...)...)
+	server := exec.CommandContext(serverCtx, py, pyArgs...)
 	server.Stdout = os.Stdout
 	server.Stderr = os.Stderr
 	server.Env = pythonEnv(extraEnv...)
