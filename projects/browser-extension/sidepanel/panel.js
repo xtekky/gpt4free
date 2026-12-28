@@ -115,6 +115,7 @@ async function saveHeaderState(collapsed) {
 /* ------------------------------------------------------------------ */
 
 async function getMode() {
+  if (settings?.engine === "browser") return "native"; // no page to embed
   const { [EMBED_KEY]: mode } = await chrome.storage.local.get(EMBED_KEY);
   return mode === "native" ? "native" : "embed";
 }
@@ -162,7 +163,10 @@ function wireEmbedBridge() {
     chrome.tabs.create({ url: getChatUrl() })
   );
   $("#mode-toggle").addEventListener("click", () => setMode("native"));
-  $("#mode-toggle-native").addEventListener("click", () => setMode("embed"));
+  $("#mode-toggle-native").addEventListener("click", () => {
+    if (settings.engine === "browser") toast($("#toast-root"), "The full chat needs a server: see settings");
+    else setMode("embed");
+  });
   $("#open-options").addEventListener("click", () => chrome.runtime.openOptionsPage());
   $("#open-options-native").addEventListener("click", () => chrome.runtime.openOptionsPage());
 

@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""A C compiler for pyaot (--cc) that produces a Worker module.
+
+Calls Emscripten: from PATH, or its Docker image. Linking adds host.c and
+host.library.js, and writes NAME.mjs and NAME.wasm.
+"""
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+IMAGE = "emscripten/emsdk:7.0.5"
+COMPILE = [
+    "-std=gnu11", "-w", "-sSUPPORT_LONGJMP=wasm", "-DPY_GEN_STACK_SIZE=16",
+    "-Wno-error=implicit-function-declaration",
+    "-Wno-error=incompatible-pointer-types", "-Wno-error=int-conversion",
+]
+LINK = [
+    "--js-library", str(HERE / "host.library.js"), "-sSUPPORT_LONGJMP=wasm",
+    "-sJSPI", "-sJSPI_EXPORTS=main,context_start", "-sMODULARIZE", "-sEXPORT_ES6",
+    "-sENVIRONMENT=web", "-sASSERTIONS=0", "-sEXIT_RUNTIME=0", "-sINVOKE_RUN=0",
+    "-sALLOW_MEMORY_GROWTH", "-sSTACK_SIZE=1048576",
+    "-sEXPORTED_RUNTIME_METHODS=callMain,FS,ENV,HEAPU8",
+    "-sINCOMING_MODULE_JS_API=instantiateWasm,print,printErr,preRun,noInitialRun",
+    "-Wl,--wrap=close,--wrap=fcntl",
+]
+DROP = {"-pthread", "-ldl", "-lm", "-w", "-std=c11", "-Wl,--gc-sections"}
+
+
+def emcc(args: list[str]) -> int:
+    if shutil.which("emcc"):
+        return subprocess.call(["emcc", *args])
+    folders = {str(HERE), os.getcwd()}
+    for arg in args:
+        if arg.startswith("/"):
+            folders.add(str(Path(arg).parent))
+    mounts = [part for folder in sorted(folders) for part in ("-v", f"{folder}:{folder}")]
+    memory = os.environ.get("EMCC_MEMORY")  # e.g. 5g, per container
+    limit = [f"--memory={memory}", f"--memory-swap={memory}"] if memory else []
+    return subprocess.call(["docker", "run", "--rm", *limit, *mounts, "-w", os.getcwd(), IMAGE, "emcc", *args])
+
+
+def compile_unit(args: list[str]) -> int:
+    """Compile in two steps. LLVM's setjmp lowering leaves dead values that are
+    saved at every call (a 128 KB function became 5.9 MB of wasm), and it runs
+    after the optimiser: so stop behind it and optimise its result again."""
+    at = args.index("-o") + 1
+    output = args[at]
+    machine, lowered = output + ".mir", output + ".ll"
+    first = [arg for arg in args if arg != "-c"]
+    first[first.index("-o") + 1] = machine
+    try:
+        code = emcc([*COMPILE, *first, "-S", "-mllvm", "-stop-after=wasm-lower-em-ehsjlj"])
+        if code:
+            return code
+        inside = False
+        with open(machine, encoding="utf-8") as source, open(lowered, "w", encoding="utf-8") as target:
+            for line in source:
+                if inside and line.rstrip() == "...":
+                    break
+                if inside:
+                    target.write(line.removeprefix("  "))
+                elif line.rstrip() == "--- |":
+                    inside = True
+        opt = [arg for arg in args if arg.startswith("-O")]
+        return emcc([*opt, "-w", "-sSUPPORT_LONGJMP=wasm", "-c", lowered, "-o", output])
+    finally:
+        for path in (machine, lowered):
+            Path(path).unlink(missing_ok=True)
+
+
+def main() -> int:
+    args = [arg for arg in sys.argv[1:] if arg not in DROP]
+    if "-dumpmachine" in args:
+        print("wasm32-unknown-emscripten")
+        return 0
+    if "--version" in args:
+        print("emcc (clang) 7.0.5")
+        return 0
+    args = [os.path.abspath(arg) if os.path.exists(arg) else arg for arg in args]
+    if "-c" in args:
+        return compile_unit(args)
+    output = args.index("-o") + 1
+    target = os.path.abspath(args[output])
+    args[output] = target + ".mjs"
+    opt = os.environ.get("WORKER_OPT", "-Oz")
+    code = emcc([opt, *COMPILE, str(HERE / "host.c"), *args, *LINK])
+    if code == 0:
+        shutil.copyfile(target + ".mjs", target)  # pyaot expects its output
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

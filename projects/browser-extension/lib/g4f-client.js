@@ -11,6 +11,14 @@
  */
 
 import { normalizeBaseUrl } from "./constants.js";
+import { engineFetch } from "./engine.js";
+
+/** The configured g4f: a server, or the one inside this browser. */
+function g4fServer(settings) {
+  return settings.engine === "browser"
+    ? { base: "http://g4f.localhost", send: engineFetch }
+    : { base: normalizeBaseUrl(settings.serverUrl), send: (...args) => fetch(...args) };
+}
 
 function authHeaders(apiKey) {
   const headers = { "Content-Type": "application/json" };
@@ -41,13 +49,13 @@ async function parseError(res) {
 /** GET /v1/models */
 export async function listModels(settings) {
   const provider = settings.provider || undefined;
-  const base = normalizeBaseUrl(settings.serverUrl);
+  const { base, send } = g4fServer(settings);
   let url = base + "/v1/models";
   if (provider) {
     url = base + "/api/" + encodeURIComponent(provider) +
       "/models";
   }
-  const res = await fetch(url, {
+  const res = await send(url, {
     headers: authHeaders(settings.apiKey),
   });
   if (!res.ok) throw await parseError(res);
@@ -63,8 +71,8 @@ export async function listModels(settings) {
 
 /** GET /v1/providers */
 export async function listProviders(settings) {
-  const base = normalizeBaseUrl(settings.serverUrl);
-  const res = await fetch(base + "/v1/providers", {
+  const { base, send } = g4fServer(settings);
+  const res = await send(base + "/v1/providers", {
     headers: authHeaders(settings.apiKey),
   });
   if (!res.ok) throw await parseError(res);
@@ -78,11 +86,12 @@ export async function listProviders(settings) {
 
 /** Lightweight reachability check. */
 export async function checkHealth(settings) {
-  const base = normalizeBaseUrl(settings.serverUrl);
+  const { base, send } = g4fServer(settings);
   try {
-    const res = await fetch(base + "/v1/models", {
+    const res = await send(base + "/v1/models", {
       headers: authHeaders(settings.apiKey),
-      signal: AbortSignal.timeout(5000),
+      // The first request starts the browser engine.
+      signal: AbortSignal.timeout(settings.engine === "browser" ? 60000 : 5000),
     });
     return { ok: res.ok, status: res.status };
   } catch (e) {
@@ -99,7 +108,7 @@ export async function checkHealth(settings) {
  * @returns {Promise<string>} Full assistant text.
  */
 export async function chatCompletion(settings, messages, opts = {}) {
-  const base = normalizeBaseUrl(settings.serverUrl);
+  const { base, send } = g4fServer(settings);
   const provider = opts.provider || settings.provider || undefined;
   const body = {
     model: opts.model || settings.model || undefined,
@@ -123,7 +132,7 @@ export async function chatCompletion(settings, messages, opts = {}) {
     delete body.provider;
   }
 
-  const res = await fetch(url, {
+  const res = await send(url, {
     method: "POST",
     headers: authHeaders(settings.apiKey),
     body: JSON.stringify(body),
@@ -200,7 +209,7 @@ export async function chatCompletion(settings, messages, opts = {}) {
  * @returns {Promise<string[]>} Image URLs (data URIs or http URLs).
  */
 export async function generateImage(settings, prompt, opts = {}) {
-  const base = normalizeBaseUrl(settings.serverUrl);
+  const { base, send } = g4fServer(settings);
   const body = {
     prompt,
     n: opts.n ?? settings.imageCount ?? 1,
@@ -209,7 +218,7 @@ export async function generateImage(settings, prompt, opts = {}) {
   if (opts.model || settings.imageModel) body.model = opts.model || settings.imageModel;
   if (opts.provider || settings.provider) body.provider = opts.provider || settings.provider;
 
-  const res = await fetch(base + "/v1/images/generations", {
+  const res = await send(base + "/v1/images/generations", {
     method: "POST",
     headers: authHeaders(settings.apiKey),
     body: JSON.stringify(body),

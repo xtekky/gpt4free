@@ -1,0 +1,26 @@
+# The g4f API server as a Worker: see README.md.
+name = "g4f-server"
+main = "dist/entry.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+# Built by build.py; wrangler only uploads it.
+no_bundle = true
+find_additional_modules = true
+rules = [
+  { type = "ESModule", globs = ["**/*.mjs"] },
+  { type = "CompiledWasm", globs = ["**/*.wasm"] }
+]
+
+# One Durable Object holds the running server.
+[[durable_objects.bindings]]
+name = "SERVER"
+class_name = "Server"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Server"]
+
+# Every text variable and secret becomes an environment variable of g4f.
+# G4F_API_KEY protects the API: `wrangler secret put G4F_API_KEY`
+[vars]

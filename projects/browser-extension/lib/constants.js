@@ -3,6 +3,9 @@
  */
 
 export const DEFAULT_SETTINGS = {
+  // "server": the g4f server at serverUrl. "browser": g4f runs in this browser
+  // (engine/, WebAssembly) and sends its requests from background tabs.
+  engine: "server",
   // Base URL of the g4f server (default: public instance; run your own with
   // `python -m g4f --port 1337` and point this at http://localhost:1337).
   serverUrl: "https://g4f.space",
