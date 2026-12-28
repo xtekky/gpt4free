@@ -4,7 +4,7 @@
 One multi-call executable (etc/native/g4f_native.py) provides the g4f CLI,
 remote desktop and the console tools.  With --native all (the default),
 g4f, tools, remote_desktop and every pure-Python package of the bundle
-(requirements-bundle.txt and its dependencies) are compiled to native
+(bundle-distributions.txt and its dependencies) are compiled to native
 code.  A package pyaot cannot compile is dropped automatically (a fast
 front-end probe finds it) and runs in the embedded CPython instead;
 native-skip.txt lists the known ones so the probe does not rediscover
@@ -101,14 +101,14 @@ FIRST_PARTY_DISTS = {"g4f", "g4f-remote-desktop"}
 
 def bundled_packages(pyaot: Path) -> dict[str, Path]:
     """Top-level Python packages (and single-file modules) of the bundled
-    third-party distributions: requirements-bundle.txt resolved with
+    third-party distributions: bundle-distributions.txt resolved with
     pyaot's own resolver, so this is exactly what the bundle holds."""
     sys.path.insert(0, str(pyaot))
     try:
         from pyaot import bundle as pyaot_bundle
     finally:
         sys.path.pop(0)
-    reqs = pyaot_bundle.parse_requirements_file(HERE / "requirements-bundle.txt")
+    reqs = pyaot_bundle.parse_requirements_file(HERE / "bundle-distributions.txt")
     dists = pyaot_bundle.resolve_distributions(reqs)
     found: dict[str, Path] = {}
     for key, dist in sorted(dists.items()):
@@ -257,7 +257,7 @@ def build(args: argparse.Namespace, out_exe: Path) -> None:
             log(f"native: compiling {len(staged)} bundled packages natively"
                 + (f"; {len(dropped)} stay Python: {', '.join(sorted(dropped))}" if dropped else ""))
         cmd = [sys.executable, "-m", "pyaot", entry, "-o", out_exe, args.opt,
-               "--bundle-requirements", HERE / "requirements-bundle.txt",
+               "--bundle-requirements", HERE / "bundle-distributions.txt",
                "--prewarm-file", HERE / "prewarm_rsa.py", *excludes]
         cmd += ["--static-python"] if args.layout == "static" else ["--bundle"]
         if not args.keep_sources:

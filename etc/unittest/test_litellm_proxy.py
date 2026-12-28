@@ -200,6 +200,9 @@ class TestLiteLLMProxyMount(unittest.TestCase):
                 )
                 self.assertEqual(response.status_code, 200, path)
 
+    @unittest.skipUnless(
+        importlib.util.find_spec("flask") is not None, "flask not installed"
+    )
     def test_gui_paths_stay_with_g4f(self) -> None:
         from flask import Flask
 
