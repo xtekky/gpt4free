@@ -5,9 +5,13 @@ name: Android desktop install
 #
 #   proot     the app's scripts in the pinned Debian rootfs under PRoot, on a
 #             normal GitHub runner; on every change to them.
+#   emulator  the real APK in an Android emulator, tapping Desktop + Install;
+#             on every change too.
 #   prebundle the overlays a release ships (prepare_prebuilt.py), built and
-#             started the same way on a native arm64 runner. build-packages.yml
-#             builds and publishes the ones the app downloads.
+#             started the same way on a native arm64 runner. Off for now: only
+#             when asked for by hand, because the Docker export hung there. Once
+#             it passes, set DESKTOP_PREBUNDLE in build-packages.yml, which
+#             publishes the desktop overlay that the app downloads.
 #   waydroid  the real APK in Waydroid, tapping Desktop + Install. Needs a
 #             self-hosted runner with binder support, so only started by hand.
 #             Do NOT add pull_request to it: anybody could then run code on
@@ -27,6 +31,10 @@ on:
     paths: *paths
   workflow_dispatch:
     inputs:
+      prebundle:
+        description: Also build and test the desktop prebundle (arm64)
+        type: boolean
+        default: false
       waydroid:
         description: Also test the APK in Waydroid (self-hosted runner)
         type: boolean
@@ -69,6 +77,7 @@ jobs:
           path: desktop-test/
 
   prebundle:
+    if: github.event_name == 'workflow_dispatch' && inputs.prebundle
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     steps:
@@ -85,6 +94,7 @@ jobs:
         working-directory: g4f-go
         run: ./build-all.sh linux
       - name: Build the container and desktop prebundles
+        timeout-minutes: 20  # Takes about 5: fail early when it hangs.
         working-directory: projects/android
         run: |
           python3 -m pip install -q certifi
@@ -104,7 +114,6 @@ jobs:
           path: desktop-test/
 
   apk:
-    if: github.event_name == 'workflow_dispatch' && inputs.waydroid
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -141,7 +150,44 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  emulator:
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v7
+        with:
+          name: g4f-debug-x86_64
+          path: apk
+      - name: Allow the emulator to use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install the desktop in the app
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34  # The app's targetSdk.
+          arch: x86_64
+          cores: 4
+          ram-size: 4096M
+          disk-size: 10G
+          disable-animations: true
+          script: python3 projects/android/tests/desktop_device.py apk/app-debug.apk --out desktop-test
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: desktop-emulator
+          path: desktop-test/
+
   waydroid:
+    # Self-hosted: never for a pull request (see above).
+    if: github.event_name == 'workflow_dispatch' && inputs.waydroid
     needs: apk
     runs-on: [self-hosted, linux, waydroid]
     timeout-minutes: 45

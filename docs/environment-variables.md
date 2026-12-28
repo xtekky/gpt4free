@@ -261,7 +261,7 @@ time by the domain router (see sandbox section).
 | `G4F_APP_DIR` | App directory mounted into the sandbox | repo root | `bin/start-sandbox-desktop.sh`, Rust launcher |
 | `G4F_INSTALL_LOCAL` | `1` installs the local checkout into the sandbox instead of the published build | `0` | `bin/start-sandbox-desktop.sh` |
 | `G4F_DESKTOP_APP` | App the sandbox entrypoint opens on the desktop at startup | — | `bin/sandbox-entrypoint.sh` |
-| `G4F_WALLPAPER` | `0` skips setting the desktop wallpaper | `1` | `bin/sandbox-entrypoint.sh` |
+| `G4F_WALLPAPER` | `1` opens the animated g4f wallpaper when the desktop starts | `0` | `bin/sandbox-entrypoint.sh` |
 | `G4F_DESKTOP_PACKAGES` | Packages `bin/install-desktop.sh` installs | built-in list | `bin/install-desktop.sh` |
 | `G4F_DESKTOP_BINARIES` | Executables that must exist after the desktop install (space-separated) | built-in desktop list | `bin/install-desktop.sh`, `projects/android/app/src/main/assets/container/scripts/provision-desktop.sh` |
 | `G4F_DESKTOP_REPAIR` | `1` repairs an existing desktop install | `0` | `bin/install-desktop.sh` |

@@ -192,17 +192,40 @@ def prepare_context(context: Path, abi: str, rootfs_archive: Path,
     )
 
 
+def extract_rootfs(archive: Path, destination: Path) -> None:
+    """Unpack an exported stage, without what the overlay leaves out anyway."""
+    with tarfile.open(archive) as tar:
+        members = []
+        for member in tar:
+            if member.isdev() or excluded(member.name.removeprefix("./")):
+                continue
+            if not member.isdir():
+                member.mode &= 0o777  # No setuid programs in the overlay.
+            members.append(member)
+        # Our own build output: keep absolute links and all other modes.
+        if hasattr(tarfile, "fully_trusted_filter"):
+            tar.extraction_filter = tarfile.fully_trusted_filter
+        tar.extractall(destination, members=members)
+
+
 def build_stage(context: Path, stage: str, destination: Path, platform: str) -> None:
     if destination.exists():
         shutil.rmtree(destination)
     destination.mkdir(parents=True)
-    run([
-        "docker", "buildx", "build",
-        "--platform", platform,
-        "--target", stage,
-        "--output", "type=local,dest=" + str(destination),
-        str(context),
-    ])
+    # Not type=local: it transfers every file on its own, and for the desktop
+    # stage that hung forever at "copying files" on GitHub's ARM runners.
+    archive = destination.with_name(destination.name + ".tar")
+    try:
+        run([
+            "docker", "buildx", "build",
+            "--platform", platform,
+            "--target", stage,
+            "--output", "type=tar,dest=" + str(archive),
+            str(context),
+        ])
+        extract_rootfs(archive, destination)
+    finally:
+        archive.unlink(missing_ok=True)
 
 
 def snapshot(root: Path) -> dict[str, tuple[str, object, int]]:

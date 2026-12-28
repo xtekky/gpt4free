@@ -337,9 +337,8 @@ RUN ln -sf "${G4F_CONFIG_DIR}/python-embed/python-home/bin/python3" /usr/local/b
     printf 'XDG_RUNTIME_DIR=/tmp/sandbox-runtime\n' >> /etc/environment && \
     rm -rf /root/.cache /root/.npm /var/cache/apt/archives/* /var/lib/apt/lists/*
 
-# Animated g4f terminal wallpaper. The entrypoint opens it in a maximized
-# xfce4-terminal at desktop start; the g4f-sandbox-wallpaper menu entry can
-# reopen it later. Pure stdlib Python (truecolour ANSI nebula, stars, orbits
+# Animated g4f terminal wallpaper, opened from the g4f-sandbox-wallpaper menu
+# entry, or by the entrypoint at desktop start with G4F_WALLPAPER=1. Pure stdlib Python (truecolour ANSI nebula, stars, orbits
 # and a shimmering g4f emblem), so it needs nothing beyond the runtime above.
 # g4f-livewall and sandbox-tray are already in /usr/local/bin via the bin/
 # COPY.
