@@ -27,8 +27,8 @@ xfce4-terminal treat the second word as an option and refuse to start
 
 The **g4f Live Wallpaper** entry runs `bin/g4f-livewall`, a self-contained
 truecolour ANSI animation (drifting nebula, stars, orbits and a shimmering g4f
-emblem). The desktop entrypoint also opens it at startup; set
-`G4F_WALLPAPER=0` to skip it.
+emblem). It does not start by itself; set `G4F_WALLPAPER=1` to have the
+desktop entrypoint open it at startup.
 
 `sandbox-cli` installs tools on **first click** — a vendor install script,
 an npm package, a `pip install --user`, or Google's Chrome `.deb` — then runs
