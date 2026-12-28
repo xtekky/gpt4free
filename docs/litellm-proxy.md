@@ -94,6 +94,13 @@ Notes:
   the rest of g4f. LiteLLM's own public paths (e.g. its health checks)
   are then public. Without a `master_key` LiteLLM accepts anyone, so
   `G4F_API_KEY`, when set, protects its routes too.
+- Virtual keys, users and budgets need PostgreSQL: set `DATABASE_URL`
+  (`postgresql://user:password@host:5432/litellm`) or
+  `general_settings.database_url`. g4f generates the Prisma client and
+  creates the tables at the first start. If the database does not work,
+  LiteLLM answers 503. Use Python 3.13 or older: on 3.14 importing the
+  Prisma client takes minutes at every start.
+- A `master_key` in the config file wins over `LITELLM_MASTER_KEY`.
 - Paths that the g4f GUI or API also uses (`/chat/*`, `/files/*`, …) stay
   g4f's at the root; reach LiteLLM's under `/litellm` or `/v1`.
 - The mounted surface is LiteLLM's proxy API (`/v1/chat/completions`,
