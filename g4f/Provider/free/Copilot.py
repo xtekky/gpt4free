@@ -7,6 +7,7 @@ import time
 from urllib.parse import parse_qs, urlparse
 
 from ...requests.cdp import CDPSession
+from ...requests.login_lock import browser_login, raise_if_closed
 
 from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
 from ...typing import AsyncResult, Messages
@@ -393,6 +394,7 @@ class Copilot(_CopilotBrowser):
     label = "Microsoft Copilot"
 
     @classmethod
+    @browser_login
     async def login(cls, proxy: Optional[str] = None, timeout: int = 300) -> dict[str, Any]:
         """Sign in to Copilot in the visible CDP browser.
 
@@ -408,6 +410,7 @@ class Copilot(_CopilotBrowser):
                 try:
                     signed_in = await session.evaluate_js(SIGNED_IN_JS)
                 except Exception:
+                    raise_if_closed(session, "Copilot")
                     # The page is navigating (Microsoft login redirects).
                     signed_in = False
                 if signed_in:

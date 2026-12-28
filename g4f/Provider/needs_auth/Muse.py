@@ -12,6 +12,7 @@ from ..template import OpenaiTemplate
 from ...errors import MissingAuthError, MissingRequirementsError
 from ...providers.response import FinishReason, ProviderInfo, Reasoning
 from ...requests.cdp import CDPSession
+from ...requests.login_lock import browser_login, raise_if_closed
 from ...typing import AsyncResult, Messages
 from ... import debug
 
@@ -468,6 +469,7 @@ class Muse(AsyncGeneratorProvider, ProviderModelMixin):
                 await asyncio.sleep(0.2)
 
     @classmethod
+    @browser_login
     async def login(cls, proxy: Optional[str] = None, timeout: int = 300) -> dict[str, Any]:
         """Wait until the user is signed in to muse.ai in the visible browser."""
         async with CDPSession(proxy=proxy, headless=False) as session:
@@ -478,7 +480,7 @@ class Muse(AsyncGeneratorProvider, ProviderModelMixin):
                     if await session.evaluate_js(HAS_COMPOSER_JS):
                         return {"success": True, "message": "Login successful"}
                 except Exception:
-                    pass
+                    raise_if_closed(session, "Muse")
                 await asyncio.sleep(2)
         raise MissingAuthError("Muse: login was not completed in the browser window in time")
 

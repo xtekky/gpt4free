@@ -345,6 +345,11 @@ class CDPTab:
         # Expose cdp shim for providers that do ``page.send(cdp.network.enable())``
         self.cdp = _CdpShim
 
+    @property
+    def is_alive(self) -> bool:
+        """False once the tab or its browser has been closed."""
+        return self._session.is_alive
+
     # -- core navigation --------------------------------------------------
 
     async def get(self, url: str) -> "CDPTab":

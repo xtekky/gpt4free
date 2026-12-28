@@ -27,6 +27,7 @@ from ...requests.cdp_browser import cdp, CDPTab
 from ...typing import AsyncResult, Messages, MediaListType
 from ...requests import get_args_from_nodriver, raise_for_status, merge_cookies
 from ...requests import StreamSession
+from ...requests.login_lock import browser_login
 from ...config import get_cache_dir
 from ...files import secure_filename
 from ...errors import (
@@ -136,6 +137,7 @@ class Arena(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
     video_models: Any
 
     @classmethod
+    @browser_login
     async def login(cls, proxy: Optional[str] = None, timeout: int = 300) -> dict[str, Any]:
         """Log in to the Arena account in the CDP browser.
 

@@ -37,6 +37,7 @@ from ...typing import AsyncResult, Messages
 from ...providers.helper import format_prompt
 from ...providers.response import Usage, Reasoning, JsonConversation
 from ...requests import StreamSession, raise_for_status
+from ...requests.login_lock import browser_login, raise_if_closed
 from ...errors import MissingAuthError, ModelNotFoundError, ProviderException
 from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin
 from .api import GLMApi
@@ -273,6 +274,7 @@ class GLM(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
             json.dump(data, f)
 
     @classmethod
+    @browser_login
     async def login(cls, proxy: Optional[str] = None, timeout: int = 300) -> dict[str, Any]:
         """Log in to the z.ai (GLM) account in the CDP browser.
 
@@ -299,6 +301,7 @@ class GLM(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
                         "localStorage.getItem('token')", return_by_value=True
                     )
                 except Exception:
+                    raise_if_closed(page, "GLM")
                     token = None
                 if token:
                     try:

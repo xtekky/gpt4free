@@ -34,6 +34,7 @@ from ...providers.response import (
 from ...requests.raise_for_status import raise_for_status
 from ...requests.aiohttp import get_connector
 from ...requests import get_nodriver
+from ...requests.login_lock import browser_login
 from ...image.copy_images import get_filename, get_media_dir, ensure_media_dir
 from ...errors import (
     MissingAuthError,
@@ -514,6 +515,7 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
             debug.error(f"Gemini: failed to persist cookies: {e}")
 
     @classmethod
+    @browser_login
     async def _login_via_cdp(cls, proxy: Optional[str] = None, timeout: int = 300) -> Cookies:
         """Ask the user to log in with Google in the CDP browser.
 
