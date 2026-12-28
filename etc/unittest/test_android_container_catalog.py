@@ -97,6 +97,56 @@ class AndroidContainerCatalogTests(unittest.TestCase):
             with self.subTest(needle=needle):
                 self.assertIn(needle, gradle)
 
+    def test_prepare_download_retries_transient_failures(self):
+        # A single HTTP 429 from the static-curl release host failed the
+        # Android desktop install workflow; the shared download() helper
+        # behind prepare_curl/proot/novnc/prebuilt must retry transient
+        # failures instead of aborting the build, but not client errors
+        # like the 404 prepare_proot falls back on.
+        import sys
+        import urllib.error
+        from unittest import mock
+
+        sys.path.insert(0, str(ANDROID_PROJECT))
+        try:
+            import prepare_proot
+        finally:
+            sys.path.remove(str(ANDROID_PROJECT))
+
+        def http_error(code, headers=None):
+            return urllib.error.HTTPError(
+                "https://example.invalid/asset", code, "error", headers, None)
+
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self):
+                return b"payload"
+
+        with mock.patch.object(prepare_proot.time, "sleep") as sleep:
+            flaky = mock.Mock(side_effect=[http_error(429), http_error(503), Response()])
+            with mock.patch.object(prepare_proot.urllib.request, "urlopen", flaky):
+                self.assertEqual(prepare_proot.fetch("https://example.invalid/asset"),
+                                 b"payload")
+            self.assertEqual(flaky.call_count, 3)
+
+            gone = mock.Mock(side_effect=http_error(404))
+            with mock.patch.object(prepare_proot.urllib.request, "urlopen", gone):
+                with self.assertRaises(urllib.error.HTTPError):
+                    prepare_proot.fetch("https://example.invalid/asset")
+            self.assertEqual(gone.call_count, 1)
+
+            limited = mock.Mock(side_effect=http_error(429, {"Retry-After": "7"}))
+            with mock.patch.object(prepare_proot.urllib.request, "urlopen", limited):
+                with self.assertRaises(urllib.error.HTTPError):
+                    prepare_proot.fetch("https://example.invalid/asset")
+            self.assertEqual(limited.call_count, prepare_proot.DOWNLOAD_ATTEMPTS)
+            self.assertIn(mock.call(7.0), sleep.call_args_list)
+
     def test_ca_bundle_is_shipped_before_any_https_request(self):
         bundle = ASSETS / "scripts" / "ca-certificates.crt"
         self.assertTrue(bundle.is_file())

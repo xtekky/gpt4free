@@ -21,6 +21,7 @@ import json
 import os
 import sys
 import tarfile
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -41,6 +42,43 @@ def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+DOWNLOAD_ATTEMPTS = 4
+# Rate limiting and server errors are transient on the release hosts these
+# pinned assets come from (a single GitHub 429 failed the Android desktop
+# install workflow); other client errors and checksum mismatches are not.
+RETRYABLE_HTTP_CODES = frozenset({408, 429})
+
+
+def _retry_delay(error: Exception, attempt: int) -> float:
+    if isinstance(error, urllib.error.HTTPError):
+        retry_after = error.headers.get("Retry-After") if error.headers else None
+        if retry_after and retry_after.strip().isdigit():
+            return min(float(retry_after), 60.0)
+    return min(2.0 ** attempt, 30.0)
+
+
+def fetch(url: str) -> bytes:
+    """GET url, retrying transient failures (429/5xx, dropped connections)."""
+    for attempt in range(DOWNLOAD_ATTEMPTS):
+        request = urllib.request.Request(url, headers={"User-Agent": "g4f-android-build/2.0"})
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                return response.read()
+        except urllib.error.HTTPError as error:
+            if error.code not in RETRYABLE_HTTP_CODES and error.code < 500:
+                raise
+            last_error: Exception = error
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+            last_error = error
+        if attempt == DOWNLOAD_ATTEMPTS - 1:
+            raise last_error
+        delay = _retry_delay(last_error, attempt)
+        print(f"download of {url} failed ({last_error}), retrying in {delay:.0f}s",
+              file=sys.stderr)
+        time.sleep(delay)
+    raise AssertionError("unreachable")
+
+
 def download(url: str, destination: Path, expected_sha256: str) -> bytes:
     destination.parent.mkdir(parents=True, exist_ok=True)
     if destination.exists():
@@ -48,9 +86,7 @@ def download(url: str, destination: Path, expected_sha256: str) -> bytes:
         if sha256(data) == expected_sha256:
             return data
         destination.unlink()
-    request = urllib.request.Request(url, headers={"User-Agent": "g4f-android-build/2.0"})
-    with urllib.request.urlopen(request, timeout=60) as response:
-        data = response.read()
+    data = fetch(url)
     actual = sha256(data)
     if actual != expected_sha256:
         raise ValueError(f"checksum mismatch for {url}: expected {expected_sha256}, got {actual}")
@@ -65,9 +101,7 @@ TERMUX_ARCH = {"arm64-v8a": "aarch64", "x86_64": "x86_64"}
 def latest_termux_package(name: str, abi: str) -> tuple[str, str]:
     """Return (url, sha256) of the current Termux package; the pool keeps only the newest build."""
     index_url = f"{TERMUX_REPO}/dists/stable/main/binary-{TERMUX_ARCH[abi]}/Packages"
-    request = urllib.request.Request(index_url, headers={"User-Agent": "g4f-android-build/2.0"})
-    with urllib.request.urlopen(request, timeout=60) as response:
-        text = response.read().decode("utf-8", "replace")
+    text = fetch(index_url).decode("utf-8", "replace")
     for entry in text.split("\n\n"):
         fields = dict(line.split(": ", 1) for line in entry.splitlines() if ": " in line)
         if fields.get("Package") == name and "Filename" in fields and "SHA256" in fields:
