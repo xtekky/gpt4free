@@ -5,6 +5,7 @@ const FIRST = 1000;
 const EAGAIN = 6, EBADF = 8, ECONNREFUSED = 14, ECONNRESET = 15; // Emscripten's
 const POLLIN = 1, POLLOUT = 4, POLLHUP = 16, POLLNVAL = 32;
 const HIGH_WATER = 1 << 20;
+const IDLE_MS = 30000;
 
 const encoder = new TextEncoder();
 const latin1 = new TextDecoder("latin1");
@@ -121,6 +122,17 @@ export class Sockets {
     this.failures.clear();
   }
 
+  /** Leave the program suspended for good, with nothing referring to it: it
+   *  has no end of its own, and its memory is only freed as garbage. */
+  stop() {
+    this.stopped = true;
+    for (const check of this.waiting) clearTimeout(check.timer);
+    this.waiting.clear();
+    this.failures.clear();
+    this.open.clear();
+    this.listener = null;
+  }
+
   // ---- called from wasm; negative results are errno values ----
   add(entry) {
     const fd = this.free.pop() ?? this.next++;
@@ -161,13 +173,13 @@ export class Sockets {
   /** Waits until ready() is truthy or the timeout is over. With no request
    *  to serve only a new one counts, so that an idle server costs nothing. */
   until(ready, timeout) {
+    if (this.stopped) return new Promise(() => {});
     const value = ready();
     if (value || timeout === 0) return value;
     return new Promise(resolve => {
-      let timer;
       let expired = false;
       const done = result => {
-        clearTimeout(timer);
+        clearTimeout(check.timer);
         this.waiting.delete(check);
         resolve(result);
       };
@@ -176,7 +188,7 @@ export class Sockets {
         if (result || (expired && this.active)) done(result);
       };
       this.waiting.add(check);
-      if (timeout > 0) timer = setTimeout(() => { expired = true; check(); }, timeout);
+      if (timeout > 0) check.timer = setTimeout(() => { expired = true; check(); }, timeout);
     });
   }
 
@@ -229,7 +241,10 @@ export class Sockets {
   }
 
   // ---- incoming: a Worker Request becomes a connection ----
-  async serve(request) {
+  // onDone is called when the answer is complete, or given up; onIdle when
+  // the client has taken nothing for IDLE_MS. It may be gone: the runtime does
+  // not always tell.
+  async serve(request, onDone, onIdle) {
     await this.listening;
     const url = new URL(request.url);
     const body = request.body ? new Uint8Array(await request.arrayBuffer()) : new Uint8Array();
@@ -250,14 +265,21 @@ export class Sockets {
       let queued = 0;
       let answered = false;
       let finished = false;
+      let idle;
+      const busy = () => {
+        clearTimeout(idle);
+        if (!finished && onIdle) idle = setTimeout(onIdle, IDLE_MS);
+      };
       const entry = { chunks: [encoder.encode(head)], ended: false };
       if (body.length) entry.chunks.push(body);
       const finish = () => {
         if (finished) return;
         finished = true;
+        clearTimeout(idle);
         this.failures.delete(fail);
         this.active--;
         this.wake();
+        onDone?.();
       };
       const parser = new Parser({
         onHead: (line, headers) => {
@@ -270,7 +292,7 @@ export class Sockets {
           const empty = request.method === "HEAD" || [101, 204, 205, 304].includes(status);
           const stream = empty ? null : new ReadableStream({
             start: c => { controller = c; },
-            pull: () => { queued = 0; this.wake(); },
+            pull: () => { queued = 0; busy(); this.wake(); },
             cancel: () => { controller = null; entry.gone = entry.ended = true; finish(); }
           });
           resolve(new Response(stream, { status, headers: out }));
@@ -293,10 +315,12 @@ export class Sockets {
       request.signal?.addEventListener("abort", () => {
         entry.gone = entry.ended = true;
         this.wake();
+        finish(); // nobody waits for the answer any more
       });
       const fd = this.add({});
       this.open.set(fd, entry);
       this.listener.pending.push(fd);
+      busy();
       this.wake();
     });
   }

@@ -13,8 +13,10 @@ npx wrangler deploy
 Needs Docker (or Emscripten 7.0.5 in `PATH`) and 6 GB of free memory for the
 Python step. The module is about 7 MB compressed: that needs a paid Workers plan.
 
-**Not ready for production:** under load the compiled server still aborts after
-a few dozen chats (`smoke.mjs` shows it). The native build of the same C does not.
+The module is close to the raw limit of 64 MiB as well (66.4 of 67.1 MB): with
+more providers in `server.py`, `build.py` may refuse the result.
+
+Tested in workerd on one machine, not yet deployed to Cloudflare.
 
 ## What it serves
 
@@ -30,7 +32,10 @@ programs, the web interface's file tools, and the LiteLLM proxy.
 - Files are kept in memory only and are gone after a restart.
 - One Durable Object runs the server, so all requests share its memory
   (128 MB). Compiled code frees little of it: above 80 MB the server starts
-  afresh as soon as no request is running.
+  afresh once the running requests are done; new ones wait up to 20 seconds
+  for that. At most 8 requests run at the same time, the others
+  wait, and get a 503 after 45 seconds. One that sends nothing for 30 seconds no
+  longer counts, and is cut off if memory runs out.
 
 ## Files
 

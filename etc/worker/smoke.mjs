@@ -29,6 +29,19 @@ async function upstream(request) {
   if (!request.url.startsWith("http://localhost:8080/v1")) return new Response("{}", { status: 404 });
   if (request.method === "GET") return Response.json({ object: "list", data: [{ id: "m" }] });
   const body = JSON.parse(text);
+  if (body.model === "slow") return new Response(new ReadableStream({ async start(c) {
+    for (let i = 0; i < 5; i++) {
+      c.enqueue(new TextEncoder().encode(`data: {"id":"1","choices":[{"index":0,"delta":{"content":"${i} "}}]}\n\n`));
+      await pause(400);
+    }
+    c.close();
+  } }), { headers: { "content-type": "text/event-stream" } });
+  if (body.model === "hang") {
+    if (!body.stream) return new Promise(() => {});
+    return new Response(new ReadableStream({ start(c) {
+      c.enqueue(new TextEncoder().encode('data: {"id":"1","choices":[{"index":0,"delta":{"content":"first"}}]}\n\n'));
+    } }), { headers: { "content-type": "text/event-stream" } });
+  }
   if (body.model === "bad") return Response.json({ error: { message: "slow down" } }, { status: 429 });
   const answer = `echo ${body.messages.at(-1).content}`;
   if (!body.stream) return Response.json({
@@ -74,6 +87,33 @@ const chat = (content, { stream = false, model = "m" } = {}) => get("/v1/chat/co
   body: JSON.stringify({ model, provider: "Custom", api_key: "k", stream,
     messages: [{ role: "user", content }] })
 });
+// When the words of a slow provider arrive, in ms.
+async function live() {
+  const response = await fetch(new URL("/v1/chat/completions", await worker.ready), { method: "POST",
+    headers: { ...key, "content-type": "application/json" },
+    body: JSON.stringify({ model: "slow", provider: "Custom", api_key: "k", stream: true,
+      messages: [{ role: "user", content: "x" }] }) });
+  const started = performance.now(), times = [];
+  for await (const chunk of response.body) {
+    if (new TextDecoder().decode(chunk).includes('"content":"')) times.push(Math.round(performance.now() - started));
+  }
+  return times;
+}
+// A client that hangs up: over a real connection, so that workerd notices it.
+async function leave(stream) {
+  const client = new AbortController();
+  const url = new URL("/v1/chat/completions", await worker.ready);
+  const timer = setTimeout(() => client.abort(), 4000);
+  try {
+    const response = await fetch(url, { method: "POST", signal: client.signal,
+      headers: { ...key, "content-type": "application/json" },
+      body: JSON.stringify({ model: "hang", provider: "Custom", api_key: "k", stream,
+        messages: [{ role: "user", content: "x" }] }) });
+    if (!stream) return false;
+    const { value } = await response.body.getReader().read();
+    return value?.length > 0;
+  } catch { return !stream; } finally { clearTimeout(timer); client.abort(); }
+}
 function words(text) {
   return text.split("\n").filter(line => line.startsWith("data: {")).map(line => JSON.parse(line.slice(6)))
     .map(event => event.choices?.[0]?.delta?.content || "").join("").trim();
@@ -101,6 +141,13 @@ try {
   check("streamed chat", stream.status === 200 && words(stream.text) === "echo one two three", brief(stream));
   const limited = await chat("x", { model: "bad" });
   check("upstream 429 is passed on", limited.status === 429, brief(limited));
+  const slow = await live();
+  check("chunks are passed on as they arrive", slow.length >= 4 && slow.at(-1) - slow[0] > 1000, slow.join(" "));
+  // More than run at the same time: clients that leave must free their places.
+  const left = await Promise.all(Array.from({ length: 12 }, (_, i) => leave(i % 2 === 0)));
+  const next = await chat("still there");
+  check("clients that leave do not block others", left.filter(Boolean).length >= 8 && next.status === 200,
+    `${left.filter(Boolean).length} left, ${brief(next)}`);
   const count = Number(process.env.COUNT || 100);
   let wrong = 0, slowest = 0;
   for (let start = 0; start < count; start += 10) {

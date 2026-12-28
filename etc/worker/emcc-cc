@@ -21,7 +21,7 @@ LINK = [
     "--js-library", str(HERE / "host.library.js"), "-sSUPPORT_LONGJMP=wasm",
     "-sJSPI", "-sJSPI_EXPORTS=main,context_start", "-sMODULARIZE", "-sEXPORT_ES6",
     "-sENVIRONMENT=web", "-sASSERTIONS=0", "-sEXIT_RUNTIME=0", "-sINVOKE_RUN=0",
-    "-sALLOW_MEMORY_GROWTH", "-sSTACK_SIZE=1048576",
+    "-sALLOW_MEMORY_GROWTH", "-sMEMORY_GROWTH_GEOMETRIC_STEP=0.05", "-sSTACK_SIZE=1048576",
     "-sEXPORTED_RUNTIME_METHODS=callMain,FS,ENV,HEAPU8",
     "-sINCOMING_MODULE_JS_API=instantiateWasm,print,printErr,preRun,noInitialRun",
     "-Wl,--wrap=close,--wrap=fcntl",
@@ -45,7 +45,9 @@ def emcc(args: list[str]) -> int:
 def compile_unit(args: list[str]) -> int:
     """Compile in two steps. LLVM's setjmp lowering leaves dead values that are
     saved at every call (a 128 KB function became 5.9 MB of wasm), and it runs
-    after the optimiser: so stop behind it and optimise its result again."""
+    after the optimiser: so stop behind it and optimise its result again.
+    Clang marks C functions "nounwind", but now they do unwind: longjmp() is an
+    exception. With the mark the second run drops the way to the handler."""
     at = args.index("-o") + 1
     output = args[at]
     machine, lowered = output + ".mir", output + ".ll"
@@ -61,7 +63,10 @@ def compile_unit(args: list[str]) -> int:
                 if inside and line.rstrip() == "...":
                     break
                 if inside:
-                    target.write(line.removeprefix("  "))
+                    line = line.removeprefix("  ")
+                    if line.startswith("attributes #") and "nocallback" not in line:
+                        line = line.replace(" nounwind ", " ")
+                    target.write(line)
                 elif line.rstrip() == "--- |":
                     inside = True
         opt = [arg for arg in args if arg.startswith("-O")]

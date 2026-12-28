@@ -39,9 +39,10 @@ extern unsigned host_resolve(const char *name);
 /* ---- contexts. pyaot's own stack allocation is compiled down to a few
    bytes (PY_GEN_STACK_SIZE), so the size is decided here. uc_stack.ss_sp is
    that stub, uc_link the saved C stack pointer, uc_flags 1 until the first
-   switch and uc_stack.ss_size the stack that belongs to the context. ---- */
+   switch, uc_stack.ss_size the stack that belongs to the context and
+   uc_stack.ss_flags GUARD for a context that has one. ---- */
 #ifndef CONTEXT_STACK
-#define CONTEXT_STACK (128 * 1024)
+#define CONTEXT_STACK (64 * 1024)
 #endif
 #define GUARD 0x5afe57ac
 
@@ -59,6 +60,7 @@ void makecontext(ucontext_t *ctx, void (*entry)(void), int argc, ...) {
     *(unsigned *)stack = GUARD;
     ctx->uc_stack.ss_size = (size_t)stack;
     ctx->uc_link = (void *)(((uintptr_t)stack + CONTEXT_STACK) & ~15UL);
+    ctx->uc_stack.ss_flags = GUARD;
     ctx->uc_flags = 1;
 }
 
@@ -72,6 +74,8 @@ int swapcontext(ucontext_t *from, const ucontext_t *target) {
     ucontext_t *to = (ucontext_t *)target;
     void *mine = (void *)emscripten_stack_get_current();
     int first = to->uc_flags;
+    /* An overflow has overwritten the heap below: end here, with the reason. */
+    if (from->uc_stack.ss_flags == GUARD) check_stack(from);
     if (!to->uc_link) abort();
     to->uc_flags = 0;
     from->uc_flags = 0;
