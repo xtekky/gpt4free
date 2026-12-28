@@ -48,6 +48,8 @@ function startServer() {
     ]);
     const program = await start(createProgram, {
       fetch: outgoing,
+      // A thread ends before its starter goes on: no agent may stay behind.
+      env: { G4F_AGENT_BACKGROUND: "0" },
       print: (text) => { console.log(text); log("out", text); },
       printErr: (text) => { console.warn(text); log("out", text); },
     });

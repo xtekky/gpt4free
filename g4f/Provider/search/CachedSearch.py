@@ -86,7 +86,7 @@ class CachedSearch(AsyncGeneratorProvider, AuthFileMixin):
             "timeout",
             "region",
         ]
-        search_parameters = {k: v for k, v in kwargs.items() if k in allowed_parameters}
+        search_parameters: dict[str, Any] = {k: v for k, v in kwargs.items() if k in allowed_parameters}
         json_bytes = json.dumps(
             {"model": model, "query": prompt, **search_parameters}, sort_keys=True
         ).encode(errors="ignore")

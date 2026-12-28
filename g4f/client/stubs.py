@@ -155,7 +155,7 @@ class ChatCompletionChunk(BaseModel):
     @classmethod
     def model_construct(  # type: ignore[override, unused-ignore]  # custom constructor signature
         cls,
-        content: Optional[str],
+        content: Any,  # text, Reasoning or ToolCalls
         finish_reason: Optional[str],
         completion_id: Optional[str] = None,
         created: Optional[int] = None,
@@ -381,7 +381,7 @@ class ChatCompletionDelta(BaseModel):
     tool_calls: Optional[list[ToolCallModel]] = None
 
     @classmethod
-    def model_construct(cls, content: Optional[str]) -> ChatCompletionDelta:  # type: ignore[override, unused-ignore]  # custom constructor signature
+    def model_construct(cls, content: Any) -> ChatCompletionDelta:  # type: ignore[override, unused-ignore]  # custom constructor signature
         if isinstance(content, Reasoning):
             return cast(ChatCompletionDelta, super().model_construct(
                 role="assistant", content=None, reasoning=str(content)

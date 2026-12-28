@@ -1055,10 +1055,11 @@ class AgentTools(AsyncGeneratorProvider):
             for t in server.get_tool_list()
         ]
         client_tool_defs: list[dict[str, Any]] = normalize_tool_defs(tools) if tools else []
-        tool_defs: list[dict[str, Any]] = mcp_tool_defs + [
-            t for t in client_tool_defs
-            if t.get("function", {}).get("name") not in {d["function"]["name"] for d in mcp_tool_defs}
-        ]
+        mcp_tool_names = {t["function"]["name"] for t in mcp_tool_defs}
+        tool_defs: list[dict[str, Any]] = list(mcp_tool_defs)
+        for tool in client_tool_defs:
+            if tool.get("function", {}).get("name") not in mcp_tool_names:
+                tool_defs.append(tool)
         tool_names = [t["function"]["name"] for t in tool_defs]
 
         # Prefer native tool calls: forward ``tools`` / ``tool_choice`` to the
