@@ -159,6 +159,12 @@ tray = [
 tracing = [
     "langfuse",
 ]
+# Optional BoxLite micro-VM sandbox backend (G4F_SANDBOX_BACKEND=boxlite).
+# Kept out of "all"/"slim": needs hardware virtualization (KVM on Linux,
+# Hypervisor.framework on macOS arm64) and pulls OCI images at runtime.
+boxlite = [
+    "boxlite",
+]
 wasmtime = [
     "wasmtime",
     "numpy",
