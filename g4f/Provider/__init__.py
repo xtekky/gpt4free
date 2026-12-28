@@ -7,6 +7,9 @@ from ..providers.retry_provider import RetryProvider, IterListProvider as IterLi
 from ..providers.base_provider import AsyncProvider, AsyncGeneratorProvider
 from ..providers.create_images import CreateImagesProvider
 from .. import debug
+from .provider_modules import (
+    ALIASES, EXTRA_PROVIDERS, NORMALIZED_ALIASES, PROVIDER_MODULES, PROVIDERS, REMOTE_PROVIDERS,
+)
 from typing import Any, Optional, cast
 
 __others__ = [
@@ -24,108 +27,15 @@ __others__ = [
     "ProviderLoader",
 ]
 
+def _normalize(name: str) -> str:
+    return name.lower().replace("-", "").replace("_", "")
+
+
 class ProviderLoader:
-    names = [
-        "Antigravity",
-        "AgentTools",
-        "Airforce",
-        "AIHorde",
-        "BingCreateImages",
-        "BraveSearch",
-        "BlackForestLabs_Flux1Dev",
-        "BlackForestLabs_Flux1KontextDev",
-        "BlackboxPro",
-        "CachedSearch",
-        "Cerebras",
-        "Claude",
-        "ClaudePlan",
-        "Cloudflare",
-        "CohereForAI_C4AI_Command",
-        "Copilot",
-        "DeepInfra",
-        "DeepSeek",
-        "DuckDuckGo",
-        "EdgeTTS",
-        "ElevenLabs",
-        "G4FSpace",
-        "GLM",
-        "Gemini",
-        "GeminiCLI",
-        "GeminiPro",
-        "GithubCopilot",
-        "GoogleAiMode",
-        "GoogleSearch",
-        "Grok",
-        "Groq",
-        "HailuoAI",
-        "HuggingChat",
-        "HuggingFace",
-        "HuggingFaceMedia",
-        "HuggingSpace",
-        "Arena",
-        "Local",
-        "LlamaCpp",
-        "MarkItDown",
-        "MetaAI",
-        "MetaAIAccount",
-        "Muse",
-        "MuseAPI",
-        "Nvidia",
-        "RelayRouter",
-        "KiloCode",
-        "Ollama",
-        "OmniRoute",
-        "PiFreeflow",
-        "OpenaiAccount",
-        "OpenAIFM",
-        "OpenCodeFree",
-        "OpenRouterFree",
-        "OVHcloud",
-        "ChatGPT",
-        "OperaAria",
-        "Perplexity",
-        "Pi",
-        "Pollinations",
-        "PollinationsAudio",
-        "PollinationsImage",
-        "Qwen",
-        "QwenCode",
-        "SearXNG",
-        "StabilityAI_SD35Large",
-        "TeachAnything",
-        "WhiteRabbitNeo",
-        "You",
-        "YouTube",
-        "Yqcloud",
-        "gTTS",
-    ]
-    extra = [
-        "APIRoute",
-        "AIHubMix",
-        "BlazeAPI",
-        "Requesty",
-        "VoidAI",
-        "ZenMux",
-        "LLM7",
-        "OpenCode",
-        "OpenaiTemplate",
-        "OrcaRouter",
-        "AIBadgr",
-        "Anthropic",
-        "GigaChat",
-        "GithubCopilotAPI",
-        "CheaperInference",
-        "MiniMax",
-        "OpenaiAPI",
-        "Cohere",
-        "OpenRouter",
-        "PerplexityApi",
-        "PhindAi",
-        "Replicate",
-        "ThebApi",
-        "Together",
-        "xAI",
-    ]
+    """Imports providers by name, each on first use (see provider_modules)."""
+
+    names: list[str] = list(PROVIDERS)
+    extra: list[str] = list(EXTRA_PROVIDERS)
     loaded: dict[str, ProviderType] = {}
     ignored: list[str] = []
     # Importing provider modules is expensive (dozens of imports and several
@@ -135,64 +45,40 @@ class ProviderLoader:
     _load_lock = threading.RLock()
     _providers_cache: Optional[list[Any]] = None
     _providers_cache_key: Optional[tuple[Any, ...]] = None
-    _lower_names: Optional[dict[str, str]] = None
+    # Only listed providers are found regardless of case: a lower-case name
+    # such as "openrouter" or "custom" belongs to the live registry of
+    # AbstractClientFactory, which is asked after this loader.
+    _lower_names: dict[str, str] = {
+        **{_normalize(name): name for name in PROVIDERS},
+        **NORMALIZED_ALIASES,
+    }
 
     @classmethod
-    def _name_map(cls) -> dict[str, Any]:
-        """Return a cached ``normalized name -> canonical name`` mapping."""
-        if cls._lower_names is None:
-            cls._lower_names = {
-                name.lower().replace("-", "").replace("_", ""): name
-                for name in cls.names
-            }
-        return cls._lower_names
-
-    @classmethod
-    def _get_loaded(cls, name: str, norm_name: str) -> Optional[ProviderType]:
-        provider = cls.loaded.get(name)
-        if provider is None:
-            provider = cls.loaded.get(norm_name)
-        return provider
+    def resolve(cls, name: str) -> Optional[str]:
+        """Return the canonical name of a provider without importing it."""
+        name = ALIASES.get(name, name)
+        if name == "AnyProvider" or name in PROVIDER_MODULES:
+            return name
+        return cls._lower_names.get(_normalize(name))
 
     @classmethod
     def from_name(cls, name: str) -> Optional[ProviderType]:
         if not name or not isinstance(name, str):
             return None
-        norm_name = name.lower().replace("-", "").replace("_", "")
-        provider = cls._get_loaded(name, norm_name)
+        provider = cls.loaded.get(name)
         if provider is not None:
             return provider
+        canonical = cls.resolve(name)
+        if canonical is None:
+            raise ImportError(f"Provider not found: {name}")
         with cls._load_lock:
-            # Another thread may have populated the cache while we waited.
-            provider = cls._get_loaded(name, norm_name)
-            if provider is not None:
-                return provider
-            try:
-                provider = cls._load(name)
-                cls.loaded[name] = provider
-                cls.loaded[norm_name] = provider
-                return provider
-            except ImportError:
-                actual_name: Optional[str]
-                if norm_name in ("agent", "agenttools", "agent_tools"):
-                    actual_name = "AgentTools"
-                elif norm_name == "freeflow":
-                    actual_name = "PiFreeflow"
-                elif norm_name in ("bonsai", "bonsai2", "webgpu", "chromeai"):
-                    # Client-side WebGPU providers of the chat UI. When a
-                    # request for one reaches the backend (WebGPU missing
-                    # in the Android WebView, so the UI cannot run it
-                    # locally), serve it with the on-device llama.cpp
-                    # model instead of "Provider not found".
-                    actual_name = "LlamaCpp"
-                else:
-                    actual_name = cls._name_map().get(norm_name)
-                if actual_name and actual_name != name:
-                    provider = cls._load(actual_name)
-                    cls.loaded[name] = provider
-                    cls.loaded[norm_name] = provider
-                    return provider
-                raise ImportError(f"Provider not found: {name}")
+            # Another thread may have loaded it while we waited.
+            provider = cls.loaded.get(canonical)
+            if provider is None:
+                provider = cls._load(canonical)
+                cls.loaded[canonical] = provider
+            cls.loaded[name] = provider
+            return provider
 
     @classmethod
     def all(cls) -> list[Any]:
@@ -223,115 +109,32 @@ class ProviderLoader:
 
     @classmethod
     def _load(cls, name: str) -> ProviderType:
+        """Import the provider with this canonical name."""
         debug.log(f"Loading provider: {name}")
-        if name in ["AnyProvider", "Default", "default"]:
-            from g4f.providers.any_provider import AnyProvider
+        if name == "AnyProvider":
+            from ..providers.any_provider import AnyProvider
 
             return AnyProvider
-        elif name == "G4FSpace":
-            from ..client.factory import AbstractClientFactory
-            provider_cls = AbstractClientFactory.create_provider(
-                name, "default"
-            )
-            assert provider_cls is not None
-            provider_cls.__name__ = name
-            provider_cls.url = "https://g4f.dev"
-            provider_cls.active_by_default = True
-            cls.loaded[name] = provider_cls
-            return provider_cls
+        if name in REMOTE_PROVIDERS:
+            return cls._create_remote(name)
+        module = importlib.import_module(f"{__name__}.{PROVIDER_MODULES[name]}")
         try:
-            if name in ["HuggingFace", "HuggingFaceMedia", "HuggingChat"]:
-                module = "needs_auth.hf"
-            elif name in ["HuggingSpace"]:
-                module = "hf_space"
-            elif name in ["QwenCode"]:
-                module = "qwen.QwenCode"
-            elif name in ["GithubCopilot"]:
-                module = "github.GithubCopilot"
-            elif name in ["MuseAPI"]:
-                module = "needs_auth.Muse"
-            elif name in ["MiniMax", "HailuoAI"]:
-                module = "needs_auth.mini_max"
-            elif name in ["OpenaiChat", "ChatGPT"]:
-                name = "ChatGPT"
-                module = "ChatGPT"
-            else:
-                module = name
-            module_obj = importlib.import_module(f"g4f.Provider.{module}")
-            if hasattr(module_obj, name):
-                return cast(ProviderType, getattr(module_obj, name))
-        except ImportError:
-            pass
-        for submodule in ["free", "needs_auth", "search", "local", "audio", "extra", "hf_space"]:
-            try:
-                module_obj = importlib.import_module(f"g4f.Provider.{submodule}.{name}")
-                if hasattr(module_obj, name):
-                    return cast(ProviderType, getattr(module_obj, name))
-            except ImportError:
-                pass
-        if name == "GLM":
-            from g4f.Provider.glm import GLM
+            return cast(ProviderType, getattr(module, name))
+        except AttributeError as e:
+            raise ImportError(f"Provider '{name}' not found in {module.__name__}") from e
 
-            return GLM
-        elif name == "RelayRouter":
-            from ..client.factory import AbstractClientFactory
-            provider_cls = AbstractClientFactory.create_provider(
-                None, "custom:srv_mt1wbaxgf9c946af0c58", 
-            )
-            assert provider_cls is not None
-            provider_cls.__name__ = name
-            provider_cls.url = "https://relayrouter.org"
-            provider_cls.active_by_default = True
-            cls.loaded[name] = provider_cls
-            return provider_cls
-        elif name == "LLM7":
-            from ..client.factory import AbstractClientFactory
-            provider_cls = AbstractClientFactory.create_provider(
-                None, "https://api.llm7.io/v1"
-            )
-            assert provider_cls is not None
-            provider_cls.__name__ = name
-            provider_cls.url = "https://llm7.io"
-            # Disabled: hidden from provider lists and skipped by AnyProvider.
-            # LLM7 retired its published free tier in Nov 2026 and moved
-            # to pay-as-you-go; the live catalog (api.llm7.io/v1/models,
-            # probed 2026-12-16, 93 models) is usage-based.  Trackers
-            # conflict on whether an occasional keyless call still
-            # answers, which is not a free tier to build on, so this
-            # stays disabled until a free allowance is published again.
-            provider_cls.working = False
-            provider_cls.active_by_default = False
-            setattr(provider_cls, "default_model", "default")
-            setattr(provider_cls, "models", ["default"])
-            setattr(provider_cls, "add_user", False)
-            cls.loaded[name] = provider_cls
-            return provider_cls
-        elif name == "OrcaRouter":
-            from ..client.factory import AbstractClientFactory
-            provider_cls = AbstractClientFactory.create_provider(
-                name, "https://api.orcarouter.ai/v1"
-            )
-            assert provider_cls is not None
-            provider_cls.__name__ = name
-            provider_cls.url = "https://orcarouter.ai"
-            cls.loaded[name] = provider_cls
-            return provider_cls
-        elif name in ("AgentTools", "agent-tools", "agent_tools", "agent"):
-            from g4f.Provider.free.AgentTools import AgentTools
+    @classmethod
+    def _create_remote(cls, name: str) -> ProviderType:
+        from ..client.factory import AbstractClientFactory
 
-            return AgentTools
-        elif name == "OpenaiTemplate":
-            from g4f.Provider.template.OpenaiTemplate import OpenaiTemplate
+        client_name, address, attributes = REMOTE_PROVIDERS[name]
+        provider = AbstractClientFactory.create_provider(client_name, address)
+        assert provider is not None
+        provider.__name__ = name
+        for key, value in attributes.items():
+            setattr(provider, key, value)
+        return provider
 
-            return OpenaiTemplate
-        else:
-            norm_name = name.lower().replace("-", "").replace("_", "")
-            if norm_name == "agent":
-                return cast(ProviderType, cls.from_name("AgentTools"))
-            lower_map = cls._name_map()
-            if norm_name in lower_map and lower_map[norm_name] != name:
-                return cast(ProviderType, cls.from_name(lower_map[norm_name]))
-            raise ImportError(f"Provider '{name}' not found")
 
 __all__ = __others__ + ProviderLoader.names + ProviderLoader.extra
 
@@ -377,9 +180,6 @@ def __dir__() -> list[str]:
 
 
 class _ConvertDict(dict):  # type: ignore[type-arg]
-    def _normalize(self, name: str) -> str:
-        return name.lower().replace("-", "").replace("_", "")
-
     def __contains__(self, item: object) -> bool:
         if not isinstance(item, str):
             return False
@@ -437,10 +237,6 @@ class ProviderUtils:
                     pass
 
         raise ValueError(f"Provider with label '{label}' not found")
-
-
-import sys
-import types
 
 
 class LazyProviderModule(types.ModuleType):

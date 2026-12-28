@@ -14,7 +14,7 @@ import datetime
 import requests
 from hashlib import sha256
 from functools import lru_cache
-from flask import Flask, Response, redirect, request, jsonify, send_from_directory
+from flask import Response, redirect, request, jsonify, send_from_directory
 from werkzeug.exceptions import NotFound
 from typing import Any, Optional, Generator, Iterator
 from pathlib import Path
@@ -106,6 +106,7 @@ from ...client.service import get_model_and_provider
 from ...client.factory import AbstractClientFactory
 from ...version import utils as version_utils
 from .api import Api
+from .app import GuiApp
 
 logger = logging.getLogger(__name__)
 
@@ -225,14 +226,14 @@ class Backend_Api(Api):
         routes (dict): A dictionary mapping API endpoints to their respective handlers.
     """
 
-    def __init__(self, app: Flask) -> None:
+    def __init__(self, app: GuiApp) -> None:
         """
         Initialize the backend API with the given Flask application.
 
         Args:
             app (Flask): Flask application instance to attach routes to.
         """
-        self.app: Flask = app
+        self.app: GuiApp = app
         self.chat_cache: dict[str, Any] = {}
         self.client = Client()
 
@@ -502,11 +503,11 @@ class Backend_Api(Api):
                 Response: A Flask response object for streaming.
             """
             if "json" in request.form:
-                json_data = request.form["json"]
+                raw_data: str | bytes = request.form["json"]
             else:
-                json_data = request.data
+                raw_data = request.data
             try:
-                json_data = json.loads(json_data)
+                json_data = json.loads(raw_data)
             except ValueError as e:
                 _log_exception(e)
                 return jsonify({"error": {"message": "Invalid JSON data"}}), 400
@@ -543,7 +544,7 @@ class Backend_Api(Api):
             media: list[Any] = []
             if "files" in request.files:
                 for file in request.files.getlist("files"):
-                    if file.filename != "" and is_allowed_extension(file.filename):
+                    if file.filename and is_allowed_extension(file.filename):
                         newfile = get_tempfile(file)
                         tempfiles.append(newfile)
                         media.append((Path(newfile), file.filename))
@@ -645,9 +646,8 @@ class Backend_Api(Api):
             Returns JSON with per-day totals, per-model, per-provider, and
             overall summary statistics.
             """
-            days = request.args.get("days", "30")
             try:
-                days = int(days)
+                days = int(request.args.get("days", "30"))
             except (TypeError, ValueError):
                 days = 30
             days = max(1, min(days, 365))
@@ -868,7 +868,7 @@ class Backend_Api(Api):
                 _log_exception(e)
                 return jsonify({"status": "error", "message": str(e)}), 500
 
-        self.routes = {
+        self.routes: dict[str, dict[str, Any]] = {
             "/backend-api/v2/synthesize/<provider>": {
                 "function": self.handle_synthesize,
                 "methods": ["GET"],
@@ -899,8 +899,8 @@ class Backend_Api(Api):
         @app.route("/backend-api/v2/create", methods=["GET"])
         def create() -> Any:
             try:
-                web_search = request.args.get("web_search")
-                if web_search:
+                web_search: str | bool | None = request.args.get("web_search")
+                if isinstance(web_search, str) and web_search:
                     is_true_web_search = web_search.lower() in ["true", "1"]
                     web_search = True if is_true_web_search else web_search
                 do_filter = request.args.get(
@@ -908,14 +908,14 @@ class Backend_Api(Api):
                 )
                 cache_id = request.args.get("cache")
                 model, provider_handler = get_model_and_provider(
-                    request.args.get("model"),
+                    request.args.get("model", ""),
                     request.args.get("provider", request.args.get("audio_provider")),
-                    stream=request.args.get("stream")
-                    and not do_filter
-                    and not cache_id,
+                    stream=bool(
+                        request.args.get("stream") and not do_filter and not cache_id
+                    ),
                     ignore_stream=not request.args.get("stream"),
                 )
-                parameters = {
+                parameters: dict[str, Any] = {
                     "model": model,
                     "messages": [
                         {"role": "user", "content": request.args.get("prompt")}
@@ -1093,7 +1093,7 @@ class Backend_Api(Api):
             except OSError:
                 waiting = []
             for file in request.files.getlist("files"):
-                filename = secure_filename(file.filename)
+                filename = secure_filename(file.filename or "")
                 mimetype = file.mimetype.split(";")[0]
                 if (not filename or filename == "blob") and mimetype in MEDIA_TYPE_MAP:
                     filename = f"file.{MEDIA_TYPE_MAP[mimetype]}"
@@ -1317,7 +1317,7 @@ class Backend_Api(Api):
             }
             try:
                 # No cookie jar: never store or resend cookies between requests.
-                response = requests.request(
+                upstream = requests.request(
                     request.method,
                     target_url,
                     headers=headers,
@@ -1328,25 +1328,25 @@ class Backend_Api(Api):
                 )
             except requests.RequestException as e:
                 return jsonify({"error": {"message": f"Proxy request failed: {e}"}}), 502
-            response_content_type = response.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+            response_content_type = upstream.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
             if response_content_type and response_content_type not in _PROXY_JSON_CONTENT_TYPES:
-                response.close()
+                upstream.close()
                 return jsonify({"error": {"message": "Only JSON responses are supported"}}), 415
             response_headers = {
                 key: value
-                for key, value in response.headers.items()
+                for key, value in upstream.headers.items()
                 if key.lower() not in _PROXY_DROP_RESPONSE_HEADERS
             }
 
             def stream_and_close() -> Iterator[bytes]:
                 try:
-                    yield from response.iter_content(chunk_size=64 * 1024)
+                    yield from upstream.iter_content(chunk_size=64 * 1024)
                 finally:
-                    response.close()
+                    upstream.close()
 
             response_obj = app.response_class(
                 stream_and_close(),
-                status=response.status_code,
+                status=upstream.status_code,
                 headers=response_headers,
             )
             response_obj.headers["Access-Control-Allow-Origin"] = "*"

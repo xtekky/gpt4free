@@ -10,6 +10,7 @@ import hashlib
 from datetime import datetime
 from urllib.parse import quote_plus
 from flask import jsonify, send_from_directory, redirect, request, Response, abort
+from werkzeug.wrappers import Response as BaseResponse
 
 from ...files import secure_filename
 from ...cookies import get_cache_path
@@ -53,7 +54,7 @@ def _with_content(html: str, content: str) -> str:
     )
 
 
-def redirect_home() -> Response:
+def redirect_home() -> BaseResponse:
     return redirect("/chat/")
 
 
@@ -78,7 +79,7 @@ def _latest_version() -> str:
     return value
 
 
-def _html_response(html: str) -> Response:
+def _html_response(html: str) -> BaseResponse:
     """Build a revalidatable HTML response for the local GUI snapshot.
 
     The page is a few dozen kilobytes, so repeat visits should get a cheap
@@ -91,7 +92,7 @@ def _html_response(html: str) -> Response:
     return response.make_conditional(request)
 
 
-def _send_cached_file(path: str, max_age: int) -> Response:
+def _send_cached_file(path: str, max_age: int) -> BaseResponse:
     """Send a file of the GUI cache.
 
     Assets have versioned addresses and may be kept. Pages must be checked:
@@ -134,7 +135,7 @@ def _prune_gui_cache(cache_root: str, keep: int = 7) -> None:
         shutil.rmtree(os.path.join(cache_root, day), ignore_errors=True)
 
 
-def render(filename: str = "home", download_url: str = GITHUB_URL) -> str | Response:
+def render(filename: str = "home", download_url: str = GITHUB_URL) -> str | BaseResponse:
     if download_url == GITHUB_URL:
         filename += "" if "." in filename else ".html"
     html = None
@@ -242,7 +243,7 @@ def render(filename: str = "home", download_url: str = GITHUB_URL) -> str | Resp
 class Website:
     def __init__(self, app: Any) -> None:
         self.app = app
-        self.routes = {
+        self.routes: dict[str, dict[str, Any]] = {
             "/": {"function": self._index, "methods": ["GET", "POST"]},
             "/chat/": {"function": self._chat, "methods": ["GET", "POST"]},
             "/<locale>/chat/": {"function": self._chat, "methods": ["GET", "POST"]},
@@ -288,7 +289,7 @@ class Website:
             "/docs/<path:filename>": {"function": self._docs, "methods": ["GET"]},
         }
 
-    def _headers(self) -> Response:
+    def _headers(self) -> BaseResponse:
         # Avoid reflecting credentials or session cookies in a public endpoint.
         hidden = {"authorization", "proxy-authorization", "cookie", "x-api-key", "x-auth-token"}
         response = jsonify({key: "[redacted]" if key.lower() in hidden or any(
@@ -297,26 +298,26 @@ class Website:
         response.headers["Cache-Control"] = "no-store"
         return response
 
-    def _index(self, filename: str = "home") -> str | Response:
+    def _index(self, filename: str = "home") -> str | BaseResponse:
         try:
             result = render(filename)
         except requests.RequestException:
             abort(404)
         return result
 
-    def _agent(self) -> str | Response:
+    def _agent(self) -> str | BaseResponse:
         return render("agent")
 
-    def _stats(self) -> str | Response:
+    def _stats(self) -> str | BaseResponse:
         return render("stats")
 
-    def _status(self) -> str | Response:
+    def _status(self) -> str | BaseResponse:
         return render("status")
 
-    def _browser(self) -> str | Response:
+    def _browser(self) -> str | BaseResponse:
         return render("browser")
 
-    def _logs(self) -> str | Response:
+    def _logs(self) -> str | BaseResponse:
         return render("logs")
 
     def _get_providers(self) -> list[dict[str, Any]]:
@@ -679,7 +680,7 @@ class Website:
         )
         return html
 
-    def _versioned(self, version: str, filename: str = "") -> Response:
+    def _versioned(self, version: str, filename: str = "") -> BaseResponse:
         """Serve the GUI files that were current for ``version``.
 
         ``/v8.8.12/chat/`` renders the chat page from the g4f.dev snapshot that
@@ -727,18 +728,18 @@ class Website:
             filename = f"{locale}/{filename}"
         return with_mobile_mcp_bootstrap(render(filename, STATIC_URL), filename)
 
-    def _docs(self, filename: str = "") -> str | Response:
+    def _docs(self, filename: str = "") -> str | BaseResponse:
         filename = f"docs/{filename}" if filename else "docs/index.html"
         return render(filename)
 
-    def _private(self, filename: str = "") -> str | Response:
+    def _private(self, filename: str = "") -> str | BaseResponse:
         filename = f"private/{filename}" if filename else "private/index.html"
         return render(filename)
 
-    def _dist(self, name: str) -> str | Response:
+    def _dist(self, name: str) -> str | BaseResponse:
         return render(f"dist/{name}")
 
-    def _apps(self, filename: str = "index.html") -> str | Response:
+    def _apps(self, filename: str = "index.html") -> str | BaseResponse:
         if not filename or filename.endswith("/"):
             filename += "index.html"
         return render(f"apps/{filename}")

@@ -302,7 +302,7 @@ class MarkItDown(BaseMarkItDown):
             if file_extension is not None:
                 # Deprecated -- use stream_info
                 assert base_guess is not None  # for mypy
-                base_guess = base_guess.copy_and_update(extension=file_extension)
+                base_guess = base_guess.copy_and_update(extension=file_extension)  # type: ignore[no-untyped-call]
 
             if url is not None:
                 # Deprecated -- use stream_info

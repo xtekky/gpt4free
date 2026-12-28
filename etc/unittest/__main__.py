@@ -121,6 +121,7 @@ from .test_strict_browsing import *
 from .test_strict_core import *
 from .test_strict_gemini import *
 from .test_strict_misc_providers import *
+from .test_provider_loader import *
 from .test_providers_cache import *
 from .test_huggingface_media import *
 

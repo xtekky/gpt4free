@@ -86,7 +86,6 @@ all = [
     "pystray",
     "aiohttp_socks",
     "markitdown[all]",
-    "lxml==6.2.1",
 ]
 min = [
     "requests",
@@ -215,17 +214,23 @@ g4f = ["providers.json", "py.typed"]
 fallback_version = "0.0.0"
 
 # Strict typing: `mypy` (config below) checks the whole package in strict
-# mode, with no per-module exemptions. Keep it that way: fix new errors
-# rather than adding [[tool.mypy.overrides]] with ignore_errors.
+# mode. Keep it that way: fix new errors rather than adding
+# [[tool.mypy.overrides]] with ignore_errors.
+#
+#     pip install -r requirements-typecheck.txt && mypy
+#
+# Without the packages in that file their classes and decorators are Any, and
+# strict mode reports every route and model built on them.
 [tool.mypy]
 python_version = "3.10"
 files = ["g4f"]
 strict = true
 ignore_missing_imports = true
 warn_unused_configs = true
-# The check installs only mypy, so third-party classes and decorators
-# (FastAPI, markitdown, langchain, ...) are Any: subclassing or decorating
-# with them says nothing about g4f's own code.
+
+# Their base classes come from large optional packages the check does not
+# install.
+[[tool.mypy.overrides]]
+module = ["g4f.integration.langchain", "g4f.integration.pydantic_ai"]
 disallow_subclassing_any = false
-disallow_untyped_decorators = false
 

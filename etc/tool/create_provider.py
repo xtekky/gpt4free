@@ -136,8 +136,13 @@ And replace "gpt-3.5-turbo" with `model`.
         with open(provider_path, "w") as file:
             file.write(code)
         print("Saved at:", provider_path)
-        with open("g4f/Provider/__init__.py", "a") as file:
-            file.write(f"\nfrom .{name} import {name}")
+        table_path = "g4f/Provider/provider_modules.py"
+        with open(table_path, "r") as file:
+            table = file.read()
+        start = "PROVIDERS: dict[str, str] = {\n"
+        with open(table_path, "w") as file:
+            file.write(table.replace(start, f'{start}    "{name}": "{name}",\n', 1))
+        print("Listed in:", table_path)
 else:
     with open(provider_path, "r") as file:
         code = file.read()

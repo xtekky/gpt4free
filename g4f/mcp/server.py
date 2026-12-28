@@ -1008,7 +1008,7 @@ class MCPServer:
                 if username and hmac.compare_digest(password.encode(), api_key.encode()):
                     authenticated_user = username
             workspace_secret = request.headers.get("x-workspace-secret", "") or None
-            user_id = authenticated_user or request.headers.get("x-user-id", "")
+            user_id = authenticated_user or request.headers.get("x-user-id") or ""
             if not api_key or authenticated_user or workspace_secret:
                 authorized = True
             elif request.headers.get("x-secret-request-token"):

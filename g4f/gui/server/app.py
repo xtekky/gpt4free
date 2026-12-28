@@ -1,5 +1,5 @@
 import gzip
-from typing import Any
+from typing import Any, Optional
 from flask import Flask, request
 
 # Small payloads (error pages, tiny JSON) are not worth the CPU or the extra
@@ -14,8 +14,16 @@ _COMPRESSIBLE_TYPES = (
 )
 
 
-def create_app(compress: bool = True) -> Flask:
-    app = Flask(__name__)
+class GuiApp(Flask):
+    """The GUI's Flask app with its settings (see get_gui_app)."""
+
+    demo: bool = False
+    timeout: Optional[int] = None
+    stream_timeout: Optional[int] = None
+
+
+def create_app(compress: bool = True) -> GuiApp:
+    app = GuiApp(__name__)
 
     @app.after_request
     def compress_response(response: Any) -> Any:
