@@ -25,6 +25,11 @@ Environment overrides:
 - ``G4F_MCP_SAFE_MODE=1|0`` — force safe mode on / off (default: on)
 - ``G4F_MCP_SHELL=1|0``     — opt in to the ``shell_execute`` tool
   (default: off; also set ``G4F_API_KEY`` before exposing it on a network)
+- ``G4F_SANDBOX_BACKEND=boxlite`` — run shell commands in a BoxLite
+  micro-VM (optional ``boxlite`` package, KVM/Hypervisor.framework);
+  anything else, or any BoxLite failure, falls back to the local
+  hardened subprocess executor. ``BOXLITE_TELEMETRY`` defaults to
+  ``off`` before the package is imported.
 """
 
 from __future__ import annotations
@@ -340,10 +345,11 @@ async def _read_capped(stream: Optional[asyncio.StreamReader], cap: int,
         if total > max(cap * 10, 1_000_000):
             state["output_flood"] = True
             break
+    state["total"] = total
     return bytes(kept)
 
 
-async def run_sandboxed_shell(command: str, cwd: str,
+async def _run_local_shell(command: str, cwd: str,
                               limits: Optional[SandboxLimits] = None) -> Dict[str, Any]:
     """Run *command* with timeout/memory/CPU/output limits and a scrubbed env.
 
@@ -440,3 +446,129 @@ async def run_sandboxed_shell(command: str, cwd: str,
             "allow_network": limits.allow_network,
         },
     }
+
+
+# ---------------------------------------------------------------------------
+# Optional BoxLite micro-VM backend (pip install g4f[boxlite])
+# ---------------------------------------------------------------------------
+
+import logging as _logging
+
+_logger = _logging.getLogger(__name__)
+
+
+def sandbox_backend() -> str:
+    """Return ``"boxlite"`` when explicitly selected, else ``"local"``.
+
+    ``G4F_SANDBOX_BACKEND`` is shared with the Rust launcher (container
+    engine names such as ``docker``/``podman``); only ``boxlite`` selects
+    the micro-VM backend for shell execution, everything else keeps the
+    existing local hardened subprocess executor.
+    """
+    value = os.environ.get("G4F_SANDBOX_BACKEND", "").strip().lower()
+    return "boxlite" if value == "boxlite" else "local"
+
+
+def _truncate_text(text: str, cap: int) -> str:
+    data = text.encode("utf-8", errors="replace")
+    if len(data) <= cap:
+        return text
+    return (data[:cap].decode("utf-8", errors="replace")
+            + f"\n… [{len(data) - cap} bytes truncated]")
+
+
+async def _run_boxlite_shell(command: str, cwd: str,
+                             limits: SandboxLimits) -> Dict[str, Any]:
+    """Run *command* in a disposable BoxLite micro-VM.
+
+    The workspace *cwd* is mounted read-write at ``/workspace`` so shell
+    commands see the same files as the local executor; everything else
+    (kernel, rootfs, env) is isolated. Raises on any setup failure so
+    the caller can fall back to the local executor.
+    """
+    # BoxLite usage reporting is on by default upstream; opt out before
+    # import unless the operator explicitly configured it.
+    os.environ.setdefault("BOXLITE_TELEMETRY", "off")
+    import boxlite  # optional dependency, imported lazily
+
+    image = os.environ.get("G4F_BOXLITE_IMAGE", "").strip() or "python:slim"
+    kwargs: Dict[str, Any] = dict(
+        image=image,
+        memory_mib=max(128, int(limits.memory_mb)),
+        cpus=1,
+        auto_remove=True,
+    )
+    host_cwd = os.path.abspath(cwd)
+    if os.path.isdir(host_cwd):
+        kwargs["volumes"] = [(host_cwd, "/workspace", False)]
+    if not limits.allow_network:
+        network_spec = getattr(boxlite, "NetworkSpec", None)
+        outbound_spec = getattr(boxlite, "OutboundNetworkSpec", None)
+        if network_spec is None or outbound_spec is None:
+            raise RuntimeError(
+                "installed boxlite has no NetworkSpec; cannot disable network")
+        kwargs["network"] = network_spec(outbound=outbound_spec(mode="disabled"))
+
+    async def run() -> Any:
+        async with boxlite.SimpleBox(**kwargs) as box:
+            return await box.exec(
+                "sh", "-c", command,
+                env=scrubbed_env(limits.allow_network),
+                timeout=float(limits.timeout),
+                cwd="/workspace" if "volumes" in kwargs else None,
+            )
+
+    # Box start / image pull happens outside the per-command timeout.
+    result = await asyncio.wait_for(run(), timeout=limits.timeout + 120)
+    exit_code = getattr(result, "exit_code", None)
+    timed_out = exit_code == -15
+    out = {
+        "command": command,
+        "cwd": cwd,
+        "exit_code": exit_code,
+        "stdout": _truncate_text(str(getattr(result, "stdout", "") or ""),
+                                 limits.max_output_bytes),
+        "stderr": _truncate_text(str(getattr(result, "stderr", "") or ""),
+                                 limits.max_output_bytes),
+        "network_isolated": not limits.allow_network,
+        "backend": "boxlite",
+        "limits": {
+            "timeout": limits.timeout, "memory_mb": limits.memory_mb,
+            "cpu_seconds": limits.cpu_seconds,
+            "max_output_bytes": limits.max_output_bytes,
+            "allow_network": limits.allow_network,
+        },
+    }
+    if timed_out:
+        out["timed_out"] = True
+        out["error"] = f"Command timed out after {limits.timeout:g}s and was killed"
+    error_message = getattr(result, "error_message", None)
+    if error_message:
+        raise RuntimeError(str(error_message))
+    return out
+
+
+async def run_sandboxed_shell(command: str, cwd: str,
+                              limits: Optional[SandboxLimits] = None) -> Dict[str, Any]:
+    """Run *command* in the selected sandbox backend.
+
+    ``G4F_SANDBOX_BACKEND=boxlite`` uses a BoxLite micro-VM when the
+    optional package and hardware virtualization are available; any
+    failure (not installed, no KVM, image pull, …) falls back to the
+    existing local hardened subprocess executor and says so in
+    ``backend_fallback`` instead of failing the tool call.
+    """
+    limits = limits or SandboxLimits.from_env()
+    if sandbox_backend() == "boxlite":
+        try:
+            return await _run_boxlite_shell(command, cwd, limits)
+        except Exception as exc:  # ImportError, RuntimeError (no KVM), …
+            _logger.warning("BoxLite sandbox unavailable (%s); "
+                            "falling back to local executor", exc)
+            result = await _run_local_shell(command, cwd, limits)
+            result["backend"] = "local"
+            result["backend_fallback"] = f"boxlite: {exc}"
+            return result
+    result = await _run_local_shell(command, cwd, limits)
+    result.setdefault("backend", "local")
+    return result

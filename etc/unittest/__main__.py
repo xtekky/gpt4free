@@ -101,8 +101,9 @@ except ImportError:
     pass
 from .test_provider_routing import *
 from .test_provider_health import *
-from .test_observability import *
 from .test_sandbox_executor import *
+from .test_boxlite_backend import *
+from .test_observability import *
 try:
     from .test_harness_protocols import *
 except ImportError:
