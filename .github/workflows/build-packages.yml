@@ -338,7 +338,7 @@ jobs:
     permissions:
       contents: read
     runs-on: ubuntu-24.04-arm
-    needs: build-g4f-go
+    needs: [prepare, build-g4f-go]
     steps:
       - uses: actions/checkout@v6
 
@@ -360,14 +360,26 @@ jobs:
       # pins an APK asset (asset:container/prebuilt/...) and ContainerManager
       # refuses to install without it. Same steps as the Gradle task
       # copyPrebuiltAssets, without needing Java/Gradle on this runner.
+      #
+      # A release also gets the desktop overlay (XFCE, TigerVNC, noVNC). It is
+      # too big for the APK, so the catalog pins its URL in this release and
+      # create-release uploads it. Both overlays must come from the same run.
       - name: Build container prebundle
         working-directory: projects/android
+        env:
+          IS_RELEASE: ${{ needs.prepare.outputs.is_release }}
+          DESKTOP_FILE: g4f-desktop-overlay-${{ needs.prepare.outputs.version }}-arm64.tgz
+          RELEASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ needs.prepare.outputs.version }}
         run: |
           set -euo pipefail
+          desktop=()
+          if [ "$IS_RELEASE" = true ]; then
+            desktop=(--desktop-url "$RELEASE_URL/$DESKTOP_FILE")
+          fi
           test -f ../../g4f-go/dist/linux-arm64/g4f-go
           python3 -m pip install certifi
           python3 prepare_ca_bundle.py
-          python3 prepare_prebuilt.py --abi arm64-v8a
+          python3 prepare_prebuilt.py --abi arm64-v8a "${desktop[@]}"
           test -s app/src/main/assets/container/prebuilt-tgz/g4f-trixie-overlay-v4.tgz
           python3 -c 'import json; print(json.load(open("app/src/main/assets/container/catalog.json"))["g4f"]["prebuilt"])'
 
@@ -381,6 +393,16 @@ jobs:
             projects/android/app/src/main/assets/container/catalog.json
             projects/android/app/src/main/assets/container/prebuilt-tgz/g4f-trixie-overlay-v4.tgz
           # Already gzip-compressed.
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload desktop prebundle
+        if: needs.prepare.outputs.is_release == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: android-desktop-prebundle
+          path: projects/android/build/prebuilt/g4f-desktop-overlay-*.tgz
           compression-level: 0
           if-no-files-found: error
           retention-days: 1
@@ -726,6 +748,12 @@ jobs:
         with:
           name: g4f-android-apk
           path: ./release/android
+      # The APK pins this file's URL and checksum (catalog.json).
+      - name: Download Android desktop prebundle
+        uses: actions/download-artifact@v7
+        with:
+          name: android-desktop-prebundle
+          path: ./release/android-desktop
       - name: Download g4f-app Android APK artifact
         uses: actions/download-artifact@v7
         with:
@@ -746,6 +774,7 @@ jobs:
           cp -v ./release/g4f-go/individual/* ./release/flat/ 2>/dev/null || true
           cp -v ./release/g4f-rs/* ./release/flat/ 2>/dev/null || true
           cp -v ./release/android/* ./release/flat/ 2>/dev/null || true
+          cp -v ./release/android-desktop/*.tgz ./release/flat/
           cp -v ./release/g4f-app-android/* ./release/flat/g4f-app-${{ needs.prepare.outputs.version }}.apk 2>/dev/null || true
           cp -v ./release/extension/* ./release/flat/ 2>/dev/null || true
           echo "--- Final release assets ---"
@@ -780,6 +809,7 @@ jobs:
           **Android App:**
           - Android APK (with the Debian container): `g4f-@TAG@.apk`
           - Android APK without the container (smaller; classic chat, also for 32-bit phones): `g4f-@TAG@-no-container.apk`
+          - `g4f-desktop-overlay-@TAG@-arm64.tgz` is downloaded by the app when **Desktop** is checked; no need to get it yourself
 
           **Browser Extension (Chrome/Edge):**
           - `g4f-browser-extension-@TAG@.zip` (unzip, then load unpacked via `chrome://extensions`)

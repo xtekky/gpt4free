@@ -298,7 +298,7 @@ class GatewayTest(unittest.IsolatedAsyncioTestCase):
         @target.get("/{path:path}")
         async def show(request: Request) -> Any:
             return {
-                "path": request.scope["raw_path"].decode(), "query": request.url.query,
+                "path": request.scope["raw_path"].decode(), "query": request.scope["query_string"].decode(),
                 "encoding": request.headers.get("accept-encoding"),
                 "agent": request.headers.get("user-agent"),
             }

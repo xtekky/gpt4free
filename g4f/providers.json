@@ -347,7 +347,7 @@
     "hf_space": false,
     "active_by_default": true,
     "auth": false,
-    "login_url": null,
+    "login_url": "https://z.ai/manage-apikey/apikey-list",
     "live": 0,
     "login": true
   },

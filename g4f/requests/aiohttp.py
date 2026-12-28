@@ -17,7 +17,7 @@ from aiohttp import (
     FormData as FormData,
     TraceConfig,
 )
-from typing import AsyncIterator, Any, Callable, Optional, Union
+from typing import AsyncIterator, Any, Callable, Optional, Union, cast
 
 from .defaults import DEFAULT_HEADERS, has_brotli
 from .tracking import start_request
@@ -310,5 +310,5 @@ def get_connector(
         if scheme == "socks5h":
             proxy = "socks5://" + proxy.split("://", 1)[1]
             rdns = True
-        return ProxyConnector.from_url(proxy, rdns=rdns, ssl=ssl_arg)
+        return cast(BaseConnector, ProxyConnector.from_url(proxy, rdns=rdns, ssl=ssl_arg))
     raise ValueError(f"Unsupported proxy scheme: {scheme}")

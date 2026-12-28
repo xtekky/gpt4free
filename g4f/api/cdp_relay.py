@@ -30,7 +30,7 @@ import time
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 from urllib.parse import quote, urlparse
 
-from fastapi import Body, Depends, Form, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import Body, Depends, FastAPI, Form, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from ..config import AppConfig
@@ -1015,7 +1015,7 @@ async def _try_native_click(
     return result if result.get("ok") else None
 
 
-def register_cdp_relay(app: Any) -> None:
+def register_cdp_relay(app: FastAPI) -> None:
     """Attach relay routes to the FastAPI app."""
 
     def _require_debug() -> None:

@@ -36,6 +36,7 @@ from ...requests.raise_for_status import raise_for_status
 from ...requests.cleanup import await_cleanup
 from ...requests import StreamSession
 from ...requests import get_nodriver_session
+from ...requests.login_lock import browser_login, raise_if_closed
 from ...image import ImageRequest, to_image, to_bytes, detect_file_type
 from ...errors import MissingAuthError, NoValidHarFileError, ModelNotFoundError
 from ...providers.response import (
@@ -1630,6 +1631,7 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
                 await cls.nodriver_auth(proxy)
 
     @classmethod
+    @browser_login
     async def nodriver_auth(cls, proxy: Optional[str] = None) -> None:
         async with get_nodriver_session(proxy=proxy) as browser:
             page = await browser.get(cls.url)
@@ -1680,6 +1682,7 @@ class OpenaiChat(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixin):
         debug.log(f"OpenaiChat: Waiting for login (up to {timeout:g}s)...")
         deadline = time.monotonic() + timeout
         while True:
+            raise_if_closed(page, "OpenaiChat")
             token = await cls._session_access_token(page)
             if token:
                 cls._api_key = token

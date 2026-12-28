@@ -42,6 +42,7 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
@@ -62,6 +63,9 @@ public class MainActivity extends Activity {
     // Text from a selection menu, Share sheet or opened link, queued until the
     // chat UI has finished loading and its extension bridge is listening.
     private String pendingPrompt;
+    // Files from a Share sheet, as the script that attaches them.
+    private String pendingFiles;
+    private SharedFiles sharedFiles;
     private boolean chatLoaded;
     // The app's own Python server. Not 1337: that is the container's g4f
     // API (LocalOrigin.CONTAINER_PORT), and both run side by side; 1338 is
@@ -109,7 +113,13 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        handleIncomingIntent(getIntent());
+        sharedFiles = new SharedFiles(this);
+        // Not again when Android recreates the activity or the user returns
+        // from the recent apps: the share was already handled then.
+        if (savedInstanceState == null && (getIntent().getFlags()
+                & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) {
+            handleIncomingIntent(getIntent());
+        }
         if (getIntent().getBooleanExtra(EXTRA_FROM_LAUNCHER, false)) {
             // At most once a day, silently offer a newer GitHub release APK.
             AppUpdater.checkOnLaunch(this);
@@ -152,6 +162,7 @@ public class MainActivity extends Activity {
 
         webView.addJavascriptInterface(new ClipboardBridge(), "AndroidClipboard");
         webView.addJavascriptInterface(new AutomationBridge(), "G4FAutomation");
+        webView.addJavascriptInterface(sharedFiles, SharedFiles.JS_NAME);
         // Native cake baking (credits) for WebViews without WebGPU.
         cakeHasher = new dev.g4f.android.hash.NativeHasher(webView,
                 "https://" + LocalOrigin.HOST + "/chat", "https://127.0.0.1:" + PORT + "/chat");
@@ -185,6 +196,11 @@ public class MainActivity extends Activity {
                         String prompt = pendingPrompt;
                         pendingPrompt = null;
                         askChat(prompt);
+                    }
+                    if (pendingFiles != null) {
+                        String script = pendingFiles;
+                        pendingFiles = null;
+                        view.evaluateJavascript(script, null);
                     }
                 }
                 // Once the real chat UI is up, drop the native splash/error
@@ -314,10 +330,17 @@ public class MainActivity extends Activity {
     /** Accept prompts from other apps: the system text selection menu
      *  ("Ask G4F"), Chrome's Share sheet (ACTION_SEND), and "Open with G4F
      *  Chat" for links (ACTION_VIEW). The chat UI exposes the same
-     *  g4f-ext:ask bridge that the browser extension uses for quick actions. */
+     *  g4f-ext:ask bridge that the browser extension uses for quick actions.
+     *  Shared files are attached instead, with the text as a draft. */
     private void handleIncomingIntent(Intent intent) {
         if (intent == null) return;
         String action = intent.getAction();
+        List<Uri> files = SharedFiles.fromIntent(this, intent);
+        if (!files.isEmpty()) {
+            CharSequence text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+            attachFiles(files, text == null ? "" : text.toString().trim());
+            return;
+        }
         String prompt = null;
         if (Intent.ACTION_PROCESS_TEXT.equals(action)) {
             CharSequence selected = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT);
@@ -337,6 +360,23 @@ public class MainActivity extends Activity {
         } else {
             pendingPrompt = prompt;
         }
+    }
+
+    private void attachFiles(List<Uri> files, String text) {
+        // Not the executor: the server and its startup check occupy it.
+        new Thread(() -> {
+            String script = sharedFiles.script(files, text);
+            runOnUiThread(() -> {
+                String url = webView == null ? null : webView.getUrl();
+                if (chatLoaded && url != null && url.startsWith(chatUrl())) {
+                    webView.evaluateJavascript(script, null);
+                } else {
+                    pendingFiles = script;
+                    // The user browsed away from the chat.
+                    if (chatLoaded && webView != null) webView.loadUrl(chatUrl());
+                }
+            });
+        }, "g4f-share").start();
     }
 
     /** Hand a prompt to the chat UI once its message listener is registered. */

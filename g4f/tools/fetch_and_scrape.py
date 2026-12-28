@@ -70,6 +70,7 @@ def scrape_text(
                 None if max_words is None else max_words - len(description.split())
             )
 
+    root: Tag = soup
     for selector in [
         "main",
         ".main-content-wrapper",
@@ -81,18 +82,18 @@ def scrape_text(
     ]:
         selected = soup.select_one(selector)
         if selected:
-            soup = selected
+            root = selected
             break
 
     for remove_selector in [".c-globalDisclosure"]:
-        unwanted = soup.select_one(remove_selector)
+        unwanted = root.select_one(remove_selector)
         if unwanted:
             unwanted.extract()
 
     image_selector = "img[alt][src^=http]:not([alt='']):not(.avatar):not([width])"
     image_link_selector = f"a:has({image_selector})"
 
-    for element in soup.select(
+    for element in root.select(
         f"h1, h2, h3, h4, h5, h6, p, pre, table:not(:has(p)), ul:not(:has(p)), {image_link_selector}"
     ):
         if count_images > 0:
@@ -100,7 +101,7 @@ def scrape_text(
             if image:
                 title = str(element.get("title", element.text))
                 if title:
-                    yield f"!{format_link(image['src'], title)}\n"
+                    yield f"!{format_link(str(image['src']), title)}\n"
                     if max_words is not None:
                         max_words -= 10
                     count_images -= 1
@@ -123,7 +124,7 @@ def scrape_text(
     if add_source:
         canonical_link = page.find("link", rel="canonical")  # In the head.
         if canonical_link and "href" in canonical_link.attrs:
-            link = canonical_link["href"]
+            link = str(canonical_link["href"])
             domain = urlparse(link).netloc
             yield f"\nSource: [{domain}]({link})"
 

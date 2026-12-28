@@ -34,11 +34,15 @@ import urllib.parse
 from datetime import datetime, timezone
 
 from ...typing import AsyncResult, Messages
+from ...providers.helper import format_prompt
 from ...providers.response import Usage, Reasoning, JsonConversation
 from ...requests import StreamSession, raise_for_status
-from ...errors import ModelNotFoundError, ProviderException
+from ...requests.login_lock import browser_login, raise_if_closed
+from ...errors import MissingAuthError, ModelNotFoundError, ProviderException
 from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin
+from .api import GLMApi
 from .captcha_solver import (
+    SOLVE_RETRIES,
     get_captcha_verify_param,
     invalidate_captcha_token,
     is_available as captcha_solver_available,
@@ -88,21 +92,21 @@ class _CaptchaRequired(Exception):
 class GLM(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
     url = GLM_BASE_URL
     screenshot_url = f"{GLM_BASE_URL}/#q=Hello"
+    login_url = GLMApi.login_url
     api_endpoint = f"{GLM_BASE_URL}/api/v2/chat/completions"
     working = True
     active_by_default = True
-    # Live guest catalog (chat.z.ai/api/models, probed 2026-12-16):
-    # GLM-5.4 (glm-5.4), GLM-5.3-Flash (x-preview-l), GLM-5.3, GLM-5.2.
+    # Live guest catalog (chat.z.ai/api/models, probed 2026-12-27):
+    # GLM-5.4, GLM-5.3-Flash and GLM-5.3.
     # The Flash model is the free guest default; GLM-5.4 is the paid
     # flagship.  These lists are only a fallback: get_models() replaces
     # them with the live catalog on first use.
     default_model = "GLM-5.3-Flash"
-    models = ["GLM-5.4", "GLM-5.3-Flash", "GLM-5.3", "GLM-5.2"]
+    models = ["GLM-5.4", "GLM-5.3-Flash", "GLM-5.3"]
     model_aliases = {
         "GLM-5.4": "glm-5.4",
-        "GLM-5.3-Flash": "x-preview-l",
+        "GLM-5.3-Flash": "glm-5.3-flash",
         "GLM-5.3": "glm-5.3",
-        "GLM-5.2": "glm-5.2",
     }
     # Captcha solving requires zendriver (browser automation).
     use_nodriver = captcha_solver_available()
@@ -270,6 +274,7 @@ class GLM(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
             json.dump(data, f)
 
     @classmethod
+    @browser_login
     async def login(cls, proxy: Optional[str] = None, timeout: int = 300) -> dict[str, Any]:
         """Log in to the z.ai (GLM) account in the CDP browser.
 
@@ -296,6 +301,7 @@ class GLM(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
                         "localStorage.getItem('token')", return_by_value=True
                     )
                 except Exception:
+                    raise_if_closed(page, "GLM")
                     token = None
                 if token:
                     try:
@@ -338,7 +344,7 @@ class GLM(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
 
     @staticmethod
     def _is_glm5(model: str) -> bool:
-        # GLM-5.3-Flash is served under the opaque id "x-preview-l",
+        # GLM-5.3-Flash has been served under the opaque id "x-preview-l",
         # which contains no "glm-5" substring to match on.
         return "glm-5" in model or model == "x-preview-l"
 
@@ -455,10 +461,21 @@ class GLM(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
     @classmethod
     async def _get_captcha_verify_param(cls) -> str:
         """Resolve a captcha_verify_param, falling back to an empty string when
-        the browser-based solver is unavailable (e.g. zendriver not installed)."""
-        if not captcha_solver_available():
+        the browser-based solver is unavailable (e.g. zendriver not installed)
+        or switched off (SOLVE_RETRIES = 0)."""
+        if SOLVE_RETRIES < 1 or not captcha_solver_available():
             return ""
         return await get_captcha_verify_param()
+
+    @staticmethod
+    def _is_official_key(api_key: Any) -> bool:
+        """True for a key of the official API, not a g4f key or a web token (JWT)."""
+        return (
+            isinstance(api_key, str)
+            and bool(api_key.strip())
+            and not api_key.startswith(("g4f_", "gfs_"))
+            and api_key.count(".") != 2
+        )
 
     # ── Main entry point (pipeline.ts: proxyViaGlmWebChat) ──────────────────
 
@@ -471,8 +488,24 @@ class GLM(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
         reasoning_effort: Optional[str] = None,
         web_search: bool = False,
         conversation: Optional[JsonConversation] = None,
+        api_key: Optional[str] = None,
         **kwargs: Any,
     ) -> AsyncResult:
+        if not api_key:
+            from ...tools.auth import AuthManager
+
+            api_key = AuthManager.load_api_key(cls)
+        if cls._is_official_key(api_key):
+            model = model or cls.default_model
+            if model in ("auto", "default", "x-preview-l"):
+                model = GLMApi.default_model
+            if reasoning_effort is not None:
+                kwargs["reasoning_effort"] = reasoning_effort
+            async for chunk in GLMApi.create_async_generator(
+                model.lower(), messages, proxy=proxy, api_key=api_key, **kwargs
+            ):
+                yield chunk
+            return
         cls.get_models()
         try:
             model = cls.get_model(model)
@@ -498,7 +531,11 @@ class GLM(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
         conversation.message_id = str(uuid.uuid4())
 
         # signature_prompt: first 500 chars of all message contents joined (pipeline.ts)
-        last_message_content = messages[-1].get("content", "")
+        last_message = messages[-1]
+        if conversation.chat_id is None and len(messages) > 1:
+            # A new web chat knows nothing of the earlier messages.
+            last_message = {"role": "user", "content": format_prompt(messages)}
+        last_message_content = last_message.get("content", "")
         signature_prompt = (
             last_message_content if isinstance(last_message_content, str) else ""
         )[:500]
@@ -514,7 +551,7 @@ class GLM(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
             "vlm_tools_enable": False,
             "vlm_web_search_enable": False,
             "vlm_website_mode": False,
-            "enable_thinking": reasoning_effort and reasoning_effort != "none",
+            "enable_thinking": bool(reasoning_effort) and reasoning_effort != "none",
             "reasoning_effort": "max" if is_glm5 else "",
         }
 
@@ -559,7 +596,7 @@ class GLM(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
             data = {
                 "stream": True,
                 "model": model,
-                "messages": [messages[-1]],
+                "messages": [last_message],
                 "signature_prompt": signature_prompt,
                 "params": {},
                 "extra": {},
@@ -586,7 +623,7 @@ class GLM(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
             timestamp = url_params.get("timestamp", str(int(time.time() * 1000)))
 
             # 5. Retry loop for captcha errors (pipeline.ts + handler.ts)
-            max_captcha_retries = 2
+            max_captcha_retries = 2 if data["captcha_verify_param"] else 0
             for attempt in range(max_captcha_retries + 1):
                 body_str = json.dumps(data, separators=(",", ":"))
                 headers = cls._build_headers(
@@ -616,9 +653,13 @@ class GLM(AsyncGeneratorProvider, ProviderModelMixin, AuthFileMixin):
                         async for chunk in cls._iter_completion(response):
                             yield chunk
                         return
-                    except _CaptchaRequired:
+                    except _CaptchaRequired as e:
                         if attempt >= max_captcha_retries:
-                            raise
+                            raise MissingAuthError(
+                                "Z.ai asks for a captcha on its web chat. Use an "
+                                f"API key from {cls.login_url} instead: set "
+                                "GLM_API_KEY or add it in the provider settings."
+                            ) from e
                         invalidate_captcha_token()
                         data[
                             "captcha_verify_param"

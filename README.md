@@ -281,6 +281,7 @@ python -m g4f.cli gui --port 8080 --debug
 ```bash
 python -m g4f --port 8080 --debug
 ```
+- On Windows, `g4f` without any arguments shows the help, starts the server with `--port 8080 --debug` and opens the chat in your browser.
 - If using slim docker mapping, Inference API may be available at `http://localhost:1337/v1`
 - Swagger UI: `http://localhost:1337/docs`
 

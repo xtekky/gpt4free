@@ -155,7 +155,7 @@ def read_images(html_content: str) -> List[str]:
     tags = soup.find_all("img", class_="mimg")
     if not tags:
         tags = soup.find_all("img", class_="gir_mmimg")
-    images = [img["src"].split("?w=")[0] for img in tags]
+    images = [str(img["src"]).split("?w=")[0] for img in tags]
     if any(im in BAD_IMAGES for im in images):
         raise RuntimeError("Bad images found")
     if not images:

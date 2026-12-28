@@ -263,6 +263,7 @@ time by the domain router (see sandbox section).
 | `G4F_DESKTOP_APP` | App the sandbox entrypoint opens on the desktop at startup | — | `bin/sandbox-entrypoint.sh` |
 | `G4F_WALLPAPER` | `0` skips setting the desktop wallpaper | `1` | `bin/sandbox-entrypoint.sh` |
 | `G4F_DESKTOP_PACKAGES` | Packages `bin/install-desktop.sh` installs | built-in list | `bin/install-desktop.sh` |
+| `G4F_DESKTOP_BINARIES` | Executables that must exist after the desktop install (space-separated) | built-in desktop list | `bin/install-desktop.sh`, `projects/android/app/src/main/assets/container/scripts/provision-desktop.sh` |
 | `G4F_DESKTOP_REPAIR` | `1` repairs an existing desktop install | `0` | `bin/install-desktop.sh` |
 | `G4F_DESKTOP_NOVNC_ASSETS` | Directory with noVNC assets for the desktop install | — | `bin/install-desktop.sh` |
 | `G4F_DESKTOP_UPDATE_ATTEMPTS` | apt update attempts during desktop install | `3` | `bin/install-desktop.sh` |

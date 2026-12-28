@@ -17,6 +17,7 @@ from ...providers.response import (
     RequestLogin,
 )
 from ...requests import StreamSession, get_nodriver_session, DEFAULT_HEADERS
+from ...requests.login_lock import browser_login
 from ...errors import MissingAuthError
 from ... import debug
 from ..base_provider import ExplicitAuthMixin, ProviderModelMixin
@@ -82,6 +83,7 @@ class Grok(ExplicitAuthMixin, ProviderModelMixin):
     }
 
     @classmethod
+    @browser_login
     async def _browser_auth(
         cls, proxy: Optional[str] = None, timeout: int = 300, **browser_kwargs: Any
     ) -> AuthResult:

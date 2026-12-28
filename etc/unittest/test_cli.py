@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import contextlib
+import io
 import os
+import socket
 import tempfile
 import unittest
 from contextlib import contextmanager
 from unittest.mock import patch
 
+import g4f.cli as cli_mod
 from g4f.cli import get_api_parser, run_api_args
 from g4f.config import AppConfig
 import g4f.cookies as cookies_mod
@@ -116,6 +120,45 @@ class TestCLI(unittest.TestCase):
             with patch.object(AppConfig, "demo", demo), patch.object(AppConfig, "mcp_safe_mode", setting):
                 api = Api(FastAPI())
                 self.assertIs(api.get_mcp_server().safe_mode, expected)
+
+
+class TestWindowsDefault(unittest.TestCase):
+    def run_main(self, platform, *argv):
+        """Runs main(); returns the API args, the opened ports and the output."""
+        calls = []
+        out = io.StringIO()
+        with patch.object(cli_mod.sys, "platform", platform), patch.object(
+            cli_mod.sys, "argv", ["g4f", *argv]
+        ), patch.object(
+            cli_mod, "open_browser_when_ready", side_effect=lambda port: calls.append(port)
+        ), patch.object(cli_mod, "run_api_args") as run, contextlib.redirect_stdout(out):
+            cli_mod.main()
+        return run.call_args.args[0], calls, out.getvalue()
+
+    def test_windows_without_arguments(self):
+        args, opened, out = self.run_main("win32")
+        self.assertEqual((args.port, args.debug), ("8080", True))
+        self.assertEqual(opened, [8080])
+        self.assertIn("--no-gui", out)
+
+    def test_other_starts_are_unchanged(self):
+        for platform, argv in (("linux", ()), ("win32", ("api",)), ("win32", ("--no-gui",))):
+            with self.subTest(platform=platform, argv=argv):
+                args, opened, out = self.run_main(platform, *argv)
+                self.assertEqual((args.port, args.debug), (None, False))
+                self.assertEqual((opened, out), ([], ""))
+
+    def test_browser_opens_once_the_server_listens(self):
+        with socket.socket() as server, patch.object(cli_mod.webbrowser, "open") as opened:
+            server.bind(("127.0.0.1", 0))
+            port = server.getsockname()[1]
+            thread = cli_mod.open_browser_when_ready(port, timeout=10)
+            opened.assert_not_called()
+            server.listen()
+            thread.join(10)
+            opened.assert_called_once_with(f"http://127.0.0.1:{port}/chat/")
+            # Now the port is taken: do not open somebody else's server.
+            self.assertIsNone(cli_mod.open_browser_when_ready(port))
 
 
 if __name__ == "__main__":

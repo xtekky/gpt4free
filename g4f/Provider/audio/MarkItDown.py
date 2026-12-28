@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import asyncio
 import inspect
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 try:
     from ...integration.markitdown import MarkItDown as MaItDo, StreamInfo
@@ -37,8 +37,9 @@ class MarkItDown(AsyncGeneratorProvider, ProviderModelMixin):
                 if isinstance(file, str) and file.startswith(("http://", "https://")):
                     result = md.convert_url(file)
                 else:
+                    # Bytes raise a TypeError, handled below with a temp file.
                     result = md.convert(
-                        file,
+                        cast(Any, file),
                         stream_info=StreamInfo(filename=filename) if filename else None,
                     )
                 if inspect.iscoroutine(result.text_content):

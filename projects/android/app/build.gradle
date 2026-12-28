@@ -168,6 +168,10 @@ if (!withContainer) {
 // One APK asset tree cannot hold both architectures; default to arm64-v8a.
 // (The property name is kept for existing CI invocations.)
 def containerPythonAbi = project.findProperty("containerPythonAbi") ?: "arm64-v8a"
+// g4f-go runs inside Debian, so it must match the rootfs. Always taking the
+// arm64 build made x86_64 containers (emulator, Waydroid, ChromeOS) fail.
+def containerG4fGo = containerPythonAbi == "x86_64"
+        ? "g4f-go/dist/linux-amd64/g4f-go" : "g4f-go/dist/linux-arm64/g4f-go"
 
 // The pinned rootfs has no /etc/ssl/certs store. Ship certifi's Mozilla CA
 // bundle so g4f-go's first HTTPS download and pip work before any apt pass.
@@ -267,7 +271,7 @@ task copySandboxMenuAssets(type: Copy) {
     into("src/main/assets/container/scripts/sandbox-menu")
 }
 
-// All repository bin commands go into the container's PATH. The Linux arm64
+// All repository bin commands go into the container's PATH. The Linux
 // g4f-go binary runs under Debian/PRoot; the Android build is kept separately
 // for Termux installs and is not executable from the Debian rootfs.
 task copyContainerBinAssets(type: Copy) {
@@ -275,7 +279,7 @@ task copyContainerBinAssets(type: Copy) {
     from("${rootDir}/../../bin") {
         include "*"
     }
-    from("${rootDir}/../../g4f-go/dist/linux-arm64/g4f-go") {
+    from("${rootDir}/../../${containerG4fGo}") {
         rename { "g4f-go" }
     }
     from("${rootDir}/build/curl-bin/${containerPythonAbi}/curl") {

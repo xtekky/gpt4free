@@ -8,8 +8,9 @@ chat.z.ai guest catalog, Gemini API backup catalog).
 from __future__ import annotations
 
 import importlib
+import os
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 glm_module = importlib.import_module("g4f.Provider.glm")
 duck_module = importlib.import_module("g4f.Provider.free.DuckDuckGo")
@@ -17,6 +18,7 @@ duck_module = importlib.import_module("g4f.Provider.free.DuckDuckGo")
 from g4f.Provider.free.DuckDuckGo import DuckDuckGo
 from g4f.Provider.free.Pollinations import Pollinations
 from g4f.Provider.glm import GLM
+from g4f.errors import MissingAuthError
 from g4f.Provider.needs_auth.GeminiPro import GeminiPro
 
 
@@ -46,7 +48,7 @@ class TestGLMModels(unittest.TestCase):
         self.assertIn(GLM.default_model, GLM.models)
         self.assertIn("GLM-5.4", GLM.models)
         self.assertEqual(GLM.model_aliases["GLM-5.4"], "glm-5.4")
-        self.assertEqual(GLM.model_aliases["GLM-5.3-Flash"], "x-preview-l")
+        self.assertEqual(GLM.model_aliases["GLM-5.3-Flash"], "glm-5.3-flash")
         self.assertNotIn("GLM-4.7", GLM.models)
 
     def test_flash_id_counts_as_glm5_for_thinking(self):
@@ -84,8 +86,69 @@ class TestGLMModels(unittest.TestCase):
             glm_module.requests, "get", side_effect=OSError("offline")
         ):
             models = GLM.get_models()
-        self.assertEqual(models, ["GLM-5.4", "GLM-5.3-Flash", "GLM-5.3", "GLM-5.2"])
+        self.assertEqual(models, ["GLM-5.4", "GLM-5.3-Flash", "GLM-5.3"])
         self.assertFalse(GLM.models_loaded)
+
+
+class TestGLMRequests(unittest.IsolatedAsyncioTestCase):
+    MESSAGES = [{"role": "user", "content": "hi"}]
+
+    async def collect(self, **kwargs):
+        return [c async for c in GLM.create_async_generator("GLM-5.3-Flash", self.MESSAGES, **kwargs)]
+
+    async def test_api_key_uses_the_official_api(self):
+        calls = []
+
+        async def official(model, messages, **kwargs):
+            calls.append((model, kwargs["api_key"]))
+            yield "ok"
+
+        with patch.object(glm_module.GLMApi, "create_async_generator", official), \
+             patch.object(glm_module.requests, "get", side_effect=AssertionError("web chat used")):
+            self.assertEqual(await self.collect(api_key="id.secret"), ["ok"])
+            with patch.dict(os.environ, {"GLM_API_KEY": "env.secret"}):
+                self.assertEqual(await self.collect(), ["ok"])
+        self.assertEqual(calls, [("glm-5.3-flash", "id.secret"), ("glm-5.3-flash", "env.secret")])
+
+    def test_web_and_g4f_tokens_are_not_official_keys(self):
+        for key in (None, "", "g4f_x", "gfs_x", "eyJ.eyJ.sig"):
+            self.assertFalse(GLM._is_official_key(key), key)
+        self.assertTrue(GLM._is_official_key("id.secret"))
+
+    async def test_captcha_demand_names_the_api_key(self):
+        class Response:
+            status = 200
+            ok = True
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                pass
+
+            async def json(self):
+                return {"id": "1"}
+
+            async def sse(self):
+                yield {"type": "chat:completion", "data": {
+                    "done": True, "error": {"code": "FRONTEND_CAPTCHA_REQUIRED"}}}
+
+        session = MagicMock()
+        session.get.return_value = session.post.return_value = Response()
+        context = MagicMock()
+        context.__aenter__ = AsyncMock(return_value=session)
+        context.__aexit__ = AsyncMock(return_value=False)
+        with patch.object(GLM, "models_loaded", True), \
+             patch.object(GLM, "api_key", "eyJ.eyJ.sig"), \
+             patch.dict(os.environ), \
+             patch.object(GLM, "_get_captcha_verify_param", AsyncMock(return_value="")), \
+             patch.object(glm_module, "raise_for_status", AsyncMock()), \
+             patch.object(glm_module, "StreamSession", return_value=context):
+            os.environ.pop("GLM_API_KEY", None)
+            with self.assertRaisesRegex(MissingAuthError, "GLM_API_KEY"):
+                await self.collect()
+        # One chat creation and one completion: no pointless retries.
+        self.assertEqual(session.post.call_count, 2)
 
 
 class TestDuckDuckGoModels(unittest.TestCase):
@@ -189,6 +252,7 @@ class TestPollinationsEndpoints(unittest.TestCase):
 
 
 __all__ = [
+    "TestGLMRequests",
     "TestGLMModels",
     "TestDuckDuckGoModels",
     "TestGeminiProAliases",
