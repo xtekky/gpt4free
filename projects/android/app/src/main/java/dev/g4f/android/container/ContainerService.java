@@ -473,8 +473,18 @@ public final class ContainerService extends Service {
         final String[] env = manager.prootEnv();
         TerminalSession session = TerminalSession.open(id, argv, env, 80, 24,
                 new TerminalSession.Callback() {
+                    // Shown in the log when a setup fails: PRoot's own errors
+                    // come before any script writes its log file.
+                    private String lastOutput = "";
+
                     @Override
                     public void onData(byte[] data) {
+                        if (label.endsWith("setup")) {
+                            String output = lastOutput
+                                    + new String(data, StandardCharsets.UTF_8);
+                            lastOutput = output.substring(
+                                    Math.max(0, output.length() - 2000));
+                        }
                         for (Listener listener : snapshotListeners()) {
                             listener.onTerminalData(id, data);
                         }
@@ -501,6 +511,9 @@ public final class ContainerService extends Service {
                             provisioningError = message;
                         }
                         Log.i(TAG, message);
+                        if (exitCode != 0 && !lastOutput.isEmpty()) {
+                            Log.w(TAG, "Last output of " + label + ":\n" + lastOutput);
+                        }
                         notifyProgress(message);
                         // A failed setup must not leave the UI saying
                         // "Provisioning…" forever. Show a retry hint instead.

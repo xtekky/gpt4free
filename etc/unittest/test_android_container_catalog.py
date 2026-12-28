@@ -217,6 +217,31 @@ class AndroidContainerCatalogTests(unittest.TestCase):
         self.assertEqual(workflow.count("env.DESKTOP_PREBUNDLE == 'true'"), 2)
         self.assertEqual(workflow.count('"$DESKTOP_PREBUNDLE" = true ]'), 2)
 
+    @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "needs a JDK")
+    def test_symlinks_to_parent_folders_are_extracted(self):
+        """They were all skipped, on x86_64 with them the dynamic loader."""
+        manager = (JAVA / "ContainerManager.java").read_text(encoding="utf-8")
+        start = manager.index("    private static List<String> pathSegments(")
+        functions = manager[start:manager.index("    private static void chmod(", start)]
+        cases = {
+            ("usr/lib64/ld.so", "../lib/x/ld.so"): "../lib/x/ld.so",
+            ("etc/os-release", "../usr/lib/os-release"): "../usr/lib/os-release",
+            ("bin", "usr/bin"): "usr/bin",
+            ("usr/bin/more", "/bin/more"): "../../bin/more",
+            ("a/b", "../../etc/passwd"): "null",
+        }
+        calls = "".join(f'System.out.println(relativeLink("{name}", "{link}"));'
+                        for name, link in cases)
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "Links.java"
+            source.write_text("import java.util.*;\nclass Links {\n" + functions
+                              + "public static void main(String[] a) {" + calls + "}}\n",
+                              encoding="utf-8")
+            subprocess.run(["javac", str(source)], check=True, capture_output=True)
+            output = subprocess.run(["java", "-cp", folder, "Links"], check=True,
+                                    capture_output=True, text=True).stdout
+        self.assertEqual(output.split("\n")[:-1], list(cases.values()))
+
     def test_app_falls_back_to_apt_without_the_desktop_overlay(self):
         manager = (JAVA / "ContainerManager.java").read_text(encoding="utf-8")
         download = manager.index("download(catalog.desktopPrebuilt, desktopArchive")

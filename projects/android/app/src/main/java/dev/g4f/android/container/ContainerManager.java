@@ -868,7 +868,11 @@ public final class ContainerManager {
                     // those would escape the rootfs, so store them as equivalent
                     // relative links inside the extracted tree.
                     String link = relativeLink(name, entry.getLinkName());
-                    if (link == null) continue;
+                    if (link == null) {
+                        Log.w("g4f-container", "Skipping symlink " + name
+                                + " -> " + entry.getLinkName());
+                        continue;
+                    }
                     target.getParentFile().mkdirs();
                     target.delete();
                     try {
@@ -988,15 +992,11 @@ public final class ContainerManager {
             return null;
         }
         List<String> linkDir = new ArrayList<>(linkPath.subList(0, linkPath.size() - 1));
-        List<String> target;
-        if (linkTarget.startsWith("/")) {
-            target = pathSegments(linkTarget);
-        } else {
-            List<String> relative = pathSegments(linkTarget);
-            if (relative == null) return null;
-            target = new ArrayList<>(linkDir);
-            target.addAll(relative);
-        }
+        // Resolve a relative target together with the link's directory: on its
+        // own, "../lib/x" looks like an escape, and all those links were lost
+        // (on x86_64 also usr/lib64/ld-linux-x86-64.so.2, so nothing started).
+        List<String> target = pathSegments(linkTarget.startsWith("/")
+                ? linkTarget : name + "/../" + linkTarget);
         if (target == null || target.isEmpty()) return null;
         int common = 0;
         while (common < linkDir.size() && common < target.size()
