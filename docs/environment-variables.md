@@ -53,6 +53,8 @@ default-on feature. The tables note which is which.
 | `G4F_HAR_LOG_DIR` | Directory for HAR request logs (debug mode) | `<cache>/request_logs` | `g4f/api/__init__.py` |
 | `G4F_HAR_LOG_MIN_STATUS` | Minimum response status saved as HAR; overrides the debug default | `400`, or `0` (all) in debug mode | `g4f/api/__init__.py` |
 | `G4F_STORE_REQUESTS` | `1`/`true`/`yes`/`on`: store every finished request+response as JSONL under `<cookies>/.requests/` (credentials are never written) | off | `g4f/tools/request_store.py` |
+| `G4F_LITELLM` | Mount the LiteLLM proxy (`g4f[litellm]`) on the API port, at `/litellm` and `/v1`; `0`/`false`/`no`/`off` keeps it off even when a config file exists | on if a config file is set or found, else off | `g4f/api/litellm_proxy.py` |
+| `G4F_LITELLM_CONFIG` | Path of the LiteLLM proxy YAML config; checked before `LITELLM_CONFIG` | `<config dir>/litellm.yaml` if it exists | `g4f/api/litellm_proxy.py` |
 | `G4F_MODEL_ALIASES` | JSON object mapping incoming model names to `model`, `Provider:model` or `{"provider": …, "model": …}` | — | `g4f/api/model_routing.py` |
 | `G4F_CLAUDE_FABLE_MODEL`, `G4F_CLAUDE_OPUS_MODEL`, `G4F_CLAUDE_SONNET_MODEL`, `G4F_CLAUDE_HAIKU_MODEL` | Model a Claude-Code tier name (fable/opus/sonnet/haiku) is routed to | — (config.yaml `claude_code:`) | `g4f/api/model_routing.py` |
 | `G4F_CLAUDE_FABLE_PROVIDER`, `G4F_CLAUDE_OPUS_PROVIDER`, `G4F_CLAUDE_SONNET_PROVIDER`, `G4F_CLAUDE_HAIKU_PROVIDER` | Provider for the matching tier model above | — | `g4f/api/model_routing.py` |

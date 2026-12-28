@@ -92,6 +92,10 @@ try:
 except ImportError:
     pass
 try:
+    from .test_litellm_proxy import *
+except ImportError:
+    pass
+try:
     from .test_sandbox_apps import *
 except ImportError:
     pass

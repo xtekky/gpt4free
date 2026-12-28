@@ -360,7 +360,10 @@ class SitesTest(unittest.TestCase):
                     return (answer if isinstance(answer, str) else json.dumps(answer)).encode(), StreamInfo()
             raise OSError("404")
 
-        with patch("g4f.tools.markitdown.download.download", download):
+        # The package exports a function of the same name, which hides the
+        # module from a dotted patch() target before Python 3.11.
+        module = sys.modules["g4f.tools.markitdown.download"]
+        with patch.object(module, "download", download):
             result = sites.site_to_markdown(url)
         return "" if result is None else str(result.text_content)
 
