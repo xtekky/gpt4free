@@ -91,6 +91,7 @@ PROVIDERS: dict[str, str] = {
 #: Exported and found by name, but left out of the provider lists.
 EXTRA_PROVIDERS: dict[str, str] = {
     "APIRoute": "extra.APIRoute",
+    "AinestraCloud": "extra.AinestraCloud",
     "AIHubMix": "extra.AIHubMix",
     "BlazeAPI": "extra.BlazeAPI",
     "Requesty": "extra.Requesty",
