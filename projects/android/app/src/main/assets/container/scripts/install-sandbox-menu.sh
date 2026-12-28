@@ -6,8 +6,8 @@
 # sandbox-cli itself already ships in /g4f-bin with every other bin/ script.
 # The entries Exec /usr/local/bin/sandbox-cli (same as the sandbox-desktop
 # Docker image), so the helpers are symlinked there. Idempotent: called by
-# provision-desktop.sh and by g4f-desktop when the menu is missing, so
-# desktops provisioned before the menu shipped pick it up on next start.
+# provision-desktop.sh and by g4f-desktop on every start, so existing
+# desktops pick up menu changes after an app update.
 set -eu
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
@@ -31,11 +31,18 @@ chmod 644 $DEST/usr/share/applications/g4f-sandbox-*.desktop \
     $DEST/usr/share/desktop-directories/g4f-sandbox-*.directory \
     $DEST/usr/share/icons/hicolor/scalable/apps/g4f-sandbox-*.svg
 
-# Per-tool vendor icons are fetched at Docker image build time
-# (bin/fetch-icons.py); the APK ships only the shared icons, so point the
-# entries at the shared glyph instead of a missing-icon placeholder.
-sed -i -E 's/^Icon=g4f-sandbox-[a-z0-9-]+$/Icon=g4f-sandbox-cli/; s/--icon=g4f-sandbox-[a-z0-9-]+/--icon=g4f-sandbox-cli/g' \
-    $DEST/usr/share/applications/g4f-sandbox-*.desktop
+# The APK ships only the shared icons; g4f-desktop downloads the per-tool
+# vendor icons (bin/fetch-icons.py) in the background. Until then, and for
+# tools without one, the shared glyph stands in under each entry's icon name.
+icons="$DEST/usr/share/icons/hicolor"
+for name in $(sed -n 's/^Icon=\(g4f-sandbox-[a-z0-9-]*\)$/\1/p' \
+        "$DEST"/usr/share/applications/g4f-sandbox-*.desktop | sort -u); do
+    if [ ! -e "$icons/scalable/apps/$name.svg" ] \
+            && [ ! -e "$icons/128x128/apps/$name.png" ]; then
+        cp "$icons/scalable/apps/g4f-sandbox-cli.svg" \
+            "$icons/scalable/apps/$name.svg"
+    fi
+done
 
 # The menu entries and sandbox-cli itself address helpers as
 # /usr/local/bin/<name>; in the container they live in /g4f-bin.

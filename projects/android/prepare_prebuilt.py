@@ -80,6 +80,7 @@ EXCLUDED_PREFIXES = (
 DESKTOP_EXCLUDED = ("usr/share/novnc/",)
 # What the app checks before it calls the desktop installed.
 DESKTOP_REQUIRED = ("usr/bin/Xvnc", "usr/bin/Xtigervnc", "usr/bin/startxfce4",
+                    "usr/bin/xfce4-terminal",
                     "usr/local/bin/g4f-desktop", "var/lib/dpkg/status")
 
 CA_PROFILE = """export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
@@ -129,6 +130,8 @@ def copy_desktop_files(context: Path) -> None:
     shutil.copy2(menu / "g4f-sandbox-cli.svg", target / "icons")
     shutil.copy2(REPO_ROOT / "docker/g4f.svg",
                  target / "icons/g4f-sandbox-applications.svg")
+    shutil.copy2(REPO_ROOT / "projects/remote-desktop/web/icon.svg",
+                 target / "icons/g4f-sandbox-remote-desktop.svg")
     shutil.copy2(REPO_ROOT / "bin/install-desktop.sh", context / "install-desktop.sh")
     os.chmod(context / "install-desktop.sh", 0o755)
 

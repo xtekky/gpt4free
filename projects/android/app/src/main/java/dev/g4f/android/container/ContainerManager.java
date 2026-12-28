@@ -50,6 +50,10 @@ public final class ContainerManager {
     private final File temp;
     private final File nativeLibraryDir;
     private final File installedMarker;
+    /** ContainerCatalog.runtimeFingerprint of the libraries in runtime. */
+    private final File runtimeStamp;
+    /** apkStamp() of the app whose scripts and helpers are in place. */
+    private final File appFilesStamp;
     private final String versionName;
 
     public ContainerManager(Context context) throws IOException, org.json.JSONException {
@@ -76,6 +80,8 @@ public final class ContainerManager {
                 ? nativeDir
                 : new File(this.context.getApplicationInfo().dataDir, "lib").getAbsolutePath());
         this.installedMarker = new File(base, ".installed-" + ASSETS_VERSION);
+        this.runtimeStamp = new File(base, ".runtime-stamp");
+        this.appFilesStamp = new File(base, ".app-files-stamp");
         base.mkdirs();
         downloads.mkdirs();
         rootfs.mkdirs();
@@ -133,22 +139,18 @@ public final class ContainerManager {
     }
 
     /** Why isInstalled() is false, or null when the container is installed.
-     *  The marker holds the catalog fingerprint of the install that
-     *  extracted rootfs/runtime. A marker from an older app version
-     *  (empty, or a different fingerprint after e.g. a libtalloc bump)
-     *  must not count as installed: the extracted libraries would no
-     *  longer match the PRoot shipped in the updated APK, and only
-     *  clearing app data used to recover from that. Naming the missing
-     *  piece keeps a broken install from looping on "install first". */
+     *  The marker's fingerprint is deliberately not compared: a container
+     *  from an older app version stays installed. Asking for Install after
+     *  an app update deleted everything the user had in the container;
+     *  updateAppFiles() refreshes the parts that belong to the app instead.
+     *  Naming the missing piece keeps a broken install from looping on
+     *  "install first". */
     public String installProblem() {
         if (!prootBinary().exists() || !prootLoader().exists()) {
             return "PRoot native libraries missing from the APK ("
                     + nativeLibraryDir + "); reinstall the full container APK";
         }
         if (!installedMarker.exists()) return "container not installed";
-        if (!catalog.fingerprint.equals(readStamp(installedMarker))) {
-            return "container outdated after app update — tap Install";
-        }
         if (!new File(rootfs, "bin/sh").exists()) {
             return "container shell missing (rootfs/bin/sh) — tap Install";
         }
@@ -198,11 +200,81 @@ public final class ContainerManager {
         }
     }
 
-    /** True when a previous install exists but predates this catalog. */
-    public boolean hasStaleInstall() {
-        return !isInstalled()
-                && (installedMarker.exists()
-                    || new File(rootfs, "bin/sh").exists());
+    /** True when the app was updated since its files were last put next to
+     *  the container, or when a library download is still outstanding. */
+    public boolean needsAppFilesUpdate() {
+        return isInstalled() && (!apkStamp().equals(readStamp(appFilesStamp))
+                || !runtimeIsCurrent());
+    }
+
+    /** Installs from before the runtime stamp are current when the whole
+     *  catalog is still the one they were made from. */
+    private boolean runtimeIsCurrent() {
+        String stamp = readStamp(runtimeStamp);
+        return stamp != null ? catalog.runtimeFingerprint.equals(stamp)
+                : catalog.fingerprint.equals(readStamp(installedMarker));
+    }
+
+    /** Bring an existing container up to date after an app update: scripts,
+     *  /g4f-bin helpers and PRoot's libraries. The Debian system (rootfs)
+     *  with the user's files and packages is never deleted or re-extracted.
+     *  Must run before any session starts. */
+    public void updateAppFiles(ProgressListener listener) throws Exception {
+        synchronized (ContainerManager.class) {
+            if (!needsAppFilesUpdate()) return;
+            listener.onProgress("Updating the container after the app update…");
+            if (!apkStamp().equals(readStamp(appFilesStamp))) {
+                // Overwrites file by file, so the .provisioned-* markers and
+                // logs in scripts survive.
+                copyAssetTree("container/scripts", scripts);
+                copyAssetTree("container/bin", binDir);
+                writeFile(appFilesStamp, apkStamp() + "\n");
+            }
+            if (!runtimeIsCurrent()) {
+                try {
+                    updateRuntime(listener);
+                } catch (IOException error) {
+                    // Offline, for example. The old libraries stay in place
+                    // and the next app start tries again.
+                    Log.w("g4f-container", "PRoot libraries not updated", error);
+                }
+            }
+        }
+    }
+
+    /** Replace PRoot's libraries only once the new ones are fully extracted. */
+    private void updateRuntime(ProgressListener listener) throws Exception {
+        File tallocDeb = new File(downloads, "libtalloc.deb");
+        File shmemDeb = new File(downloads, "libandroid-shmem.deb");
+        // No retries: the container must start without waiting for a network.
+        downloadOnce(catalog.libtalloc, tallocDeb, listener);
+        downloadOnce(catalog.libandroidShmem, shmemDeb, listener);
+        File fresh = new File(base, "runtime.new");
+        deleteRecursively(fresh);
+        fresh.mkdirs();
+        extractDeb(tallocDeb, fresh);
+        extractDeb(shmemDeb, fresh);
+        // Copied over the old tree by rename, so an interruption never leaves
+        // the container without libraries.
+        moveTree(fresh, runtime);
+        deleteRecursively(fresh);
+        writeFile(runtimeStamp, catalog.runtimeFingerprint + "\n");
+    }
+
+    /** Move every file and link of a tree over another one, replacing files
+     *  of the same name atomically and keeping the rest. */
+    private static void moveTree(File from, File to) throws IOException {
+        File[] children = from.listFiles();
+        if (children == null) throw new IOException("Cannot read " + from);
+        to.mkdirs();
+        for (File child : children) {
+            File target = new File(to, child.getName());
+            if (child.isDirectory() && !isSymbolicLink(child)) {
+                moveTree(child, target);
+            } else if (!child.renameTo(target)) {
+                throw new IOException("Could not replace " + target);
+            }
+        }
     }
 
     public boolean isDesktopInstalled() {
@@ -390,6 +462,8 @@ public final class ContainerManager {
             writeLaunchers();
             repairShellLink();
             clearStaleAptLists();
+            writeFile(runtimeStamp, catalog.runtimeFingerprint + "\n");
+            writeFile(appFilesStamp, apkStamp() + "\n");
             writeFile(installedMarker, catalog.fingerprint + "\n");
             // Never report ready for an install isInstalled() rejects:
             // that looped reinstall -> "install the container first".
@@ -414,6 +488,8 @@ public final class ContainerManager {
      *  break the reinstall that is supposed to replace them. */
     public void reset() {
         installedMarker.delete();
+        runtimeStamp.delete();
+        appFilesStamp.delete();
         deleteRecursively(rootfs);
         deleteRecursively(runtime);
         deleteRecursively(g4fSourceDir());

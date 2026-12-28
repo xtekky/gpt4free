@@ -33,7 +33,9 @@ class TestSharedDesktopInstaller(unittest.TestCase):
         text = android.read_text(encoding="utf-8")
         self.assertIn("/g4f-bin/install-desktop.sh", text)
         self.assertIn(
-            "G4F_DESKTOP_PACKAGES='xfce4 tigervnc-standalone-server novnc "
+            "G4F_DESKTOP_PACKAGES='xfce4 xfce4-terminal "
+            "librsvg2-common adwaita-icon-theme-legacy "
+            "tigervnc-standalone-server novnc "
             "dbus-x11 procps'", text
         )
         self.assertNotIn(" xterm'", text)
@@ -41,6 +43,17 @@ class TestSharedDesktopInstaller(unittest.TestCase):
                               / "main" / "assets" / "container" / "catalog.json")
                              .read_text(encoding="utf-8"))
         self.assertNotIn("xterm", catalog["g4f"]["desktop_packages"])
+        # xfce4 only recommends it, and XFCE hides every sandbox menu entry
+        # while the terminal they run in is missing.
+        self.assertIn("xfce4-terminal", catalog["g4f"]["desktop_packages"])
+        self.assertIn("Xvnc startxfce4 xfce4-terminal", text)
+        launcher = (android.parent / "g4f-desktop").read_text(encoding="utf-8")
+        self.assertIn("G4F_DESKTOP_PACKAGES='xfce4-terminal librsvg2-common "
+                      "adwaita-icon-theme-legacy'",
+                      launcher)
+        # Without the loader every SVG menu icon is a placeholder.
+        self.assertIn("librsvg2-common", catalog["g4f"]["desktop_packages"])
+        self.assertIn("/g4f-bin/fetch-icons.py", launcher)
 
         cli = (ROOT / "bin" / "sandbox-cli").read_text(encoding="utf-8")
         self.assertIn("/usr/local/bin/install-desktop.sh", cli)

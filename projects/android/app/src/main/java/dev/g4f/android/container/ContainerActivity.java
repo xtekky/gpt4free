@@ -1031,7 +1031,8 @@ public final class ContainerActivity extends Activity {
      *  A second tap while the files are installing or the setup script is
      *  still downloading CPython used to reset the rootfs and start over,
      *  which looks exactly like provisioning that never finishes. Block that
-     *  window and confirm an intentional reinstall of a ready container. */
+     *  window and confirm every reinstall that deletes an existing container,
+     *  also a broken one. */
     private void confirmInstall(final boolean withDesktop) {
         if (!bound || service == null) {
             Toast.makeText(this, "Container service is not ready yet", Toast.LENGTH_SHORT).show();
@@ -1043,12 +1044,13 @@ public final class ContainerActivity extends Activity {
                     Toast.LENGTH_LONG).show();
             return;
         }
-        if (service.isReady()) {
+        if (service.hasContainer()) {
             new AlertDialog.Builder(this)
                     .setTitle("Reinstall container?")
                     .setMessage("This deletes the current Debian container, the g4f-go Python "
-                            + "runtime and all installed packages, then downloads and provisions "
-                            + "everything again. Continue?")
+                            + "runtime, all installed packages and all files in it, then downloads "
+                            + "and provisions everything again. It is not needed after an app "
+                            + "update. Continue?")
                     .setNegativeButton("Cancel", null)
                     .setPositiveButton("Reinstall", (dialog, which) -> {
                         if (bound && service != null) service.install(withDesktop);

@@ -10,11 +10,14 @@ log "installing XFCE, TigerVNC and noVNC"
 # One installer is shared with the Polli sandbox bootstrap. The Android run
 # needs dpkg/apt repair and resolver rewrites (prepare_prebuilt.py turns them
 # off: Docker owns /etc/resolv.conf there), then overlays the branded noVNC
-# UI that ships with the app.
+# UI that ships with the app. xfce4 only recommends xfce4-terminal, but every
+# sandbox menu entry runs in it and XFCE hides entries it cannot execute.
+# librsvg2-common (also just a recommendation) lets GTK load the SVG icons;
+# adwaita-icon-theme-legacy has the stock Settings/Accessories/System icons.
 G4F_DESKTOP_REPAIR="${G4F_DESKTOP_REPAIR:-1}" \
-G4F_DESKTOP_PACKAGES='xfce4 tigervnc-standalone-server novnc dbus-x11 procps' \
+G4F_DESKTOP_PACKAGES='xfce4 xfce4-terminal librsvg2-common adwaita-icon-theme-legacy tigervnc-standalone-server novnc dbus-x11 procps' \
 G4F_DESKTOP_NOVNC_ASSETS=/g4f-scripts/novnc \
-G4F_DESKTOP_BINARIES='Xvnc startxfce4' \
+G4F_DESKTOP_BINARIES='Xvnc startxfce4 xfce4-terminal' \
     /g4f-bin/install-desktop.sh
 
 log "writing desktop launcher"
@@ -30,7 +33,7 @@ sh /g4f-scripts/install-sandbox-menu.sh
 
 # Never write the marker (and exit 0) without the binaries the app
 # checks for; that combination read as "Desktop setup failed (exit 0)".
-for binary in Xvnc startxfce4; do
+for binary in Xvnc startxfce4 xfce4-terminal; do
     if ! command -v "$binary" >/dev/null 2>&1; then
         log "desktop provisioning incomplete: $binary missing"
         exit 1

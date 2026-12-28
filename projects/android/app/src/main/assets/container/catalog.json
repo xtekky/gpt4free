@@ -277,8 +277,8 @@
     "prebuilt": {
       "url": "asset:container/prebuilt-tgz/g4f-trixie-overlay-v4.tgz",
       "version": "v4",
-      "sha256": "3fa7a24e5783efaa0a10b27083380dfb752fd3c8b241da5eaea22abe1ff7b3f5",
-      "bytes": 133452366
+      "sha256": "0a2f10ef61a65fc9143e54ab123690f20ead41817a9bf45ff40135a89f8d314d",
+      "bytes": 131727272
     },
     "prebuilt_build": {
       "url": "asset:container/prebuilt-tgz/g4f-trixie-overlay-v4.tgz",
@@ -307,6 +307,9 @@
     ],
     "desktop_packages": [
       "xfce4",
+      "xfce4-terminal",
+      "librsvg2-common",
+      "adwaita-icon-theme-legacy",
       "tigervnc-standalone-server",
       "novnc",
       "dbus-x11",

@@ -76,6 +76,8 @@ public final class ContainerService extends Service {
     private ContainerManager manager;
     private PowerManager.WakeLock wakeLock;
     private volatile boolean installing;
+    /** Refreshing the app's own files next to an existing container. */
+    private volatile boolean updatingAppFiles;
     private volatile boolean servicesStopped;
     private volatile String provisioningError;
     /** The running "setup" session installs the desktop too. */
@@ -142,8 +144,42 @@ public final class ContainerService extends Service {
 
     /** Bring up the API and Desktop when an already-provisioned app reconnects. */
     public void autoStartIfReady() {
-        if (manager == null || !manager.isInstalled() || !manager.isProvisioned()) return;
-        if (installing || isProvisioningRunning() || servicesStopped) return;
+        if (manager == null || !manager.isInstalled()) return;
+        if (installing || isProvisioningRunning()) return;
+        if (!hasSessions() && manager.needsAppFilesUpdate()) {
+            updateAppFilesThenStart();
+            return;
+        }
+        startProvisionedServices();
+    }
+
+    private boolean hasSessions() {
+        synchronized (sessions) {
+            return !sessions.isEmpty();
+        }
+    }
+
+    /** After an app update the container is kept; only the app's own files
+     *  around it are refreshed. Problems must not keep it from starting. */
+    private void updateAppFilesThenStart() {
+        updatingAppFiles = true;
+        notifyState(stateText());
+        executor.execute(() -> {
+            try {
+                manager.updateAppFiles(this::notifyProgress);
+            } catch (Exception error) {
+                Log.e(TAG, "Could not refresh the app files", error);
+                notifyProgress("Container update incomplete: " + error.getMessage());
+            } finally {
+                updatingAppFiles = false;
+                notifyState(stateText());
+            }
+            startProvisionedServices();
+        });
+    }
+
+    private void startProvisionedServices() {
+        if (!manager.isProvisioned() || servicesStopped) return;
         try {
             manager.writeLaunchers();
         } catch (Exception error) {
@@ -159,6 +195,7 @@ public final class ContainerService extends Service {
     public String stateText() {
         if (manager == null) return "Container unavailable";
         if (installing) return "Installing container…";
+        if (updatingAppFiles) return "Updating container…";
         if (!manager.isInstalled()) return notInstalledMessage();
         if (provisioningError != null) return provisioningError;
         if (!manager.isProvisioned()) return "Provisioning gpt4free…";
@@ -179,6 +216,12 @@ public final class ContainerService extends Service {
     public boolean isReady() {
         return manager != null && manager.isInstalled() && manager.isProvisioned()
                 && !isBusy();
+    }
+
+    /** True when Install would delete a container that was already set up,
+     *  even if something currently keeps it from being ready. */
+    public boolean hasContainer() {
+        return manager != null && manager.isProvisioned();
     }
 
     /** Download and extract the filesystem. Runs off the main thread. */
@@ -637,6 +680,7 @@ public final class ContainerService extends Service {
     }
 
     private boolean isProvisioningRunning() {
+        if (updatingAppFiles) return true;
         synchronized (sessions) {
             return sessionLabels.containsValue("setup")
                     || sessionLabels.containsValue("desktop-setup");

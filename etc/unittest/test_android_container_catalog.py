@@ -400,7 +400,7 @@ class AndroidContainerCatalogTests(unittest.TestCase):
         self.assertTrue(installer.startswith("#!/bin/sh"))
         for needle in ("/g4f-scripts/sandbox-menu", "/usr/share/applications",
                        "/usr/share/desktop-directories",
-                       "Icon=g4f-sandbox-cli", "/g4f-bin/sandbox-*",
+                       "g4f-sandbox-cli.svg", "/g4f-bin/sandbox-*",
                        "patch-xfce-menu.py"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, installer)
@@ -477,29 +477,48 @@ class AndroidContainerCatalogTests(unittest.TestCase):
             with self.subTest(needle=needle):
                 self.assertIn(needle, service)
         for needle in ("private void confirmInstall(final boolean withDesktop)",
-                       "if (service.isBusy())", "if (service.isReady())",
+                       "if (service.isBusy())", "if (service.hasContainer())",
                        "Reinstall container?",
                        "confirmInstall(desktopCheckBox.isChecked())"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, activity)
 
-    def test_update_invalidates_stale_container(self):
-        # After an app update that bumped catalog assets (e.g. libtalloc),
-        # the old marker still counted as installed, so the stale extracted
-        # libraries were reused and only clear-data recovered. The marker
-        # now holds the catalog fingerprint and reset clears stale state.
+    def test_update_keeps_existing_container(self):
+        # An app update that bumped catalog assets used to report the
+        # container as outdated and ask for Install, which deleted all of the
+        # user's files and tools. The container now stays installed; only the
+        # app's own files next to the rootfs are refreshed.
         catalog = (JAVA / "ContainerCatalog.java").read_text(encoding="utf-8")
         manager = (JAVA / "ContainerManager.java").read_text(encoding="utf-8")
         service = (JAVA / "ContainerService.java").read_text(encoding="utf-8")
         self.assertIn("public final String fingerprint;", catalog)
         self.assertIn("fingerprint(rootfs, proot, libtalloc, libandroidShmem,",
                       catalog)
-        self.assertIn("catalog.fingerprint.equals(readStamp(installedMarker))",
-                      manager)
+        problem = manager.split("public String installProblem() {", 1)[1]
+        problem = problem.split("\n    }\n", 1)[0]
+        self.assertNotIn("ingerprint", problem)
+        self.assertNotIn("outdated after app update", manager)
+
+        update = manager.split("public void updateAppFiles(", 1)[1]
+        update = update.split("private static void moveTree(", 1)[0]
+        for needle in ('copyAssetTree("container/scripts", scripts);',
+                       'copyAssetTree("container/bin", binDir);',
+                       "downloadOnce(catalog.libtalloc, tallocDeb, listener);",
+                       "moveTree(fresh, runtime);"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, update)
+        for forbidden in ("reset()", "deleteRecursively(rootfs)",
+                          "deleteRecursively(scripts)",
+                          "deleteRecursively(runtime)", "extractTarGz("):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, update)
+        # The library stamp decides whether an update must replace them.
+        self.assertIn("runtimeFingerprint = fingerprint(libtalloc, libandroidShmem);",
+                      catalog)
+        self.assertIn("manager.updateAppFiles(this::notifyProgress);", service)
+        self.assertIn("if (updatingAppFiles) return true;", service)
         self.assertIn('writeFile(installedMarker, catalog.fingerprint + "\\n");',
                       manager)
-        self.assertIn("public boolean hasStaleInstall()", manager)
-        self.assertIn("container outdated after app update", manager)
         for needle in ("deleteRecursively(downloads);",
                        "deleteRecursively(scripts);",
                        "deleteRecursively(binDir);",
@@ -1334,7 +1353,7 @@ class DesktopExitTest(unittest.TestCase):
             self.assertIn(needle, installer)
         provision = (ASSETS / "scripts" / "provision-desktop.sh").read_text(
             encoding="utf-8")
-        self.assertIn("G4F_DESKTOP_BINARIES='Xvnc startxfce4'", provision)
+        self.assertIn("G4F_DESKTOP_BINARIES='Xvnc startxfce4 xfce4-terminal'", provision)
         # Marker is written only after the binary check.
         self.assertLess(provision.index("desktop provisioning incomplete"),
                         provision.index(".provisioned-desktop"))
@@ -1404,7 +1423,7 @@ class DesktopExitTest(unittest.TestCase):
         # real file and recreated the link on top of it as a self-loop;
         # Xvnc died with "libbrotlidec.so.1 ... Error 40" (ELOOP). Only
         # the parent may be canonicalized, and containers extracted by
-        # the old code must be invalidated via the format version.
+        # the old code stay distinguishable via the format version.
         manager = (JAVA / "ContainerManager.java").read_text(encoding="utf-8")
         catalog = (JAVA / "ContainerCatalog.java").read_text(encoding="utf-8")
         self.assertIn("Canonicalize only the parent", manager)
