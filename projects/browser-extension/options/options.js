@@ -19,6 +19,19 @@ async function init() {
   loadModelOptions();
   refreshCdpUI();
   initTracking();
+  if (!await engineInstalled()) {
+    $("#engine [value=browser]").disabled = settings.engine !== "browser";
+    $("#engine-hint").textContent = "To run g4f in this browser, build it first: python etc/web/build.py --extension";
+  }
+}
+
+/** The engine is not in the repository: etc/web/build.py --extension. */
+async function engineInstalled() {
+  try {
+    return (await fetch(chrome.runtime.getURL("engine/g4f.mjs"))).ok;
+  } catch {
+    return false;
+  }
 }
 
 /* ---------------- CDP bridge (browser as provider) ---------------- */
@@ -54,6 +67,7 @@ async function toggleCdp() {
 /* ---------------- form ---------------- */
 
 function fillForm() {
+  $("#engine").value = settings.engine;
   $("#server-url").value = settings.serverUrl;
   $("#api-key").value = settings.apiKey;
   $("#model").value = settings.model;
@@ -92,6 +106,7 @@ function renderQuickActions() {
 
 function collectForm() {
   return {
+    engine: $("#engine").value,
     serverUrl: $("#server-url").value.trim(),
     apiKey: $("#api-key").value.trim(),
     model: $("#model").value,
@@ -138,6 +153,7 @@ function wireEvents() {
     result.className = "conn-result";
     // Save URL/key first so the background uses fresh values.
     settings = await saveSettings({
+      engine: $("#engine").value,
       serverUrl: $("#server-url").value.trim(),
       apiKey: $("#api-key").value.trim(),
     });

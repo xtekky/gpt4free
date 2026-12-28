@@ -42,8 +42,12 @@
     "clipboardWrite",
     "downloads",
     "debugger",
+    "offscreen",
     "tabs"
   ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
   "optional_permissions": [],
   "host_permissions": [
     "https://g4f.space/*",

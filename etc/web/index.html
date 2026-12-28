@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>NAME</title>
+<pre id="output"></pre>
+<script type="module">
+  import createProgram from "./NAME.mjs";
+  import { start } from "./python.mjs";
+  const output = document.getElementById("output");
+  const print = text => { output.textContent += text + "\n"; };
+  try { // ?arg=one&arg=two is sys.argv[1:]
+    const args = new URLSearchParams(location.search).getAll("arg");
+    const { exited } = await start(createProgram, { args, print, printErr: print });
+    document.body.dataset.exit = await exited;
+  } catch (error) {
+    print(error);
+    document.body.dataset.exit = "error";
+  }
+</script>

@@ -1,0 +1,114 @@
+// Runs the built Worker in workerd against a fake OpenAI-compatible upstream.
+// MF_ROOT: folder with miniflare installed; BUILD: folder with g4f.mjs/.wasm (default: dist).
+import { createRequire } from "node:module";
+import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const { Miniflare, convertV4MiniflareOptions, Response } =
+  createRequire(resolve(process.env.MF_ROOT || ".", "package.json"))("miniflare");
+const here = import.meta.dirname;
+const build = resolve(process.env.BUILD || join(here, "dist"));
+const root = mkdtempSync(join(tmpdir(), "g4f-worker-"));
+for (const name of ["entry.mjs", "sockets.mjs"]) cpSync(join(here, name), join(root, name));
+for (const name of ["g4f.mjs", "g4f.wasm"]) cpSync(join(build, name), join(root, name));
+
+// g4f reads its list of remote providers from g4f.dev.
+const list = readFileSync(resolve(process.env.PROVIDERS || join(here, "../../g4f.dev/dist/js/providers.json")));
+
+const seen = [];
+const pause = ms => new Promise(done => setTimeout(done, ms));
+async function upstream(request) {
+  const text = await request.text();
+  seen.push(`${request.method} ${request.url}`);
+  await pause(50);
+  if (request.url === "https://g4f.dev/dist/js/providers.json") {
+    return new Response(list, { headers: { "content-type": "application/json" } });
+  }
+  // The Custom provider's own address; g4f ignores base_url in a request.
+  if (!request.url.startsWith("http://localhost:8080/v1")) return new Response("{}", { status: 404 });
+  if (request.method === "GET") return Response.json({ object: "list", data: [{ id: "m" }] });
+  const body = JSON.parse(text);
+  if (body.model === "bad") return Response.json({ error: { message: "slow down" } }, { status: 429 });
+  const answer = `echo ${body.messages.at(-1).content}`;
+  if (!body.stream) return Response.json({
+    id: "1", object: "chat.completion", model: "m",
+    choices: [{ index: 0, message: { role: "assistant", content: answer }, finish_reason: "stop" }],
+    usage: { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 }
+  });
+  const events = answer.split(" ").map(word => ({ id: "1", object: "chat.completion.chunk", model: "m",
+    choices: [{ index: 0, delta: { content: `${word} ` }, finish_reason: null }] }));
+  events.push({ id: "1", choices: [{ index: 0, delta: {}, finish_reason: "stop" }] });
+  return new Response(events.map(e => `data: ${JSON.stringify(e)}\n\n`).join("") + "data: [DONE]\n\n",
+    { headers: { "content-type": "text/event-stream" } });
+}
+
+const worker = new Miniflare(convertV4MiniflareOptions({
+  host: "127.0.0.1", compatibilityDate: "2026-12-01", cf: {}, modulesRoot: root,
+  modules: ["entry.mjs", "g4f.mjs", "sockets.mjs", "g4f.wasm"].map(name => ({
+    type: name.endsWith(".wasm") ? "CompiledWasm" : "ESModule", path: join(root, name) })),
+  durableObjects: { SERVER: { className: "Server", useSQLite: true } },
+  outboundService: upstream
+}));
+
+let failures = 0;
+function check(name, ok, detail = "") {
+  if (!ok) failures++;
+  console.log(`${ok ? "PASS" : "FAIL"}: ${name}${detail ? ` (${detail})` : ""}`);
+}
+async function get(path, init) {
+  const started = performance.now();
+  try {
+    const response = await Promise.race([worker.dispatchFetch(`http://x${path}`, init),
+      pause(60000).then(() => { throw new Error("no answer in 60 s"); })]);
+    return { status: response.status, text: await response.text(), ms: Math.round(performance.now() - started) };
+  } catch (error) {
+    return { status: 0, text: String(error), ms: Math.round(performance.now() - started) };
+  }
+}
+const chat = (content, { stream = false, model = "m" } = {}) => get("/v1/chat/completions", {
+  method: "POST", headers: { "content-type": "application/json", authorization: "Bearer k" },
+  body: JSON.stringify({ model, provider: "Custom", api_key: "k", stream,
+    messages: [{ role: "user", content }] })
+});
+function words(text) {
+  return text.split("\n").filter(line => line.startsWith("data: {")).map(line => JSON.parse(line.slice(6)))
+    .map(event => event.choices?.[0]?.delta?.content || "").join("").trim();
+}
+const brief = r => `${r.status}, ${r.ms} ms${process.env.VERBOSE ? `: ${r.text.slice(0, 300)}` : ""}`;
+
+try {
+  const first = await get("/v1/models");
+  check("server starts and lists models", first.status === 200 && JSON.parse(first.text).data.length > 5, brief(first));
+  const providers = await get("/v1/providers");
+  check("providers", providers.status === 200, brief(providers));
+  const missing = await get("/v1/nothing-here");
+  check("unknown path is a 404", missing.status === 404, brief(missing));
+  const invalid = await get("/v1/chat/completions", { method: "POST",
+    headers: { "content-type": "application/json" }, body: "{}" });
+  check("invalid request is a 422", invalid.status === 422, brief(invalid));
+  const plain = await chat("hello wörld");
+  check("chat", plain.status === 200 && JSON.parse(plain.text).choices[0].message.content === "echo hello wörld", brief(plain));
+  const stream = await chat("one two three", { stream: true });
+  check("streamed chat", stream.status === 200 && words(stream.text) === "echo one two three", brief(stream));
+  const limited = await chat("x", { model: "bad" });
+  check("upstream 429 is passed on", limited.status === 429, brief(limited));
+  const count = Number(process.env.COUNT || 100);
+  let wrong = 0, slowest = 0;
+  for (let start = 0; start < count; start += 10) {
+    const batch = await Promise.all(Array.from({ length: 10 }, (_, i) => {
+      const text = `n${start + i} ok`;
+      return chat(text, { stream: i % 2 === 0 }).then(r => {
+        slowest = Math.max(slowest, r.ms);
+        const got = i % 2 === 0 ? words(r.text) : (r.status === 200 && JSON.parse(r.text).choices[0].message.content);
+        if (r.status !== 200 || got !== `echo ${text}`) wrong++;
+      }).catch(() => { wrong++; });
+    }));
+  }
+  check(`${count} chats, 10 at a time`, wrong === 0, `${wrong} wrong, slowest ${slowest} ms`);
+  if (process.env.VERBOSE) console.log([...new Set(seen)].join("\n"));
+} finally {
+  await worker.dispose();
+  rmSync(root, { recursive: true, force: true });
+}
+process.exit(failures ? 1 : 0);

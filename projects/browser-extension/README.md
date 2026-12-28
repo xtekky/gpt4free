@@ -20,6 +20,8 @@ context, image generation, quick actions — with all conversations stored
   Summarize. The prompt is injected straight into the embedded chat.
 - 🧩 **CDP bridge** — let a local g4f server drive this browser as a provider
   (optional, off by default)
+- 🐍 **g4f in the browser** — run g4f itself in the extension, without a server
+  (experimental, see below)
 - **ChatGPT history import** — opt in under Account tracking, then open or
   reload a signed-in `chatgpt.com` tab. The extension imports non-archived
   conversations, checks for updates every 10 minutes while the tab is open,
@@ -43,6 +45,34 @@ context, image generation, quick actions — with all conversations stored
    To point it at your own server, open the chat's settings (gear icon inside
    the embedded chat) or use the extension options to configure the lite chat's
    server URL (e.g. `http://localhost:1337` from `python -m g4f --port 1337`).
+
+## g4f in the browser
+
+With *Where g4f runs: In this browser* in the settings, the extension needs no
+server: the g4f API server, compiled from Python to WebAssembly, runs in an
+offscreen document and answers the lite chat, the popup and the settings page.
+
+The engine is not in the repository or in the released zip. Build it with
+`python etc/web/build.py --extension` (see [etc/web](../../etc/web/README.md))
+and reload the extension. Needs Chrome 137 or newer.
+
+Providers do not allow requests from other sites (CORS). So each request is
+made from a background tab of the *same origin*, over the DevTools protocol
+(`chrome.debugger`):
+
+- The tab shows an empty page which the extension answers itself; none of the
+  site's code is loaded. It is closed after a minute without requests.
+- The request carries the headers g4f chose (`Origin`, `Referer`, `Cookie`),
+  but the user agent of your browser. Without a `Cookie` from g4f, **the
+  cookies you have on that site are sent**, as if you had opened it.
+- When Cloudflare asks for a browser check, the real site is opened in front
+  until the check is passed, and the request is repeated.
+- Chrome shows "started debugging this browser" meanwhile. Cancelling that
+  ends the running requests.
+
+Only the extension's own pages can use this; websites cannot. Providers that
+need WebSockets, a browser of their own or another thread do not work, and
+g4f's files (cookies, caches) are lost when the browser is closed.
 
 ## How it fits together
 
@@ -69,8 +99,12 @@ browser-extension/
 │   ├── storage.js           chrome.storage wrappers (settings + conversations)
 │   ├── g4f-client.js        /v1/models, /v1/chat/completions (SSE), /v1/images/generations
 │   ├── cdp-agent.js         Optional browser-as-provider bridge (chrome.debugger)
+│   ├── engine.js            g4f in this browser: starts engine/ and sends it requests
+│   ├── page-fetch.js        Requests without CORS from a tab of the same origin (CDP)
+│   ├── port-fetch.js        fetch() over a chrome.runtime port
 │   ├── markdown.js          Dependency-free markdown renderer
 │   └── ui.js                Toasts, copy buttons, spinner
+├── engine/                  g4f as WebAssembly (offscreen document; built separately)
 ├── popup/                   Toolbar popup (quick actions, mini chat → side panel)
 ├── sidepanel/               Dual-mode panel (embedded g4f.dev chat + native lite chat)
 ├── options/                 Settings page (server, chat defaults, quick actions, CDP)
@@ -93,8 +127,11 @@ flowchart LR
 
 ## Development
 
-No build step — plain ES modules. Reload the extension after edits
+No build step — plain ES modules (except the optional `engine/`). Reload the extension after edits
 (`chrome://extensions` → ↻). Icons are regenerated with PIL (see `bin/`).
+
+`tests/engine-smoke.mjs` runs the extension in Chrome (Puppeteer) against fake
+sites, and chats through g4f when `engine/` is built.
 
 ## Roadmap
 

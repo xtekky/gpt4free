@@ -20,6 +20,15 @@
       <h2>Server</h2>
 
       <div class="field">
+        <label for="engine">Where g4f runs</label>
+        <select id="engine">
+          <option value="server">On a server</option>
+          <option value="browser">In this browser (experimental, Chrome 137+)</option>
+        </select>
+        <p id="engine-hint" class="hint">In this browser, g4f needs no server. It sends its requests from background tabs of the providers' sites, with the cookies you have there; Chrome shows that the extension is debugging the browser. The side panel uses the lite chat.</p>
+      </div>
+
+      <div class="field">
         <label for="server-url">Server URL</label>
         <input id="server-url" type="url" placeholder="https://g4f.space" />
         <p class="hint">Defaults to the public <code>https://g4f.space</code> instance. For a local server run <code>python -m g4f --port 1337</code> and enter <code>http://localhost:1337</code>.</p>
