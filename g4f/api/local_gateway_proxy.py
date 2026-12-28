@@ -81,6 +81,15 @@ def _encoded_path(scope: Any, path: str, prefix: str = "") -> str:
     return quote(path, safe="/:@!$&'()*+,;=~")
 
 
+def raw_query(scope: Any) -> str:
+    """Return the query as the client sent it.
+
+    Starlette rebuilds ``request.url`` from the decoded path, so a "%3F" or
+    "%23" in the path ends up in (or cuts off) ``request.url.query``.
+    """
+    return (scope.get("query_string") or b"").decode("latin-1")
+
+
 def websocket_url(root_url: str, path: str, query: str = "") -> str:
     """Turn an HTTP root URL plus path into the matching WebSocket URL."""
     parsed = urlsplit(root_url)
@@ -165,8 +174,9 @@ class LocalGatewayProxy:
         encoded_path = _encoded_path(request.scope, path, self.prefix)
         target_path = f"{self.target_prefix}/{encoded_path}" if path else (self.target_prefix or "")
         target_url = f"{root_url}{target_path}" if target_path else f"{root_url}/"
-        if request.url.query:
-            target_url = f"{target_url}?{request.url.query}"
+        query = raw_query(request.scope)
+        if query:
+            target_url = f"{target_url}?{query}"
 
         body = await request.body()
         if len(body) > _MAX_BODY_SIZE:
@@ -260,7 +270,7 @@ class LocalGatewayProxy:
         root_url = self.root_url()
         encoded_path = _encoded_path(websocket.scope, path, self.prefix)
         target_path = f"{self.target_prefix}/{encoded_path}" if path else (self.target_prefix or "")
-        target_url = websocket_url(root_url, target_path, websocket.url.query)
+        target_url = websocket_url(root_url, target_path, raw_query(websocket.scope))
 
         subprotocols = [
             value.strip()

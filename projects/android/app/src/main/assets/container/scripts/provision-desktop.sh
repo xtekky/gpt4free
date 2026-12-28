@@ -8,9 +8,10 @@ log() { echo "[g4f-desktop] $*"; }
 
 log "installing XFCE, TigerVNC and noVNC"
 # One installer is shared with the Polli sandbox bootstrap. The Android run
-# needs dpkg/apt repair and resolver rewrites, then overlays the branded noVNC
+# needs dpkg/apt repair and resolver rewrites (prepare_prebuilt.py turns them
+# off: Docker owns /etc/resolv.conf there), then overlays the branded noVNC
 # UI that ships with the app.
-G4F_DESKTOP_REPAIR=1 \
+G4F_DESKTOP_REPAIR="${G4F_DESKTOP_REPAIR:-1}" \
 G4F_DESKTOP_PACKAGES='xfce4 tigervnc-standalone-server novnc dbus-x11 procps' \
 G4F_DESKTOP_NOVNC_ASSETS=/g4f-scripts/novnc \
 G4F_DESKTOP_BINARIES='Xvnc startxfce4' \

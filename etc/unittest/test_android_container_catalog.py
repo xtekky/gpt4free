@@ -201,6 +201,69 @@ class AndroidContainerCatalogTests(unittest.TestCase):
         self.assertIn("/releases/download/", desktop["url"])
         self.assertNotIn("/latest/download/", desktop["url"])
 
+    def test_release_builds_and_publishes_the_desktop_overlay(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        prebundle = workflow[workflow.index("  build-android-prebundle:"):
+                             workflow.index("  build-android:")]
+        # Same run as the base overlay: it replaces the dpkg database.
+        for needle in ('--desktop-url "$RELEASE_URL/$DESKTOP_FILE"',
+                       'name: android-desktop-prebundle'):
+            self.assertIn(needle, prebundle)
+        release = workflow[workflow.index("  create-release:"):]
+        self.assertIn("name: android-desktop-prebundle", release)
+        self.assertIn("cp -v ./release/android-desktop/*.tgz ./release/flat/\n", release)
+
+    def test_app_falls_back_to_apt_without_the_desktop_overlay(self):
+        manager = (JAVA / "ContainerManager.java").read_text(encoding="utf-8")
+        download = manager.index("download(catalog.desktopPrebuilt, desktopArchive")
+        self.assertIn("desktopPrebuilt = false;", manager[download:download + 700])
+        catalog = (JAVA / "ContainerCatalog.java").read_text(encoding="utf-8")
+        # Fits only the bundled overlay, and its URL changes every release:
+        # that must not invalidate containers.
+        self.assertIn("(prebuilt == null || g4f.isNull(\"desktop_prebuilt\"))", catalog)
+        self.assertRegex(catalog, r"libandroidShmem,\s+prebuilt, null\);")
+
+    def test_pinning_replaces_a_desktop_overlay_of_another_build(self):
+        import sys
+        sys.path.insert(0, str(ANDROID_PROJECT))
+        try:
+            import prepare_prebuilt
+        finally:
+            sys.path.remove(str(ANDROID_PROJECT))
+        config = self.catalog["g4f"]["prebuilt_build"]
+        asset = {"sha256": "0" * 64, "bytes": 1}
+        desktop = {"url": "https://example.invalid/d.tgz", "sha256": "1" * 64, "bytes": 2}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "catalog.json"
+            path.write_text(json.dumps(self.catalog), encoding="utf-8")
+            for value in (desktop, None):
+                prepare_prebuilt.pin_catalog(path, config, asset, "arm64-v8a", value)
+                pinned = json.loads(path.read_text(encoding="utf-8"))["g4f"]
+                self.assertEqual(pinned["desktop_prebuilt"], value)
+                self.assertEqual(pinned["prebuilt"]["sha256"], asset["sha256"])
+
+    def test_chat_accepts_shared_files(self):
+        manifest = (ANDROID_PROJECT / "app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
+        chat = manifest[manifest.index('android:name=".MainActivity"'):]
+        chat = chat[:chat.index("</activity>")]
+        self.assertRegex(chat, r'(?s)action\.SEND"[^<]*/>\s*<action[^>]*SEND_MULTIPLE"'
+                               r'.*?mimeType="\*/\*"')
+        shared = (JAVA.parent / "SharedFiles.java").read_text(encoding="utf-8")
+        # Other apps must not make us upload our own private files, and the
+        # page's change handler would import settings from a shared .json.
+        self.assertIn("SCHEME_CONTENT.equals(uri.getScheme())", shared)
+        self.assertIn('authority.startsWith(context.getPackageName() + ".")', shared)
+        self.assertIn("imports(files[0])", shared)
+
+    def test_container_only_gets_the_download_folder(self):
+        manager = (JAVA / "ContainerManager.java").read_text(encoding="utf-8")
+        self.assertNotIn('argv.add("/sdcard")', manager)
+        self.assertIn("if (!DownloadsAccess.granted(context)", manager)
+        access = (JAVA / "DownloadsAccess.java").read_text(encoding="utf-8")
+        self.assertIn('CONTAINER_PATH = "/sdcard/Download"', access)
+        manifest = (ANDROID_PROJECT / "app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
+        self.assertIn("android.permission.MANAGE_EXTERNAL_STORAGE", manifest)
+
     def test_novnc_release_is_pinned_and_branded_at_build_time(self):
         novnc = self.catalog["runtime"]["novnc"]
         self.assertRegex(novnc["version"], r"^\d+\.\d+\.\d+$")
@@ -254,7 +317,7 @@ class AndroidContainerCatalogTests(unittest.TestCase):
                                   "sudo git procps nano"],
             "provision-desktop.sh": ["xfce4", "dbus-x11", "procps",
                                      "cp /g4f-scripts/g4f-desktop",
-                                     "G4F_DESKTOP_REPAIR=1",
+                                     'G4F_DESKTOP_REPAIR="${G4F_DESKTOP_REPAIR:-1}"',
                                      "G4F_DESKTOP_NOVNC_ASSETS=/g4f-scripts/novnc",
                                      "/g4f-bin/install-desktop.sh"],
             "g4f-desktop": ["Xvnc :1", "dbus-run-session -- startxfce4",
@@ -982,7 +1045,7 @@ class AndroidContainerCatalogTests(unittest.TestCase):
         prebundle = workflow[workflow.index("  build-android-prebundle:"):
                              workflow.index("  build-android:")]
         for needle in ('runs-on: ubuntu-24.04-arm',
-                       'needs: build-g4f-go',
+                       'needs: [prepare, build-g4f-go]',
                        'uses: docker/setup-buildx-action@',
                        'name: Download g4f-go executables',
                        'name: g4f-go',
@@ -1212,6 +1275,23 @@ if __name__ == "__main__":
 
 
 class DesktopExitTest(unittest.TestCase):
+    def test_desktop_check_follows_links_inside_the_rootfs(self):
+        # Debian: /usr/bin/Xvnc -> /etc/alternatives/Xvnc. File.exists()
+        # looked for that on the phone and always said "Xvnc missing".
+        manager = (JAVA / "ContainerManager.java").read_text(encoding="utf-8")
+        for binary in ("Xvnc", "startxfce4"):
+            self.assertIn(f'existsInRootfs(rootfs, "usr/bin/{binary}")', manager)
+            self.assertNotIn(f'new File(rootfs, "usr/bin/{binary}")', manager)
+        # A failed desktop is reported when "setup" installed it, too.
+        service = (JAVA / "ContainerService.java").read_text(encoding="utf-8")
+        self.assertIn("setupWithDesktop && !manager.isDesktopInstalled()", service)
+        self.assertEqual(service.count("reportDesktopProblem(exitCode);"), 2)
+
+    def test_x86_64_container_gets_x86_64_g4f_go(self):
+        gradle = (REPO / "projects" / "android" / "app" / "build.gradle").read_text(encoding="utf-8")
+        self.assertIn('? "g4f-go/dist/linux-amd64/g4f-go" : "g4f-go/dist/linux-arm64/g4f-go"', gradle)
+        self.assertIn('from("${rootDir}/../../${containerG4fGo}")', gradle)
+
     def test_desktop_setup_exit_zero_without_binaries_is_not_success(self):
         # Device report: "Desktop setup failed (exit 0)". apt exits 0
         # with "already the newest version" when the dpkg database says

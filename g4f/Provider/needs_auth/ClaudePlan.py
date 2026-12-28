@@ -27,13 +27,17 @@ import base64
 import json
 import os
 import shutil
+import subprocess
 import tempfile
+import threading
+import time
 from typing import Any, Optional, NoReturn, cast
 
 from ...typing import AsyncResult, Messages, MediaListType
 from ...errors import MissingAuthError, MissingRequirementsError, RateLimitError, ResponseError
 from ...providers.response import FinishReason, Reasoning, Usage, ProviderInfo, ToolCalls
 from ...image import to_bytes, is_data_an_media
+from ... import debug
 from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
 from ..helper import format_prompt, get_system_prompt, to_string
 
@@ -51,6 +55,10 @@ STOP_REASONS = {
 #: its tools to Claude as ``mcp__<server>__<tool>``.
 TOOL_SERVER = "g4f"
 TOOL_PREFIX = f"mcp__{TOOL_SERVER}__"
+
+#: Seconds to wait for the CLI's model list, and before asking again after a failure.
+MODELS_TIMEOUT = 15
+MODELS_RETRY_DELAY = 300
 
 
 class ToolServer:
@@ -212,6 +220,40 @@ def _cli_env() -> dict[str, Any]:
     return env
 
 
+def _fetch_cli_models(cli: str) -> list[dict[str, Any]]:
+    """Models the CLI offers for the signed-in plan.  The ``initialize``
+    control request returns them without sending a prompt."""
+    request = {"type": "control_request", "request_id": "models", "request": {"subtype": "initialize"}}
+    with tempfile.TemporaryDirectory(prefix="g4f-claude-") as workdir:
+        proc = subprocess.run(
+            [
+                cli, "-p",
+                "--input-format", "stream-json",
+                "--output-format", "stream-json",
+                "--verbose",
+                "--no-session-persistence",
+                "--tools", "",
+                "--strict-mcp-config",
+                "--setting-sources", "",
+            ],
+            input=(json.dumps(request) + "\n").encode(),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            cwd=workdir,
+            env=_cli_env(),
+            timeout=MODELS_TIMEOUT,
+        )
+    for line in proc.stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and event.get("type") == "control_response":
+            models = ((event.get("response") or {}).get("response") or {}).get("models") or []
+            return [model for model in models if isinstance(model, dict)]
+    return []
+
+
 class ClaudePlan(AsyncGeneratorProvider, ProviderModelMixin):
     label = "Claude (Pro/Max plan via Claude Code)"
     url = "https://claude.ai"
@@ -224,18 +266,18 @@ class ClaudePlan(AsyncGeneratorProvider, ProviderModelMixin):
     supports_system_message = True
     supports_message_history = True
 
-    default_model = "claude-sonnet-5-5"
+    default_model = "claude-sonnet-5-6"
     default_vision_model = default_model
     models = [
-        "claude-opus-5-5",
-        "claude-sonnet-5-5",
+        "claude-opus-5-6",
+        "claude-sonnet-5-6",
         "claude-haiku-5-5",
         "claude-fable-5-2",
     ]
     vision_models = models
     model_aliases = {
-        "opus": "claude-opus-5-5",
-        "sonnet": "claude-sonnet-5-5",
+        "opus": "claude-opus-5-6",
+        "sonnet": "claude-sonnet-5-6",
         "haiku": "claude-haiku-5-5",
         "fable": "claude-fable-5-2",
     }
@@ -243,11 +285,52 @@ class ClaudePlan(AsyncGeneratorProvider, ProviderModelMixin):
     #: Last rate-limit report from the CLI (plan usage windows), for get_quota.
     rate_limit_info: dict[str, Any] = {}
 
+    _models_lock = threading.Lock()
+    _models_retry_at: float = 0
+
     @classmethod
     def get_models(cls, **kwargs: Any) -> list[str]:
-        if get_cli_path() and not cls.live:
+        """The CLI's own model list, read once per process.  The built-in
+        list stays in place while the CLI can't provide one."""
+        cli = get_cli_path()
+        if not cli:
+            return cls.models
+        if not cls.live:
             cls.live += 1
+        if not cls.models_loaded:
+            with cls._models_lock:
+                if not cls.models_loaded and time.monotonic() >= cls._models_retry_at:
+                    cls._load_models(cli)
         return cls.models
+
+    @classmethod
+    def _load_models(cls, cli: str) -> None:
+        models: list[str] = []
+        aliases: dict[str, str] = {}
+        try:
+            for entry in _fetch_cli_models(cli):
+                # Older models the CLI tucks away under "more models".
+                if entry.get("overflow"):
+                    continue
+                value = entry.get("value")
+                model = entry.get("resolvedModel") or value
+                if not model or model == "default":
+                    continue
+                if model not in models:
+                    models.append(model)
+                if value and value not in ("default", model):
+                    aliases[value] = model
+        except (OSError, subprocess.SubprocessError) as e:
+            debug.error(f"ClaudePlan: could not list models: {type(e).__name__}: {e}")
+        if not models:
+            cls._models_retry_at = time.monotonic() + MODELS_RETRY_DELAY
+            debug.log("ClaudePlan: no model list from the CLI, using the built-in one")
+            return
+        cls.models = models
+        cls.vision_models = models
+        cls.model_aliases = {**cls.model_aliases, **aliases}
+        cls.models_loaded = True
+        debug.log(f"ClaudePlan: {len(models)} models from the CLI")
 
     @classmethod
     async def get_auth_status(cls) -> dict[str, Any]:
@@ -275,7 +358,7 @@ class ClaudePlan(AsyncGeneratorProvider, ProviderModelMixin):
             "logged_in": status.get("loggedIn", False),
             "auth_method": status.get("authMethod"),
             "plan": status.get("subscriptionType") or status.get("planTier"),
-            "rate_limit": cls.rate_limit_info,
+            "rate_limit": cls.rate_limit_info
         }
 
     @staticmethod
@@ -317,6 +400,8 @@ class ClaudePlan(AsyncGeneratorProvider, ProviderModelMixin):
                 f"Claude Code CLI not found. Install it ({cls.login_url}) and run 'claude auth login', "
                 "or set CLAUDE_CLI_PATH."
             )
+        # The first call runs the CLI, so keep it off the event loop.
+        await asyncio.to_thread(cls.get_models)
         model = cls.get_model(model) if model else cls.default_model
         system = get_system_prompt(messages) or DEFAULT_SYSTEM_PROMPT
         tool_server = ToolServer((tools or []) if tool_choice != "none" else [])
@@ -338,6 +423,10 @@ class ClaudePlan(AsyncGeneratorProvider, ProviderModelMixin):
         if reasoning_effort in ("low", "medium", "high", "xhigh", "max"):
             args += ["--effort", reasoning_effort]
         request = json.dumps(cls._user_message(messages, media or [])) + "\n"
+        debug.log(
+            f"ClaudePlan: starting Claude Code CLI (model={model}, "
+            f"client tools={len(tool_server.tools)}, timeout={timeout}s)"
+        )
 
         if not tool_server.tools:
             async for chunk in cls._run(args, request, timeout):
@@ -354,6 +443,7 @@ class ClaudePlan(AsyncGeneratorProvider, ProviderModelMixin):
     @classmethod
     async def _run(cls, args: list[Any], request: str, timeout: int) -> AsyncResult:
         with tempfile.TemporaryDirectory(prefix="g4f-claude-") as workdir:
+            debug.log(f"ClaudePlan: launching CLI at {args[0]}")
             proc = await asyncio.create_subprocess_exec(
                 *args,
                 stdin=asyncio.subprocess.PIPE,
@@ -363,6 +453,7 @@ class ClaudePlan(AsyncGeneratorProvider, ProviderModelMixin):
                 env=_cli_env(),
                 limit=64 * 1024 * 1024,
             )
+            debug.log(f"ClaudePlan: CLI started (pid={proc.pid})")
             stdin = proc.stdin
             if stdin is None:
                 raise RuntimeError("Claude Code CLI stdin is not available")
@@ -394,9 +485,11 @@ class ClaudePlan(AsyncGeneratorProvider, ProviderModelMixin):
             try:
                 event = json.loads(line)
             except json.JSONDecodeError:
+                debug.log("ClaudePlan: ignored malformed CLI event")
                 continue
             kind = event.get("type")
             if kind == "system" and event.get("subtype") == "init":
+                debug.log(f"ClaudePlan: CLI initialized (model={event.get('model')})")
                 yield ProviderInfo(**cls.get_dict(), model=event.get("model"))
             elif kind == "stream_event":
                 inner = event.get("event", {})
@@ -421,6 +514,7 @@ class ClaudePlan(AsyncGeneratorProvider, ProviderModelMixin):
                         inner.get("delta", {}).get("stop_reason") == "tool_use":
                     # Claude asked for client tools: hand them over before
                     # the CLI tries to run them.
+                    debug.log(f"ClaudePlan: handing off {len(tool_calls)} client tool call(s)")
                     yield ToolCalls([
                         cls._tool_call(block, "".join(tool_inputs.get(index, [])))
                         for index, block in tool_calls
@@ -439,21 +533,32 @@ class ClaudePlan(AsyncGeneratorProvider, ProviderModelMixin):
                     if block.get("type") == "tool_use" and block.get("name", "").startswith(TOOL_PREFIX)
                 ]
                 if calls:
+                    debug.log(f"ClaudePlan: handing off {len(calls)} client tool call(s)")
                     yield ToolCalls(calls)
                     yield FinishReason("tool_calls")
                     return
             elif kind == "rate_limit_event":
                 cls.rate_limit_info = event.get("rate_limit_info", {})
+                debug.log(f"ClaudePlan: updated plan rate limits: {cls.rate_limit_info!r}")
             elif kind == "result" or "total_cost_usd" in event:
                 result = event
+            else:
+                debug.log(f"ClaudePlan: unhandled CLI event {kind!r}")
         await proc.wait()
+        debug.log(f"ClaudePlan: CLI exited with code {proc.returncode}")
 
         if result is None:
             stderr = (await stderr_pipe.read()).decode(errors="replace").strip()
+            debug.error(
+                f"ClaudePlan: CLI returned no result "
+                f"(stderr available={bool(stderr)}, exit code={proc.returncode})"
+            )
             cls._raise(stderr or f"Claude Code CLI exited with code {proc.returncode}")
         assert result is not None
         if result.get("is_error") or result.get("subtype", "success") != "success":
+            debug.error(f"ClaudePlan: CLI reported an error (subtype={result.get('subtype', 'error')!r})")
             cls._raise(str(result.get("result") or result.get("errors") or result.get("subtype")))
+        debug.log(f"ClaudePlan: completed (stop_reason={result.get('stop_reason')!r})")
         usage = result.get("usage")
         if isinstance(usage, dict):
             # The CLI's prompt is cached, so most input tokens are cache reads/writes.
@@ -465,6 +570,7 @@ class ClaudePlan(AsyncGeneratorProvider, ProviderModelMixin):
                 int(usage.get(k) or 0)
                 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
             )
+            debug.log(f"ClaudePlan: token usage: {usage_data!r}")
             yield Usage(**usage_data)
         yield FinishReason(STOP_REASONS.get(result.get("stop_reason") or "", "stop"))
 

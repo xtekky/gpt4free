@@ -216,19 +216,41 @@ public final class ContainerManager {
      *  a no-op (dpkg database present, binaries missing) exited 0 and
      *  read as "Desktop setup failed (exit 0)". Naming the missing
      *  piece makes that state actionable instead of contradictory.
-     *  File.exists() follows symlinks, so a broken/looping link counts
+     *  Links are followed inside the rootfs: a broken/looping link counts
      *  as missing here exactly as it would fail to exec. */
     public String desktopInstallProblem() {
         if (!new File(scripts, ".provisioned-desktop").exists()) {
             return "desktop not provisioned";
         }
-        if (!new File(rootfs, "usr/bin/Xvnc").exists()) {
+        if (!existsInRootfs(rootfs, "usr/bin/Xvnc")) {
             return "Xvnc missing (rootfs/usr/bin/Xvnc)";
         }
-        if (!new File(rootfs, "usr/bin/startxfce4").exists()) {
+        if (!existsInRootfs(rootfs, "usr/bin/startxfce4")) {
             return "startxfce4 missing (rootfs/usr/bin/startxfce4)";
         }
         return null;
+    }
+
+    /** Like File.exists(), but absolute links start at the rootfs.
+     *  Debian's alternatives are absolute links (Xvnc ->
+     *  /etc/alternatives/Xvnc -> /usr/bin/Xtigervnc). File.exists() looked
+     *  for /etc/alternatives on the phone, so every desktop installed by
+     *  apt was reported as "Desktop setup incomplete: Xvnc missing". */
+    static boolean existsInRootfs(File rootfs, String path) {
+        for (int links = 0; links < 20; links++) {
+            File file = new File(rootfs, path);
+            if (!isSymbolicLink(file)) return file.exists();
+            String target;
+            try {
+                target = Os.readlink(file.getAbsolutePath());
+            } catch (Exception e) {
+                return false;
+            }
+            int slash = path.lastIndexOf('/');
+            path = target.startsWith("/") || slash < 0
+                    ? target : path.substring(0, slash + 1) + target;
+        }
+        return false; // a loop
     }
 
     /** Last lines of the desktop session log, for error messages. */
@@ -311,7 +333,15 @@ public final class ContainerManager {
             if (desktopPrebuilt) {
                 listener.onProgress("Downloading prebuilt desktop overlay (" +
                         (catalog.desktopPrebuilt.bytes / (1024 * 1024)) + " MB)");
-                download(catalog.desktopPrebuilt, desktopArchive, listener);
+                try {
+                    download(catalog.desktopPrebuilt, desktopArchive, listener);
+                } catch (IOException error) {
+                    // The service installs the desktop with apt instead.
+                    Log.w("g4f-container", "Desktop overlay unavailable", error);
+                    listener.onProgress("Prebuilt desktop unavailable ("
+                            + error.getMessage() + "); installing it with apt");
+                    desktopPrebuilt = false;
+                }
             }
 
             listener.onProgress("Extracting Debian rootfs");
@@ -349,6 +379,7 @@ public final class ContainerManager {
             if (desktopPrebuilt) {
                 listener.onProgress("Extracting prebuilt desktop overlay");
                 extractTarGz(desktopArchive, rootfs, "");
+                desktopArchive.delete();
                 installNovncAssets();
                 writeFile(desktopMarker, "desktop provisioning complete\n");
             } else {
@@ -398,6 +429,22 @@ public final class ContainerManager {
         temp.mkdirs();
     }
 
+    /** The phone's Download folder, once the user allowed it. Nothing else of
+     *  the shared storage: the permission covers photos and documents too. */
+    private void bindDownloads(List<String> argv) {
+        File folder = DownloadsAccess.folder();
+        if (!DownloadsAccess.granted(context) || !folder.isDirectory()) return;
+        argv.add("-b");
+        argv.add(folder.getAbsolutePath() + ":" + DownloadsAccess.CONTAINER_PATH);
+        // Also ~/Downloads, unless that would hide files the user has there.
+        File home = new File(rootfs, "root/Downloads");
+        String[] entries = home.list();
+        if (entries == null || entries.length == 0) {
+            argv.add("-b");
+            argv.add(folder.getAbsolutePath() + ":/root/Downloads");
+        }
+    }
+
     /** Build the argv used to launch PRoot with a command inside Debian. */
     public String[] prootArgv(String shellCommand) {
         List<String> argv = new ArrayList<>();
@@ -412,8 +459,7 @@ public final class ContainerManager {
         argv.add("/proc");
         argv.add("-b");
         argv.add("/sys");
-        argv.add("-b");
-        argv.add("/sdcard");
+        bindDownloads(argv);
         argv.add("-b");
         argv.add(g4fSourceDir().getAbsolutePath() + ":/g4f-src");
         argv.add("-b");
@@ -583,6 +629,7 @@ public final class ContainerManager {
                           ProgressListener listener) throws Exception {
         HttpURLConnection connection = null;
         InputStream source;
+        String verb = asset.url.startsWith("asset:") ? "Bundled " : "Downloaded ";
         // The v3 prebundle is generated into the APK assets at build time, so
         // installing it must not require a second multi-megabyte download.
         if (asset.url.startsWith("asset:")) {
@@ -619,7 +666,7 @@ public final class ContainerManager {
                     digest.update(buffer, 0, count);
                     total += count;
                     if (asset.bytes > 0 && total % (4 * 1024 * 1024) < buffer.length) {
-                        listener.onProgress("Bundled " + (total / (1024 * 1024)) + "/" +
+                        listener.onProgress(verb + (total / (1024 * 1024)) + "/" +
                                 (asset.bytes / (1024 * 1024)) + " MB");
                     }
                 }

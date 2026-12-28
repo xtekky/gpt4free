@@ -140,6 +140,7 @@ from g4f.providers.any_model_map import (
 )
 from g4f.config import AppConfig as AppConfig
 from .disconnect import AbortableWSGIMiddleware, ClientDisconnect, TaskIterator, run_until_disconnect
+from .local_gateway_proxy import raw_query
 from .model_routing import resolve_model
 from .color_probe import answer_color_probe, probe_completion, probe_stream_chunks
 from g4f.client.factory import AbstractClientFactory
@@ -1528,7 +1529,7 @@ class Api:
         """Load a page and convert it to Markdown, or return an error response."""
         # FastAPI strips the query string from the {url:path} parameter,
         # so re-attach it from the incoming request when present.
-        query_string = request.url.query
+        query_string = raw_query(request.scope)
         if query_string:
             url = f"{url}{'&' if '?' in url else '?'}{query_string}"
         if not url.startswith(("http://", "https://")):
@@ -3517,7 +3518,8 @@ class Api:
                 return ErrorResponse.from_message(
                     "Request body too large", HTTP_413_CONTENT_TOO_LARGE
                 )
-            target_url = f"{path}?{request.url.query}" if request.url.query else path
+            query = raw_query(request.scope)
+            target_url = f"{path}?{query}" if query else path
             try:
                 target_host = (urlsplit(target_url).hostname or "").lower()
             except ValueError:
