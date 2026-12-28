@@ -242,6 +242,28 @@ class AndroidContainerCatalogTests(unittest.TestCase):
                 self.assertEqual(pinned["desktop_prebuilt"], value)
                 self.assertEqual(pinned["prebuilt"]["sha256"], asset["sha256"])
 
+    def test_chat_accepts_shared_files(self):
+        manifest = (ANDROID_PROJECT / "app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
+        chat = manifest[manifest.index('android:name=".MainActivity"'):]
+        chat = chat[:chat.index("</activity>")]
+        self.assertRegex(chat, r'(?s)action\.SEND"[^<]*/>\s*<action[^>]*SEND_MULTIPLE"'
+                               r'.*?mimeType="\*/\*"')
+        shared = (JAVA.parent / "SharedFiles.java").read_text(encoding="utf-8")
+        # Other apps must not make us upload our own private files, and the
+        # page's change handler would import settings from a shared .json.
+        self.assertIn("SCHEME_CONTENT.equals(uri.getScheme())", shared)
+        self.assertIn('authority.startsWith(context.getPackageName() + ".")', shared)
+        self.assertIn("imports(files[0])", shared)
+
+    def test_container_only_gets_the_download_folder(self):
+        manager = (JAVA / "ContainerManager.java").read_text(encoding="utf-8")
+        self.assertNotIn('argv.add("/sdcard")', manager)
+        self.assertIn("if (!DownloadsAccess.granted(context)", manager)
+        access = (JAVA / "DownloadsAccess.java").read_text(encoding="utf-8")
+        self.assertIn('CONTAINER_PATH = "/sdcard/Download"', access)
+        manifest = (ANDROID_PROJECT / "app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
+        self.assertIn("android.permission.MANAGE_EXTERNAL_STORAGE", manifest)
+
     def test_novnc_release_is_pinned_and_branded_at_build_time(self):
         novnc = self.catalog["runtime"]["novnc"]
         self.assertRegex(novnc["version"], r"^\d+\.\d+\.\d+$")

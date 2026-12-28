@@ -429,6 +429,22 @@ public final class ContainerManager {
         temp.mkdirs();
     }
 
+    /** The phone's Download folder, once the user allowed it. Nothing else of
+     *  the shared storage: the permission covers photos and documents too. */
+    private void bindDownloads(List<String> argv) {
+        File folder = DownloadsAccess.folder();
+        if (!DownloadsAccess.granted(context) || !folder.isDirectory()) return;
+        argv.add("-b");
+        argv.add(folder.getAbsolutePath() + ":" + DownloadsAccess.CONTAINER_PATH);
+        // Also ~/Downloads, unless that would hide files the user has there.
+        File home = new File(rootfs, "root/Downloads");
+        String[] entries = home.list();
+        if (entries == null || entries.length == 0) {
+            argv.add("-b");
+            argv.add(folder.getAbsolutePath() + ":/root/Downloads");
+        }
+    }
+
     /** Build the argv used to launch PRoot with a command inside Debian. */
     public String[] prootArgv(String shellCommand) {
         List<String> argv = new ArrayList<>();
@@ -443,8 +459,7 @@ public final class ContainerManager {
         argv.add("/proc");
         argv.add("-b");
         argv.add("/sys");
-        argv.add("-b");
-        argv.add("/sdcard");
+        bindDownloads(argv);
         argv.add("-b");
         argv.add(g4fSourceDir().getAbsolutePath() + ":/g4f-src");
         argv.add("-b");

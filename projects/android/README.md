@@ -313,6 +313,13 @@ the CDN. Remote g4f.dev pages never probe local ports.
   (`ACTION_SEND`) and an **Open with G4F Chat** target for http/https links
   (`ACTION_VIEW` + `BROWSABLE`) in Chrome's long-press link menu; shared text or
   the link URL is sent to the chat as a prompt
+- **Shared files**: files of any type can be shared to **Ask G4F** (`ACTION_SEND` and
+  `ACTION_SEND_MULTIPLE`, up to 100 MB each). They are attached to the Classic chat like
+  files picked with the paperclip; text shared with them becomes a draft
+- **Download folder**: **Downloads** in the container toolbar asks for access and then
+  mounts the phone's Download folder at `/sdcard/Download` and `~/Downloads` in new
+  terminals. Android 11+ only has "All files access" for that; the container still gets
+  no other folder of the shared storage
 - **Terminal selection**: the Android floating selection menu offers Copy / Paste /
   Select all, with draggable system-styled handles; terminal text uses regular monospace
 

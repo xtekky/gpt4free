@@ -11,6 +11,10 @@
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <!-- The phone's Download folder in the container, only after the user
+         allows it (see DownloadsAccess). -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -45,6 +49,7 @@
         android:icon="@mipmap/ic_launcher"
         android:theme="@style/Theme.G4F"
         android:usesCleartextTraffic="true"
+        android:requestLegacyExternalStorage="true"
         android:hardwareAccelerated="true">
 
         <!-- Master switch for WebView remote debugging (DevTools socket
@@ -88,6 +93,14 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
                 <data android:mimeType="text/html" />
+            </intent-filter>
+            <!-- Files of any type from other apps' Share menus are attached
+                 to the chat (see SharedFiles). -->
+            <intent-filter android:label="Ask G4F">
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
             </intent-filter>
             <!-- "Open with G4F Chat" in Chrome's link/long-press context menu
                  and in the link resolver of other apps. -->
