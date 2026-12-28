@@ -106,6 +106,8 @@ function wireEvents() {
   });
 
   $("#open-panel").addEventListener("click", () => openPanel());
+  getSettings().then(({ engine }) => { $("#open-logs").hidden = engine !== "browser"; });
+  $("#open-logs").addEventListener("click", () => chrome.tabs.create({ url: chrome.runtime.getURL("logs/logs.html") }));
   $("#open-options").addEventListener("click", () => chrome.runtime.openOptionsPage());
 }
 

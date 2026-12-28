@@ -70,6 +70,9 @@ made from a background tab of the *same origin*, over the DevTools protocol
 - Chrome shows "started debugging this browser" meanwhile. Cancelling that
   ends the running requests.
 
+The **Logs** page (`>_` in the side panel and popup, or in the settings) shows
+the server's output and every request to a provider, without its query string.
+
 Only the extension's own pages can use this; websites cannot. Providers that
 need WebSockets, a browser of their own or another thread do not work, and
 g4f's files (cookies, caches) are lost when the browser is closed.
@@ -105,6 +108,7 @@ browser-extension/
 │   ├── markdown.js          Dependency-free markdown renderer
 │   └── ui.js                Toasts, copy buttons, spinner
 ├── engine/                  g4f as WebAssembly (offscreen document; built separately)
+├── logs/                    Terminal with the logs of g4f in this browser
 ├── popup/                   Toolbar popup (quick actions, mini chat → side panel)
 ├── sidepanel/               Dual-mode panel (embedded g4f.dev chat + native lite chat)
 ├── options/                 Settings page (server, chat defaults, quick actions, CDP)

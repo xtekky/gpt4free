@@ -201,6 +201,18 @@ try {
       assert.equal(answer.text.trim(), "echo one two wörld");
       assert.ok(answer.pieces >= 3);
     });
+    await check("the log terminal shows server and requests in color", async () => {
+      const logs = await browser.newPage();
+      await logs.goto(`chrome-extension://${id}/logs/logs.html`);
+      const row = (text) => logs.waitForFunction((text) => [...document.querySelectorAll(".line")]
+        .find((line) => line.textContent.includes(text))?.innerHTML, { timeout: 10000 }, text).then((handle) => handle.jsonValue());
+      assert.match(await row(`POST ${origin}/v1/chat/completions 200`), /c-magenta">POST.*c-cyan">http.*c-green">200/);
+      await row("Starting g4f");
+      await chat("live line");
+      assert.match(await row("/chat/completions"), /c-/);
+      if (process.env.SCREENSHOT) await logs.screenshot({ path: process.env.SCREENSHOT });
+      await logs.close();
+    });
     await check("a stopped service worker comes back", async () => {
       const tabs = () => options.evaluate(async () => (await chrome.tabs.query({ url: "http://localhost/*" })).length);
       const before = await tabs();

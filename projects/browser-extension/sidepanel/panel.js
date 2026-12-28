@@ -168,6 +168,8 @@ function wireEmbedBridge() {
     else setMode("embed");
   });
   $("#open-options").addEventListener("click", () => chrome.runtime.openOptionsPage());
+  $("#open-logs").hidden = settings.engine !== "browser"; // a server has its own
+  $("#open-logs").addEventListener("click", () => chrome.tabs.create({ url: chrome.runtime.getURL("logs/logs.html") }));
   $("#open-options-native").addEventListener("click", () => chrome.runtime.openOptionsPage());
 
   // Surface load failures (offline / blocked) without blocking the UI.

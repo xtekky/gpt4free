@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>g4f logs</title>
+  <link rel="stylesheet" href="logs.css" />
+</head>
+<body>
+  <header>
+    <strong>g4f logs</strong>
+    <span id="status" role="status"></span>
+    <input id="filter" type="search" placeholder="Filter…" aria-label="Filter" />
+    <label><input id="errors" type="checkbox" /> Problems only</label>
+    <button id="copy">Copy</button>
+    <button id="clear">Clear</button>
+  </header>
+  <main id="terminal" tabindex="0"></main>
+  <button id="follow" hidden>↓ New lines</button>
+  <script type="module" src="logs.js"></script>
+</body>
+</html>
