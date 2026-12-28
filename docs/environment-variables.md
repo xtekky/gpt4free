@@ -131,7 +131,6 @@ default-on feature. The tables note which is which.
 | `G4F_AGENT_ACTIVITY_WINDOW` | Seconds a background session may stay quiet before consumers stop waiting | `300` | `g4f/Provider/free/AgentTools.py` |
 | `G4F_AGENT_ORIGIN` | Origin string recorded on background agent sessions | — | `g4f/Provider/free/AgentTools.py` |
 | `G4F_SERVER` | g4f server URL for `g4f harness` | `http://localhost:1337` | `g4f/harness.py` |
-| `G4F_HARNESS_TOOLS` | Default `--tools` mode for `g4f harness` (`g4f`, `sandbox` or `native`) | `g4f` | `g4f/harness.py` |
 
 Sandbox detection also treats the *presence* of `container`,
 `KUBERNETES_SERVICE_HOST`, `SNAP`, `SNAP_NAME` or `FLATPAK_ID` as a sandbox
@@ -319,7 +318,6 @@ Settings file, which wins over the shared `G4F_MODEL`/`G4F_PROVIDER`/
 | `G4F_SANDBOX_MITM_DIR` | mitmproxy CA/state directory for the sandbox proxy | `~/.config/g4f-sandbox/mitmproxy` | `bin/sandbox-cli` |
 | `G4F_SANDBOX_SETTINGS_BIN` | Path of the `sandbox-settings` editor script | next to `sandbox-cli`, else `PATH` | `bin/sandbox-cli` |
 | `G4F_API_BASE_URL` | g4f API base URL (with `/v1`) the launchers point tools at | detected `http://127.0.0.1:{8080,9090}/v1`, else `http://127.0.0.1:8080/v1` | `bin/sandbox-cli`, `bin/sandbox-settings` |
-| `G4F_OPENCODE_TOOLS` | OpenCode tool mode: `g4f` (server MCP), `sandbox` (server `/mcp`) or `native` (OpenCode's own tools) | `g4f` | `bin/sandbox-cli` |
 | `G4F_BIN_DIR` | Directory whose commands make up the container command inventory | `/g4f-bin` | `bin/sandbox-cli` |
 | `G4F_DOCS_DIR` | Cache directory of the `sandbox-docs` page renderer | `~/.cache/g4f-docs` | `bin/sandbox-docs` |
 | `G4F_DOCS_TTL` | Seconds before a cached docs page is fetched again (`0` always refreshes) | `86400` | `bin/sandbox-docs` |
@@ -369,6 +367,9 @@ and `G4F_MEDIA_PROVIDER` are documented above.
 
 | Variable | Purpose | Default | Read in |
 | --- | --- | --- | --- |
+| `G4F_SPEECH_ENGINE` | Speech recognition for audio files and videos: `whisper` (local, needs `faster-whisper`), `google` (sends the audio to Google) or `none` | `whisper` if installed, else `google` | `g4f/tools/markitdown/speech.py` |
+| `G4F_WHISPER_MODEL` | Model for `faster-whisper` | `base` | `g4f/tools/markitdown/speech.py` |
+| `GOOGLE_SPEECH_API_KEY` | Own key for the Google speech service | public Chromium key | `g4f/tools/markitdown/speech.py` |
 | `ANONDROP_URL` | AnonDrop base URL | `https://anondrop.io` | `tools/anondrop.py` |
 | `ANONDROP_KEY` | AnonDrop account key (explicit argument wins, then this, then the key file) | key file | `tools/anondrop.py` |
 | `ANONDROP_KEY_FILE` | Path of the stored AnonDrop account key | `$XDG_CONFIG_HOME/anondrop/key` or `~/.config/anondrop/key` | `tools/anondrop.py` |
@@ -378,7 +379,7 @@ and `G4F_MEDIA_PROVIDER` are documented above.
 | `G4F_BRIDGE_BENCH` | Any value: enables the bridge worker's `bench_stream` op | off | `rust/crates/g4f-bridge/python/g4f_bridge_worker.py` |
 | `G4F_TEST_WORKERS` | pytest-xdist worker count for the unit-test runner | `auto` | `etc/unittest/run.py` |
 | `G4F_LIVE` | Any value: enables the live update script (git fetch/reset/pull) | off (exits) | `etc/tool/update.py` |
-| `EDITOR` | Editor for the commit helper | `vim` | `etc/tool/commit.py` |
+| `EDITOR` | Editor for the commit helper | `vim` | `tools/commit.py` |
 | `GITHUB_REPOSITORY` | Repository for the copilot helper | — | `etc/tool/copilot.py` |
 | `FOFA_TOKEN` | FOFA API token for the Ollama-parser tool | — | `etc/tool/fofa_ollama_parser.py` |
 | `DEEPSEEK_API_KEY` | Key for the manual DeepSeek tools test script (also matches the dynamic `<PROVIDER>_API_KEY` pattern) | — | `etc/testing/test_deepseek_tools_simple.py` |

@@ -14,9 +14,7 @@ unauthenticated remote code execution (issue #3652).  Therefore:
   explicit ``G4F_MCP_SHELL=1`` opt-in registers it, and an explicit safe
   mode (``G4F_MCP_SAFE_MODE=1``, ``--safe``, demo mode) always wins.
 - Sandbox detection is still reported (``sandboxed`` in the server info)
-  for diagnostics and for callers that deliberately opt in, e.g. the
-  OpenCode harness writing ``G4F_MCP_SHELL=1`` into the config of the
-  local stdio MCP server it launches inside a sandbox.
+  for diagnostics.
 
 All detection is passive (marker files, ``/proc`` cgroup data and well-known
 environment variables) — no subprocesses are spawned.

@@ -40,9 +40,11 @@ git clone --depth 1 https://github.com/gpt4free/g4f.dev.git ../g4f.dev
 - [Coding-agent harnesses & native APIs (Claude Code, Codex, Gemini, ...)](harnesses.md)
 - [AnonDrop file drops (`bin/anondrop`)](anondrop.md)
 - [Media provider (yt-dlp)](media-provider.md) — search, stream candidates with exact headers, download metadata
+- [MarkItDown lite](markitdown-lite.md) — web pages, PDF, Office files, audio and videos to Markdown without `markitdown[all]`
 - [Conversation export & usage stats (optional addon)](conversation-export.md) — `g4f[export]`, `g4f export` (md/txt/json/html), `g4f stats`
 - [Prompt templates (optional addon)](prompt-templates.md) — `g4f[prompts]`, `g4f prompt list/show/render`, user templates in `~/.g4f/prompts/`
 - [Installation diagnostics](doctor.md) — `g4f doctor`, `--json`, `--providers`, `--strict`
+- `g4f tool` — helper scripts: `g4f tool commit` (AI commit message for the staged changes), `improve_code`, `md2html`; more in a source checkout
 - [Provider health and fallback chain](provider-health.md) — health scoring, `GET /v1/providers/health`, `GET /v1/models/{model}/fallback`
 - [Reasoning standardization](reasoning-standardization.md)
 - [Android container app](android-container.md) — rootless Debian, optional desktop, in-app PTY terminal

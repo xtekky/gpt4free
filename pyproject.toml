@@ -176,6 +176,12 @@ duckduckgo = [
 media = [
     "yt-dlp",
 ]
+# What g4f.tools.markitdown (the built-in converter, used without the big
+# "markitdown[all]") needs for PDF files and videos; the rest is standard library.
+markitdown-lite = [
+    "pypdf",
+    "yt-dlp",
+]
 # Optional conversation-export / usage-stats addon
 # (g4f.conversation_export, `g4f export`, `g4f stats`). Opt-in and
 # disabled by default: export and text/JSON stats are standard-library
@@ -183,6 +189,15 @@ media = [
 # Kept out of "all"/"slim" like "media" above.
 export = [
     "rich",
+]
+# Optional LiteLLM proxy service (g4f.api.litellm_proxy): mounts the
+# LiteLLM proxy ASGI app at /litellm on the g4f API port, so it needs no
+# port of its own. Opt-in and disabled by default (G4F_LITELLM=1 or
+# G4F_LITELLM_CONFIG=<yaml>); imported lazily only when enabled. Kept out
+# of "all"/"slim" like "media" above -- litellm[proxy] is heavy.
+litellm = [
+    "litellm[proxy]",
+    "prisma>=0.11,<1",  # for a LiteLLM database (DATABASE_URL)
 ]
 # Optional prompt-template addon (g4f.prompt_templates, `g4f prompt`).
 # Opt-in and disabled by default: jinja2 is imported lazily only when a
@@ -206,6 +221,7 @@ include = ["g4f*", "tools*"]
 
 [tool.setuptools.package-data]
 g4f = ["providers.json", "py.typed"]
+tools = ["md2html.html"]
 
 # The version comes from the git tag (v9.2.6 -> 9.2.6). Release builds set
 # SETUPTOOLS_SCM_PRETEND_VERSION; trees without .git (Docker, Android)

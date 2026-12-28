@@ -22,6 +22,14 @@ def _closed_port() -> int:
         return sock.getsockname()[1]
 
 
+
+def setUpModule():
+    # A litellm.yaml in the user's config directory would enable the proxy.
+    env = patch.dict(os.environ, {"G4F_LITELLM": "0"})
+    env.start()
+    unittest.addModuleCleanup(env.stop)
+
+
 class TestApiKeyAuthentication(unittest.TestCase):
     def setUp(self):
         self.key_patch = patch.object(AppConfig, "g4f_api_key", "secret-key")

@@ -61,6 +61,7 @@ OPTIONAL_EXTRAS: Dict[str, Tuple[Tuple[str, str], ...]] = {
     "files": (("beautifulsoup4", "bs4"), ("markitdown", "markitdown")),
     "local": (("gpt4all", "gpt4all"),),
     "media": (("yt-dlp", "yt_dlp"),),
+    "markitdown-lite": (("pypdf", "pypdf"), ("yt-dlp", "yt_dlp")),
     "prompts": (("jinja2", "jinja2"),),
     "export": (("rich", "rich"),),
     "tray": (("pystray", "pystray"), ("pillow", "PIL")),

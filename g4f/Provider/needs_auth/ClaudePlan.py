@@ -125,16 +125,22 @@ class ToolServer:
                     self._send(writer, 400, None)
                     continue
                 if message.get("method") == "tools/call":
-                    # Held open until the CLI is stopped.
-                    await self.closed.wait()
-                    break
-                response = self._handle(message)
+                    response = await self._call(message)
+                    if response is None:
+                        break
+                else:
+                    response = self._handle(message)
                 self._send(writer, 202 if response is None else 200, response)
                 await writer.drain()
         except (ConnectionError, asyncio.IncompleteReadError, ValueError):
             pass
         finally:
             writer.close()
+
+    async def _call(self, message: dict[str, Any]) -> Optional[dict[str, Any]]:
+        """Held open until the CLI is stopped."""
+        await self.closed.wait()
+        return None
 
     def _handle(self, message: dict[str, Any]) -> Optional[dict[str, Any]]:
         if "id" not in message:

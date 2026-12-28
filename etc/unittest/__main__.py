@@ -219,6 +219,8 @@ except ImportError:
 # those optional dependencies are absent (minimum-requirements job).
 from .test_ci_collection import *
 from .test_media_provider import *
+from .test_cli_tool import *
+from .test_markitdown_lite import *
 from .test_conversation_export import *
 from .test_prompt_templates import *
 from .test_doctor import *

@@ -140,6 +140,7 @@ from g4f.providers.any_model_map import (
 )
 from g4f.config import AppConfig as AppConfig
 from .disconnect import AbortableWSGIMiddleware, ClientDisconnect, TaskIterator, run_until_disconnect
+from .litellm_proxy import litellm_authenticates, litellm_lifespan
 from .local_gateway_proxy import raw_query
 from .model_routing import resolve_model
 from .color_probe import answer_color_probe, probe_completion, probe_stream_chunks
@@ -888,7 +889,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         ProviderLoader.ignored = [p for p in os.environ.get("G4F_IGNORED_PROVIDERS", "").split(",") if p]
     if ProviderLoader.ignored:
         debug.log(f"Ignored providers: {ProviderLoader.ignored}")
-    yield
+    # Optional LiteLLM proxy service, mounted at /litellm on this port
+    # (G4F_LITELLM=1 or G4F_LITELLM_CONFIG=...; see g4f/api/litellm_proxy.py).
+    async with litellm_lifespan():
+        yield
     tracing.shutdown()
     if has_cdp:
         from g4f.requests.cdp import _terminate_shared_browser
@@ -1190,6 +1194,15 @@ def create_app() -> FastAPI:
 
     register_remote_desktop_routes(app)
 
+    # Optional LiteLLM proxy service on this port (opt-in via G4F_LITELLM /
+    # G4F_LITELLM_CONFIG; pip install "g4f[litellm]"): LiteLLM owns the
+    # public /v1/* routes plus its /key/*, /model/info, ... management
+    # paths at the root, and g4f is routed through it as the `g4f/<model>`
+    # custom provider -- see g4f/api/litellm_proxy.py.
+    from .litellm_proxy import register_litellm_proxy
+
+    register_litellm_proxy(app)
+
     api.register_routes()
     api.register_validation_exception_handler()
 
@@ -1448,7 +1461,7 @@ class ApiKeyWebSocketMiddleware:
                 for key, value in scope.get("headers") or ()
                 if key.decode("latin-1").lower() != AUTHENTICATED_HEADER
             ]
-            if AppConfig.g4f_api_key:
+            if AppConfig.g4f_api_key and not await litellm_authenticates(scope):
                 headers = {
                     key.decode("latin-1").lower(): value.decode("latin-1")
                     for key, value in scope.get("headers") or ()
@@ -1593,6 +1606,9 @@ class Api:
             if AUTHENTICATED_HEADER in request.headers:
                 # Never trust an incoming authenticated marker.
                 request = update_headers(request)
+            # One check per request: LiteLLM verifies its own keys.
+            if await litellm_authenticates(request.scope):
+                return await call_next(request)
             user = request.headers.get("x-user")
             if user and user.startswith("XX:") and request.headers.get("cf-ipcountry"):
                 user = f"{request.headers.get('cf-ipcountry')}:{user[3:]}"

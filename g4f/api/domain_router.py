@@ -89,6 +89,16 @@ def _local_root_url(
         strip_v1=strip_v1,
     )
 
+def _litellm_inprocess() -> bool:
+    """Return whether LiteLLM runs in-process at ``/litellm`` on this port."""
+    try:
+        from .litellm_proxy import litellm_enabled, litellm_installed
+
+        return litellm_enabled() and litellm_installed()
+    except Exception:  # pragma: no cover - routing must not break on the optional extra
+        return False
+
+
 def _ollama_root_url() -> str:
     """Return the root URL of the local Ollama instance.
 
@@ -126,6 +136,10 @@ class DomainRoute:
     target_prefix: str = ""
     #: Root URL of the app, used only when ``prefix`` is ``None``.
     root_url: Optional[Callable[[], str]] = None
+    #: Serve the request from an in-process ASGI app with its path
+    #: unchanged (LiteLLM mounted on the g4f port): the hostname and the
+    #: plain host then expose the same routes of both softwares.
+    inprocess_litellm: bool = False
 
 
 def routes() -> Dict[str, DomainRoute]:
@@ -151,7 +165,14 @@ def routes() -> Dict[str, DomainRoute]:
             target_prefix="/remote_desktop",
         ),
         "desktop": DomainRoute("desktop", "Desktop", prefix="/desktop"),
+        # With the in-process LiteLLM proxy (G4F_LITELLM=1) the service lives
+        # on the g4f API port: the hostname reaches it at the same paths
+        # (/v1/models, /key/*, ...) instead of a separate process on 4000.
         "litellm": DomainRoute(
+            "litellm", "LiteLLM", prefix="", inprocess_litellm=True
+        )
+        if _litellm_inprocess()
+        else DomainRoute(
             "litellm",
             "LiteLLM",
             port=4000,
@@ -268,6 +289,14 @@ def hosts_entries(suffix: Optional[str] = None) -> List[str]:
     ]
 
 
+def _scope_host(scope: Scope) -> str:
+    """Return the ``Host`` header of a request, or ``""``."""
+    for key, value in scope.get("headers") or ():
+        if key == b"host":
+            return str(value.decode("latin-1"))
+    return ""
+
+
 class DomainRouterMiddleware:
     """Route ``<app>.g4f.local`` / ``<port>.g4f.local`` to the matching app.
 
@@ -321,12 +350,15 @@ class DomainRouterMiddleware:
         if scope["type"] not in ("http", "websocket"):
             await self.app(scope, receive, send)
             return
-        host = ""
-        for key, value in scope.get("headers") or ():
-            if key == b"host":
-                host = value.decode("latin-1")
-                break
+        host = _scope_host(scope)
         route = self._match(host) if host else None
+        # In-process LiteLLM: same port, same paths -- hand the scope over
+        # unchanged instead of rewriting it to the /litellm prefix.
+        if route is not None and route.inprocess_litellm:
+            from .litellm_proxy import get_litellm_asgi
+
+            await get_litellm_asgi()(scope, receive, send)
+            return
         # An empty prefix marks the g4f API itself: nothing to rewrite.
         if route is None or route.prefix == "":
             await self.app(scope, receive, send)
@@ -357,6 +389,16 @@ class DomainRouterMiddleware:
         await response(scope, receive, send)
 
 
+def match_host(scope: Scope) -> Optional[DomainRoute]:
+    """Return the route the host router of this request's app will take.
+
+    ``None`` when the host is not routed, or no host router is installed.
+    """
+    router = getattr(scope["app"].state, "domain_router", None)
+    host = _scope_host(scope)
+    return router._match(host) if router is not None and host else None
+
+
 def register_domain_router(app: Any) -> None:
     """Install the host router on ``app`` unless ``G4F_DOMAIN_ROUTER=0``."""
     if not domain_router_enabled():
@@ -364,6 +406,8 @@ def register_domain_router(app: Any) -> None:
         return
     suffix = domain_suffix()
     app.add_middleware(DomainRouterMiddleware, suffix=suffix)
+    # The same table for match_host(); only its lookup is used.
+    app.state.domain_router = DomainRouterMiddleware(app, suffix=suffix)
     logger.info(
         "Host routing enabled for *.%s (%s)",
         suffix,

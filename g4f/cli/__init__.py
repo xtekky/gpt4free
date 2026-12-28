@@ -638,7 +638,7 @@ def main() -> None:
     mode_parser.add_argument(
         "mode",
         nargs="?",
-        choices=["api", "gui", "client", "mcp", "auth", "dev", "systray", "tray", "pa", "harness", "test", "version", "cmd", "agent", "prompt", "hoerspiel", "export", "stats", "doctor"],
+        choices=["api", "gui", "client", "mcp", "auth", "dev", "systray", "tray", "pa", "harness", "test", "version", "cmd", "agent", "prompt", "hoerspiel", "export", "stats", "doctor", "tool"],
         default="api",
         help="Mode to run g4f in (default: api).",
     )
@@ -723,6 +723,10 @@ def main() -> None:
             from .doctor import get_doctor_parser, run_doctor_args
 
             sys.exit(run_doctor_args(get_doctor_parser().parse_args(remaining)))
+        elif mode == "tool":
+            from .tool import run_tool
+
+            sys.exit(run_tool(remaining))
         elif mode == "hoerspiel":
             from .hoerspiel import get_hoerspiel_parser, run_hoerspiel_args
 
@@ -766,7 +770,7 @@ def main() -> None:
 
 def generate_autocomplete() -> None:
     # Top-level commands and their subcommands/options
-    commands = ["api", "gui", "client", "mcp", "auth", "pa", "harness", "version", "cmd", "agent", "prompt", "hoerspiel", "export", "stats", "doctor"]
+    commands = ["api", "gui", "client", "mcp", "auth", "pa", "harness", "version", "cmd", "agent", "prompt", "hoerspiel", "export", "stats", "doctor", "tool"]
     auth_providers = ["gemini-cli", "antigravity", "qwencode", "github-copilot"]
     auth_subcommands = ["status", "login"]
     # Options for each command

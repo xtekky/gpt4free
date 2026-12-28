@@ -13,7 +13,7 @@ from g4f.Provider.needs_auth import ClaudePlan as claude_plan
 from g4f.Provider.needs_auth.ClaudePlan import ClaudePlan, ToolServer, _history
 from g4f.Provider.needs_auth.OpenCode import OpenCode
 from g4f.Provider.local import OpenCodeFree as opencode_free
-from g4f.Provider.local.OpenCodeFree import OpenCodeFree
+from g4f.Provider.local.OpenCodeFree import ClientTools, OpenCodeFree
 from g4f.errors import RateLimitError
 
 # The template package exports the class under the module's name, so a
@@ -218,6 +218,56 @@ class TestOpenCodeFree(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(env["OPENCODE_CONFIG"], "/etc/opencode.json")
             with patch.dict(os.environ, {"OPENCODE_CONFIG_CONTENT": "{bad"}), self.assertRaises(ValueError):
                 opencode_free._cli_env()
+
+    async def test_client_tools_become_tool_calls(self):
+        async with ClientTools(TOOLS) as server:
+            for number, city in enumerate(("Paris", "Köln")):
+                answer = await server._call({"id": number, "method": "tools/call", "params": {
+                    "name": "get_weather", "arguments": {"city": city}}})
+                self.assertEqual(answer["id"], number)
+            proc = FakeProcess([
+                {"type": "text", "part": {"text": "Checking."}},
+                {"type": "step_finish", "part": {"reason": "tool-calls", "tokens": {"input": 10, "output": 2}}},
+                {"type": "text", "part": {"text": "next step"}},
+            ])
+            chunks = [c async for c in OpenCodeFree._read_events(proc, "big-pickle", 5, server.calls)]
+        self.assertIn("Checking.", chunks)
+        self.assertNotIn("next step", chunks)
+        calls = next(c for c in chunks if isinstance(c, ToolCalls)).get_list()
+        self.assertEqual([json.loads(c["function"]["arguments"])["city"] for c in calls], ["Paris", "Köln"])
+        self.assertEqual({c["function"]["name"] for c in calls}, {"get_weather"})
+        self.assertEqual(len({c["id"] for c in calls}), 2)
+        self.assertEqual(next(c for c in chunks if type(c).__name__ == "Usage").get_dict()["prompt_tokens"], 10)
+        self.assertEqual(chunks[-1].reason, "tool_calls")
+
+    async def test_tools_reach_the_cli(self):
+        seen = {}
+
+        async def fake_run(cls, cli, model, prompt, media, timeout, env, calls=None):
+            seen.update(prompt=prompt, config=json.loads(env["OPENCODE_CONFIG_CONTENT"]))
+            yield FinishReason("stop")
+
+        async def run(major, **kwargs):
+            with patch.object(opencode_free, "get_cli_path", return_value="/bin/opencode"), \
+                    patch.object(opencode_free, "_cli_major_version", return_value=major), \
+                    patch.dict(os.environ, {"OPENCODE_CONFIG_CONTENT": ""}), \
+                    patch.object(OpenCodeFree, "models", ["big-pickle"]), \
+                    patch.object(OpenCodeFree, "_run", classmethod(fake_run)):
+                [c async for c in OpenCodeFree.create_async_generator("big-pickle", [
+                    {"role": "user", "content": "Weather?"},
+                    {"role": "assistant", "content": None, "tool_calls": [{"id": "c1", "type": "function", "function": {
+                        "name": "get_weather", "arguments": "{}"}}]},
+                    {"role": "tool", "tool_call_id": "c1", "content": "17C"},
+                ], tools=TOOLS, **kwargs)]
+            return seen["config"]
+
+        config = await run(2)
+        self.assertEqual(config["mcp"]["servers"]["client"]["type"], "remote")
+        self.assertEqual(config["permission"], {"*": "ask", "client_*": "allow"}, "only the client's tools")
+        self.assertIn("[result of get_weather (call id c1)]\n17C", seen["prompt"])
+        self.assertIn("start with client_", seen["prompt"])
+        self.assertTrue((await run(1))["mcp"]["client"]["enabled"])
+        self.assertNotIn("mcp", await run(2, tool_choice="none"))
 
     async def test_paid_models_are_refused(self):
         with patch.object(opencode_free, "get_cli_path", return_value="/bin/opencode"), \
