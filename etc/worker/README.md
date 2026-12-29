@@ -11,10 +11,11 @@ npx wrangler deploy
 ```
 
 Needs Docker (or Emscripten 7.0.5 in `PATH`) and 6 GB of free memory for the
-Python step. The module is about 7 MB compressed: that needs a paid Workers plan.
+Python step. It needs a paid Workers plan: starting the server takes far more than
+the 10 ms of CPU time of the free one.
 
-The module is close to the raw limit of 64 MiB as well (66.4 of 67.1 MB): with
-more providers in `server.py`, `build.py` may refuse the result.
+The result is close to the limit of 64 MiB (67.1 MB): with more providers in
+`server.py`, `build.py` may refuse it.
 
 Tested in workerd on one machine, not yet deployed to Cloudflare.
 
@@ -29,6 +30,9 @@ programs, the web interface's file tools, and the LiteLLM proxy.
   `[vars]` opens it to everyone.
 - Other text variables and secrets become environment variables of g4f, for
   example provider keys.
+- `G4F_CONFIG_YAML` holds a [`config.yaml`](../../docs/config-yaml-routing.md)
+  with your own model names and their providers in order (at most 5 KB). To set
+  it from a file: `npx wrangler secret put G4F_CONFIG_YAML < config.yaml`
 - Files are kept in memory only and are gone after a restart.
 - One Durable Object runs the server, so all requests share its memory
   (128 MB). Compiled code frees little of it: above 80 MB the server starts

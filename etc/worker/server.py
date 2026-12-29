@@ -46,6 +46,17 @@ import g4f.Provider.needs_auth.hf
 import g4f.Provider.qwen.QwenCode
 
 from g4f.api import create_app
+from g4f.cookies import get_cookies_dir
+
+
+def write_config() -> None:
+    """A Worker has no files: take config.yaml from a variable."""
+    text = os.environ.get("G4F_CONFIG_YAML")
+    if text:
+        with open(os.path.join(get_cookies_dir(), "config.yaml"), "w", encoding="utf-8") as file:
+            file.write(text)
+
 
 if __name__ == "__main__":
+    write_config()
     uvicorn.run(create_app(), host="0.0.0.0", port=int(os.environ.get("PORT", "8000")))

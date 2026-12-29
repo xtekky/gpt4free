@@ -11,7 +11,6 @@ earlier run (build/g4f.c).
 from __future__ import annotations
 
 import argparse
-import gzip
 import os
 import shutil
 import subprocess
@@ -23,7 +22,7 @@ REPO = HERE.parent.parent
 BUILD = HERE / "build"
 DIST = HERE / "dist"
 # https://developers.cloudflare.com/workers/platform/limits/
-LIMIT_RAW, LIMIT_GZIP = 64 * 1024 * 1024, 10 * 1024 * 1024
+LIMIT = 64 * 1024 * 1024  # of all files, uncompressed
 
 
 def to_c(pyaot: Path) -> Path:
@@ -71,11 +70,10 @@ def main() -> None:
     DIST.mkdir(exist_ok=True)
     for path in (BUILD / "g4f.mjs", BUILD / "g4f.wasm", HERE / "entry.mjs", HERE / "sockets.mjs"):
         shutil.copy2(path, DIST)
-    raw = (DIST / "g4f.wasm").read_bytes()
-    packed = len(gzip.compress(raw, 9))
-    print(f"g4f.wasm: {len(raw) / 1e6:.1f} MB, {packed / 1e6:.1f} MB compressed")
-    if len(raw) > LIMIT_RAW or packed > LIMIT_GZIP:
-        sys.exit("too large for a Worker (64 MiB, 10 MiB compressed)")
+    size = sum(path.stat().st_size for path in DIST.iterdir())
+    print(f"dist: {size / 1e6:.2f} MB of {LIMIT / 1e6:.2f} MB")
+    if size > LIMIT:
+        sys.exit("too large for a Worker")
 
 
 if __name__ == "__main__":

@@ -16,7 +16,7 @@ for (const name of ["g4f.mjs", "g4f.wasm"]) cpSync(join(build, name), join(root,
 // g4f reads its list of remote providers from g4f.dev.
 const list = readFileSync(resolve(process.env.PROVIDERS || join(here, "../../g4f.dev/dist/js/providers.json")));
 
-const seen = [];
+const seen = [], asked = [];
 const pause = ms => new Promise(done => setTimeout(done, ms));
 async function upstream(request) {
   const text = await request.text();
@@ -29,6 +29,7 @@ async function upstream(request) {
   if (!request.url.startsWith("http://localhost:8080/v1")) return new Response("{}", { status: 404 });
   if (request.method === "GET") return Response.json({ object: "list", data: [{ id: "m" }] });
   const body = JSON.parse(text);
+  asked.push(body.model);
   if (body.model === "slow") return new Response(new ReadableStream({ async start(c) {
     for (let i = 0; i < 5; i++) {
       c.enqueue(new TextEncoder().encode(`data: {"id":"1","choices":[{"index":0,"delta":{"content":"${i} "}}]}\n\n`));
@@ -64,7 +65,18 @@ const start = bindings => new Miniflare(convertV4MiniflareOptions({
   durableObjects: { SERVER: { className: "Server", useSQLite: true } },
   outboundService: upstream
 }));
-let worker = start({ G4F_API_KEY: "k" });
+// The first provider of the route answers 429, so the second one is used.
+const config = `models:
+  - name: "my-route"   # as in docs/config-yaml-routing.md
+    providers:
+      - {provider: Nowhere, model: m}
+      - provider: Custom
+        model: bad
+        condition: "error_count < 3"
+      - provider: "Custom"
+        model: m
+`;
+let worker = start({ G4F_API_KEY: "k", G4F_CONFIG_YAML: config });
 const key = { authorization: "Bearer k" };
 
 let failures = 0;
@@ -82,9 +94,9 @@ async function get(path, init = { headers: key }) {
     return { status: 0, text: String(error), ms: Math.round(performance.now() - started) };
   }
 }
-const chat = (content, { stream = false, model = "m" } = {}) => get("/v1/chat/completions", {
+const chat = (content, { stream = false, model = "m", provider = "Custom" } = {}) => get("/v1/chat/completions", {
   method: "POST", headers: { "content-type": "application/json", authorization: "Bearer k" },
-  body: JSON.stringify({ model, provider: "Custom", api_key: "k", stream,
+  body: JSON.stringify({ model, provider, api_key: "k", stream,
     messages: [{ role: "user", content }] })
 });
 // When the words of a slow provider arrive, in ms.
@@ -141,6 +153,11 @@ try {
   check("streamed chat", stream.status === 200 && words(stream.text) === "echo one two three", brief(stream));
   const limited = await chat("x", { model: "bad" });
   check("upstream 429 is passed on", limited.status === 429, brief(limited));
+  asked.length = 0;
+  const routed = await chat("by route", { model: "my-route", provider: null });
+  check("config.yaml: falls back to the next provider", routed.status === 200
+    && JSON.parse(routed.text).choices[0].message.content === "echo by route"
+    && asked.join() === "bad,m", `${brief(routed)}, asked for ${asked}`);
   const slow = await live();
   check("chunks are passed on as they arrive", slow.length >= 4 && slow.at(-1) - slow[0] > 1000, slow.join(" "));
   // More than run at the same time: clients that leave must free their places.
