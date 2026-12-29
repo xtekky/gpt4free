@@ -30,6 +30,7 @@ embeds, with this checkout installed (`pip install ".[slim]"
 
     python etc/native/build.py --layout static --pyaot ../pyaot
     python etc/native/build.py --layout runtime --pyaot ../pyaot
+    python etc/native/build.py --with litellm --pyaot ../pyaot
 
 Output: dist-native/g4f-<version>-<platform>.tar.gz (.zip on Windows),
 plus the bare executable in dist-native/.
@@ -84,10 +85,27 @@ def run(cmd: list[str], **kwargs) -> None:
     subprocess.run([str(c) for c in cmd], check=True, **kwargs)
 
 
-def install_checkout() -> None:
+#: Optional parts (--with NAME): bundled in addition to
+#: requirements-bundle.txt, from requirements-NAME.txt, and never compiled.
+OPTIONAL_PARTS = {"litellm": ["litellm[proxy]"]}
+
+
+def install_checkout(parts: list[str]) -> None:
     run([sys.executable, "-m", "pip", "install", "--upgrade", "pip"])
     run([sys.executable, "-m", "pip", "install", f"{REPO}[slim]",
-         str(REPO / "projects" / "remote-desktop")])
+         str(REPO / "projects" / "remote-desktop"),
+         *(req for part in parts for req in OPTIONAL_PARTS[part])])
+
+
+def bundle_requirements(parts: list[str], workdir: Path) -> Path:
+    """The requirements file to bundle, with the optional parts."""
+    base = HERE / "requirements-bundle.txt"
+    if not parts:
+        return base
+    merged = workdir / "requirements-bundle.txt"
+    files = [base, *(HERE / f"requirements-{part}.txt" for part in parts)]
+    merged.write_text("\n".join(path.read_text() for path in files))
+    return merged
 
 
 FIRST_PARTY = {
@@ -257,7 +275,7 @@ def build(args: argparse.Namespace, out_exe: Path) -> None:
             log(f"native: compiling {len(staged)} bundled packages natively"
                 + (f"; {len(dropped)} stay Python: {', '.join(sorted(dropped))}" if dropped else ""))
         cmd = [sys.executable, "-m", "pyaot", entry, "-o", out_exe, args.opt,
-               "--bundle-requirements", HERE / "requirements-bundle.txt",
+               "--bundle-requirements", bundle_requirements(args.parts, Path(tmp)),
                "--prewarm-file", HERE / "prewarm_rsa.py", *excludes]
         cmd += ["--static-python"] if args.layout == "static" else ["--bundle"]
         if not args.keep_sources:
@@ -350,6 +368,11 @@ def main() -> int:
     parser.add_argument("--exclude-module", action="append",
                         default=["markitdown", "pandas"],
                         help="modules treated as missing so optional fallbacks run")
+    parser.add_argument("--with", dest="parts", action="append", default=[],
+                        choices=sorted(OPTIONAL_PARTS),
+                        help="also bundle an optional part; litellm: the LiteLLM "
+                             "proxy (G4F_LITELLM=1), much larger; experimental, "
+                             "the proxy does not start yet")
     parser.add_argument("--install", action="store_true",
                         help="pip install this checkout (+ remote desktop) first")
     parser.add_argument("--no-smoke", action="store_true", help="skip the smoke test")
@@ -367,10 +390,10 @@ def main() -> int:
     args.native = [n.strip() for n in args.native.split(",") if n.strip()]
 
     if args.install:
-        install_checkout()
+        install_checkout(args.parts)
     out_dir = Path(args.out).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
-    name = f"g4f-{g4f_version()}-{platform_tag(args.target)}"
+    name = "-".join(["g4f", *args.parts, g4f_version(), platform_tag(args.target)])
     runner = args.smoke_runner.split()
     exe = out_dir / ("g4f.exe" if IS_WINDOWS else "g4f")
     log(f"building {name} ({args.layout}, {args.mode}) with Python "

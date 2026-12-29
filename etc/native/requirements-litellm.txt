@@ -1,0 +1,37 @@
+# Added to requirements-bundle.txt by `build.py --with litellm`: the
+# LiteLLM proxy of g4f.api.litellm_proxy (G4F_LITELLM=1), which always
+# runs as Python. Experimental: in the bundle LiteLLM still fails with an
+# AssertionError while it is imported, so the proxy is not mounted.
+litellm[proxy]
+# Heavy packages, left out: the proxy needs them only for the features
+# named here.
+!alembic                    # LiteLLM database
+!sqlalchemy
+!greenlet
+!psycopg
+!psycopg-binary
+!azure-core                 # Azure AD, blob storage
+!azure-identity
+!azure-storage-blob
+!msal
+!msal-extensions
+!boto3                      # Bedrock, S3, SageMaker
+!botocore
+!s3transfer
+!casbin                     # role policies
+!ldap3
+!pynacl
+!granian                    # own servers: g4f serves the proxy itself
+!gunicorn
+!grpcio                     # OpenTelemetry over gRPC
+!opentelemetry-exporter-otlp
+!opentelemetry-exporter-otlp-proto-grpc
+!pyroscope-io
+!huggingface-hub            # local tokenizers (tiktoken remains)
+!hf-xet
+!tokenizers
+!numpy                      # semantic cache, audio, cost reports
+!polars
+!polars-runtime-32
+!soundfile
+!rq
