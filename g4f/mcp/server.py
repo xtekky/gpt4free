@@ -30,7 +30,7 @@ import base64
 import hashlib
 import hmac
 from email.utils import formatdate
-from typing import Any, AsyncIterator, Dict, List, Optional, Tuple, Union
+from typing import Any, AsyncIterator, Awaitable, Callable, Dict, List, Optional, Tuple, Union
 from dataclasses import dataclass
 from urllib.parse import unquote_plus
 
@@ -188,6 +188,81 @@ def parse_error_response(message: str, code: int = -32700) -> Dict[str, Any]:
     }
 
 
+class MCPConnection:
+    """One client of a transport that stays open: stdio or a WebSocket.
+
+    Requests are answered side by side. A tool can run for minutes, and
+    clients restart a server that does not answer their pings meanwhile.
+    """
+
+    def __init__(
+        self,
+        server: "MCPServer",
+        send: Callable[[str], Awaitable[None]],
+        make_request: Callable[[Dict[str, Any]], MCPRequest],
+    ) -> None:
+        self._server = server
+        self._send = send
+        self._make_request = make_request
+        self._running: Dict["asyncio.Task[None]", Any] = {}
+
+    def receive(self, message: Union[str, bytes]) -> None:
+        """Start to answer one JSON-RPC message."""
+        data: Any = None
+        error: Optional[Dict[str, Any]] = None
+        try:
+            data = json.loads(message)
+        except (ValueError, RecursionError) as e:
+            error = parse_error_response(f"Parse error: {str(e)}")
+        else:
+            if not isinstance(data, dict):
+                error = parse_error_response(
+                    "Invalid Request: expected a JSON-RPC object", -32600
+                )
+            elif data.get("method") == "notifications/cancelled":
+                params = data.get("params")
+                if isinstance(params, dict) and params.get("requestId") is not None:
+                    self._cancel(params["requestId"])
+                return
+        task = asyncio.ensure_future(self._answer(data, error))
+        self._running[task] = None if error else data.get("id")
+        task.add_done_callback(lambda done: self._running.pop(done, None))
+
+    def _cancel(self, request_id: Any) -> None:
+        for task, running_id in list(self._running.items()):
+            if running_id == request_id:
+                task.cancel()
+
+    async def _answer(self, data: Any, message: Optional[Dict[str, Any]]) -> None:
+        if message is None:
+            try:
+                response = await self._server.handle_request(self._make_request(data))
+                if response is None:
+                    return  # Notifications are not answered.
+                message = response_to_dict(response)
+            except Exception as e:
+                message = {
+                    "jsonrpc": "2.0",
+                    "id": data.get("id"),
+                    "error": {"code": -32603, "message": f"Internal error: {str(e)}"},
+                }
+        try:
+            await self._send(json.dumps(message, default=_json_default))
+        except (OSError, RuntimeError) as e:
+            sys.stderr.write(f"MCP client is gone: {e}\n")
+
+    async def finish(self) -> None:
+        """Wait for the answers that are still being written."""
+        while self._running:
+            await asyncio.gather(*self._running, return_exceptions=True)
+
+    async def close(self) -> None:
+        """Stop the running requests, because the client is gone."""
+        for task in list(self._running):
+            task.cancel()
+        await self.finish()
+
+
 #: Tools that duplicated another one. They are no longer listed (two tools for
 #: one job only make the model choose), but calls by the old name still work.
 #: name -> (canonical tool, argument renames, default arguments)
@@ -312,8 +387,9 @@ def caller_authorized(
     expected = str(api_key).strip() if api_key else ""
     if expected:
         candidate = _api_key_candidate(headers)
+        # As bytes: strings with non-ASCII letters raise a TypeError.
         return candidate is not None and secrets.compare_digest(
-            str(candidate), expected
+            str(candidate).encode(errors="surrogateescape"), expected.encode()
         )
     return is_loopback_peer(peer)
 
@@ -444,6 +520,12 @@ class MCPServer:
             if method and method.startswith("notifications/"):
                 return None
 
+            if not isinstance(params, dict):
+                return MCPResponse(
+                    id=request.id,
+                    error={"code": -32602, "message": "Invalid params: expected an object"},
+                )
+
             # Handle MCP protocol methods
             if method == "initialize":
                 requested = params.get("protocolVersion")
@@ -465,7 +547,17 @@ class MCPServer:
 
             elif method == "tools/call":
                 tool_name = params.get("name")
-                tool_arguments = params.get("arguments", {})
+                # Clients send null for a tool without arguments.
+                tool_arguments = params.get("arguments") or {}
+                if not isinstance(tool_arguments, dict):
+                    return MCPResponse(
+                        id=request.id,
+                        error={
+                            "code": -32602,
+                            "message": "Invalid params: arguments must be an object",
+                        },
+                    )
+                tool_arguments = dict(tool_arguments)
                 tool_arguments.setdefault("origin", request.origin)
                 # Pass through user identity and workspace secret so file tools
                 # can resolve per-user workspace paths.
@@ -509,7 +601,14 @@ class MCPServer:
                     )
 
                 tool = self.tools[tool_name]
-                raw_result = await tool.execute(tool_arguments)
+                try:
+                    raw_result = await tool.execute(tool_arguments)
+                except Exception as e:
+                    if request.legacy_result:
+                        raise
+                    # As a result, which the model reads and can react to. A
+                    # protocol error only reaches the client.
+                    raw_result = {"error": f"{type(e).__name__}: {e}"}
                 if request.legacy_result:
                     result = raw_result
                 else:
@@ -564,48 +663,31 @@ class MCPServer:
             )
             sys.stderr.flush()
 
+            async def send(message: str) -> None:
+                real_stdout.write(message + "\n")
+                real_stdout.flush()
+
+            connection = MCPConnection(
+                self,
+                send,
+                lambda data: MCPRequest(
+                    jsonrpc=data.get("jsonrpc", "2.0"),
+                    id=data.get("id"),
+                    method=data.get("method"),
+                    params=data.get("params"),
+                ),
+            )
+            # The bytes: MCP is UTF-8, and Windows would decode them with the
+            # code page of the system.
+            stdin: Any = getattr(sys.stdin, "buffer", sys.stdin)
+            loop = asyncio.get_running_loop()
             while True:
-                try:
-                    # Read line from stdin
-                    line = await asyncio.get_event_loop().run_in_executor(
-                        None, sys.stdin.readline
-                    )
-
-                    if not line:
-                        break
-
-                    # Parse JSON-RPC request
-                    request_data = json.loads(line)
-                    request = MCPRequest(
-                        jsonrpc=request_data.get("jsonrpc", "2.0"),
-                        id=request_data.get("id"),
-                        method=request_data.get("method"),
-                        params=request_data.get("params"),
-                    )
-
-                    # Handle request
-                    response = await self.handle_request(request)
-
-                    # Notifications are not answered.
-                    if response is None:
-                        continue
-
-                    # Write response to protocol stdout
-                    response_dict: Dict[str, Any] = {"jsonrpc": response.jsonrpc, "id": response.id}
-                    if response.result is not None:
-                        response_dict["result"] = response.result
-                    if response.error is not None:
-                        response_dict["error"] = response.error
-
-                    real_stdout.write(json.dumps(response_dict) + "\n")
-                    real_stdout.flush()
-
-                except json.JSONDecodeError as e:
-                    sys.stderr.write(f"JSON decode error: {e}\n")
-                    sys.stderr.flush()
-                except Exception as e:
-                    sys.stderr.write(f"Error: {e}\n")
-                    sys.stderr.flush()
+                line = await loop.run_in_executor(None, stdin.readline)
+                if not line:
+                    break
+                if line.strip():
+                    connection.receive(line)
+            await connection.finish()
         finally:
             sys.stdout = real_stdout
 
@@ -721,45 +803,17 @@ class MCPServer:
 
             ws = web.WebSocketResponse()
             await ws.prepare(request)
-            async for message in ws:
-                if message.type == aiohttp.WSMsgType.TEXT:
-                    raw = message.data
-                elif message.type == aiohttp.WSMsgType.BINARY:
-                    raw = message.data
-                elif message.type == aiohttp.WSMsgType.ERROR:
-                    break
-                else:
-                    continue
-                try:
-                    request_data = json.loads(raw)
-                except (json.JSONDecodeError, UnicodeDecodeError, TypeError) as e:
-                    await ws.send_json(parse_error_response(f"Parse error: {str(e)}"))
-                    continue
-                if not isinstance(request_data, dict):
-                    await ws.send_json(
-                        parse_error_response(
-                            "Invalid Request: expected a JSON-RPC object", -32600
-                        )
-                    )
-                    continue
-                try:
-                    response = await self.handle_request(
-                        request_to_mcp(request, request_data)
-                    )
-                except Exception as e:
-                    await ws.send_json(
-                        {
-                            "jsonrpc": "2.0",
-                            "id": request_data.get("id"),
-                            "error": {
-                                "code": -32603,
-                                "message": f"Internal error: {str(e)}",
-                            },
-                        }
-                    )
-                    continue
-                if response is not None:
-                    await ws.send_json(response_to_dict(response))
+            connection = MCPConnection(
+                self, ws.send_str, lambda data: request_to_mcp(request, data)
+            )
+            try:
+                async for message in ws:
+                    if message.type in (aiohttp.WSMsgType.TEXT, aiohttp.WSMsgType.BINARY):
+                        connection.receive(message.data)
+                    elif message.type == aiohttp.WSMsgType.ERROR:
+                        break
+            finally:
+                await connection.close()
             return ws
 
         async def handle_health(request: web.Request) -> web.Response:
@@ -950,10 +1004,11 @@ class MCPServer:
                 except (ValueError, UnicodeDecodeError):
                     decoded = ""
                 username, _, password = decoded.partition(":")
-                if username and hmac.compare_digest(password, api_key):
+                # As bytes: strings with non-ASCII letters raise a TypeError.
+                if username and hmac.compare_digest(password.encode(), api_key.encode()):
                     authenticated_user = username
             workspace_secret = request.headers.get("x-workspace-secret", "") or None
-            user_id = authenticated_user or request.headers.get("x-user-id", "")
+            user_id = authenticated_user or request.headers.get("x-user-id") or ""
             if not api_key or authenticated_user or workspace_secret:
                 authorized = True
             elif request.headers.get("x-secret-request-token"):
@@ -967,7 +1022,7 @@ class MCPServer:
                     or ""
                 )
                 authorized = bool(candidate) and hmac.compare_digest(
-                    candidate, api_key
+                    candidate.encode(errors="surrogateescape"), api_key.encode()
                 )
             return user_id, workspace_secret, authenticated_user, authorized
 

@@ -17,9 +17,10 @@ import asyncio
 import logging
 import os
 from typing import Any, AsyncIterator, Callable, Iterable, Optional
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 import aiohttp
+from yarl import URL
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
@@ -69,6 +70,24 @@ _DROP_RESPONSE_HEADERS = {
     # Re-added from getall() below so multiple Set-Cookie headers survive.
     "set-cookie",
 }
+
+
+def _encoded_path(scope: Any, path: str, prefix: str = "") -> str:
+    """Return *path* as the client sent it: "a%2Fb", "%3F" and "%23" matter."""
+    raw = (scope.get("raw_path") or b"").decode("latin-1").split("?", 1)[0]
+    for start in (f"{prefix}/", "/"):
+        if raw.startswith(start) and unquote(raw[len(start) :]) == path:
+            return raw[len(start) :]
+    return quote(path, safe="/:@!$&'()*+,;=~")
+
+
+def raw_query(scope: Any) -> str:
+    """Return the query as the client sent it.
+
+    Starlette rebuilds ``request.url`` from the decoded path, so a "%3F" or
+    "%23" in the path ends up in (or cuts off) ``request.url.query``.
+    """
+    return (scope.get("query_string") or b"").decode("latin-1")
 
 
 def websocket_url(root_url: str, path: str, query: str = "") -> str:
@@ -137,7 +156,7 @@ class LocalGatewayProxy:
         if not self.prefix:
             # Root-mounted proxy: the target's own paths are already correct.
             return location
-        if location.startswith(self.prefix):
+        if location == self.prefix or location.startswith((f"{self.prefix}/", f"{self.prefix}?")):
             return location
         if location.startswith("/"):
             return f"{self.prefix}{location}"
@@ -152,10 +171,12 @@ class LocalGatewayProxy:
 
     async def forward(self, request: Request, path: str, retry: bool = True) -> Response:
         root_url = self.root_url()
-        target_path = f"{self.target_prefix}/{path}" if path else (self.target_prefix or "")
+        encoded_path = _encoded_path(request.scope, path, self.prefix)
+        target_path = f"{self.target_prefix}/{encoded_path}" if path else (self.target_prefix or "")
         target_url = f"{root_url}{target_path}" if target_path else f"{root_url}/"
-        if request.url.query:
-            target_url = f"{target_url}?{request.url.query}"
+        query = raw_query(request.scope)
+        if query:
+            target_url = f"{target_url}?{query}"
 
         body = await request.body()
         if len(body) > _MAX_BODY_SIZE:
@@ -178,10 +199,13 @@ class LocalGatewayProxy:
         try:
             upstream = await session.request(
                 request.method,
-                target_url,
+                URL(target_url, encoded=True),
                 headers=headers,
                 data=body if body else None,
                 allow_redirects=False,
+                # Without them the client gets compressed answers that it did
+                # not ask for.
+                skip_auto_headers=("Accept", "Accept-Encoding", "Content-Type", "User-Agent"),
             )
         except (aiohttp.ClientError, OSError) as e:
             await session.close()
@@ -203,7 +227,7 @@ class LocalGatewayProxy:
                 },
                 status_code=502,
             )
-        except Exception:
+        except BaseException:  # Also when the client has left.
             await session.close()
             raise
 
@@ -244,8 +268,9 @@ class LocalGatewayProxy:
     async def forward_websocket(self, websocket: WebSocket, path: str, retry: bool = True) -> None:
         """Relay a WebSocket connection to the gateway's matching endpoint."""
         root_url = self.root_url()
-        target_path = f"{self.target_prefix}/{path}" if path else (self.target_prefix or "")
-        target_url = websocket_url(root_url, target_path, websocket.url.query)
+        encoded_path = _encoded_path(websocket.scope, path, self.prefix)
+        target_path = f"{self.target_prefix}/{encoded_path}" if path else (self.target_prefix or "")
+        target_url = websocket_url(root_url, target_path, raw_query(websocket.scope))
 
         subprotocols = [
             value.strip()
@@ -266,7 +291,7 @@ class LocalGatewayProxy:
         session = aiohttp.ClientSession()
         try:
             upstream = await session.ws_connect(
-                target_url,
+                URL(target_url, encoded=True),
                 max_msg_size=0,
                 protocols=subprotocols or (),
                 headers=headers,
@@ -336,6 +361,13 @@ class LocalGatewayProxy:
                 task.cancel()
             await upstream.close()
             await session.close()
+        # The browser gets the reason of the target: without a close frame it
+        # sees a broken connection.
+        code = upstream.close_code
+        try:
+            await websocket.close(code if code and (code == 1000 or 3000 <= code < 5000) else 1000)
+        except (RuntimeError, WebSocketDisconnect, OSError):  # The browser has closed it.
+            pass
 
     def register(self, app: FastAPI) -> None:
         """Register ``<prefix>`` and ``<prefix>/{path}`` on ``app``."""

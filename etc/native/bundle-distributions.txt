@@ -1,5 +1,8 @@
 # Distributions bundled into the native g4f binary (pyaot
-# --bundle-requirements).  Versions come from the build interpreter's
+# --bundle-requirements).  Not named requirements-*.txt: the !name
+# exclusion lines below are pyaot syntax that pip cannot parse, and a
+# requirements-*.txt name makes Dependabot's dependency graph try.
+# Versions come from the build interpreter's
 # installed packages (etc/native/build.py installs this checkout with
 # the slim extra plus projects/remote-desktop); nothing is downloaded
 # at bundle time.
@@ -12,8 +15,8 @@
 g4f[slim]
 g4f-remote-desktop
 # markitdown[all] (magika/onnxruntime, pandas, pdfminer, azure-*, ...)
-# would be most of the bundle; every g4f use of it is an optional
-# try-import, so only document conversion is unavailable without it.
+# would be most of the bundle; without it g4f converts documents with
+# its own g4f.tools.markitdown.
 !markitdown
 !pandas
 aiohttp_socks

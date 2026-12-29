@@ -11,7 +11,7 @@
 #   SANDBOX_DESKTOP              set to 0 to skip the desktop stack (default: 1)
 #   SANDBOX_BLOCK_LOCAL_NETWORK  set to 0 to disable the egress filter (default: 1)
 #   SANDBOX_FIREWALL_STRICT      set to 1 to stop when the filter cannot be applied (default: 0)
-#   G4F_WALLPAPER                set to 0 to skip the animated g4f wallpaper (default: 1)
+#   G4F_WALLPAPER                set to 1 to open the animated g4f wallpaper at start (default: 0)
 #   VNC_DISPLAY                  X display for Xvnc   (default: :0)
 #   VNC_GEOMETRY                 screen size          (default: 1920x1080)
 #   VNC_RFBPORT                  VNC port             (default: 5900)
@@ -124,7 +124,7 @@ if [ "${SANDBOX_DESKTOP:-1}" = "1" ]; then
                         --command="/usr/local/bin/sandbox-cli $G4F_DESKTOP_APP" \
                         >/tmp/g4f-desktop-app.log 2>&1 & ;;
             esac
-        elif [ "${G4F_WALLPAPER:-1}" = "1" ]; then
+        elif [ "${G4F_WALLPAPER:-0}" = "1" ]; then
             nohup xfce4-terminal --disable-server --maximize \
                 --hide-menubar --hide-borders --hide-scrollbar \
                 --title="g4f live wallpaper" \

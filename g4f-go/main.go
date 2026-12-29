@@ -27,6 +27,9 @@ Usage:
   g4f-go api --port 8080      start the OpenAI-compatible API server
   g4f-go gui                  launch the web GUI
   g4f-go window               open the GUI in its own app window (or: gui --window)
+  g4f-go remote-desktop       start the remote desktop server
+  g4f-go anondrop [args...]   run the anondrop tool
+  g4f-go docs-publish [args...] run the docs-publish tool
   g4f-go status               show runtime download/install status
   g4f-go logo                 display the g4f-go banner art
   g4f-go browser install      install the headless browser (Lightpanda) for this OS
@@ -314,11 +317,23 @@ func runMain() int {
 
 	// `window` / `gui --window`: the GUI in its own app window.
 	if isWindowCommand(args) {
-		return runWindowCommand(ctx, py, args, extraEnv)
+		return runWindowCommand(ctx, binDir, py, args, extraEnv)
 	}
 
-	// Default: forward everything to the g4f module.
-	code, err := runPython(ctx, py, append([]string{"-m", "g4f"}, args...), extraEnv...)
+	// `remote-desktop` is `-m remote_desktop`: it also needs the module's
+	// extra dependencies and the embedded TURN server.
+	if args[0] == "remote-desktop" {
+		return runBundledModule(ctx, binDir, py, "remote_desktop", args[1:])
+	}
+
+	// Default: forward everything to the entry point shared with the native
+	// (pyaot) binary: the g4f CLI, anondrop and docs-publish.
+	pyArgs, err := nativeEntryArgs(binDir, args)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "g4f-go:", err)
+		return 1
+	}
+	code, err := runPython(ctx, py, pyArgs, extraEnv...)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "g4f-go:", err)
 	}

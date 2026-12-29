@@ -30,6 +30,11 @@ const bundleRoot = "bundle"
 // bundleStampName records which bundle revision was extracted into the runtime.
 const bundleStampName = ".bundle-revision"
 
+// nativeEntryName is the multi-call entry point shared with the pyaot build
+// (etc/native/g4f_native.py): the g4f CLI plus the remote-desktop, anondrop
+// and docs-publish tools.
+const nativeEntryName = "g4f_native.py"
+
 // bundledModuleDeps lists extra PyPI packages a bundled module needs at
 // runtime but that are not part of the g4f[slim] install. They are installed
 // on demand the first time the module is used.
@@ -81,7 +86,9 @@ func ensureBundle(binDir string) (string, error) {
 	stamp := bundleStampPath(binDir)
 
 	if data, err := os.ReadFile(stamp); err == nil && strings.TrimSpace(string(data)) == BundleRevision {
-		if _, serr := os.Stat(filepath.Join(dir, "remote_desktop", "__main__.py")); serr == nil {
+		_, serr := os.Stat(filepath.Join(dir, "remote_desktop", "__main__.py"))
+		_, eerr := os.Stat(filepath.Join(dir, nativeEntryName))
+		if serr == nil && eerr == nil {
 			return dir, nil
 		}
 	}
@@ -125,6 +132,16 @@ func extractBundle(dest string) error {
 		}
 		return os.WriteFile(target, data, 0o644)
 	})
+}
+
+// nativeEntryArgs extracts the bundle when needed and returns the interpreter
+// arguments that run g4f_native.py with args.
+func nativeEntryArgs(binDir string, args []string) ([]string, error) {
+	dir, err := ensureBundle(binDir)
+	if err != nil {
+		return nil, fmt.Errorf("extracting the Python bundle: %w", err)
+	}
+	return append([]string{filepath.Join(dir, nativeEntryName)}, args...), nil
 }
 
 // bundleEnv is the environment for running bundled modules: the runtime
@@ -196,7 +213,16 @@ func runBundledModule(ctx context.Context, binDir, exe, module string, args []st
 			env = append(env, turnEnv...)
 		}
 	}
-	code, err := runPython(ctx, exe, append([]string{"-m", module}, args...), env...)
+	pyArgs := append([]string{"-m", module}, args...)
+	if module == "remote_desktop" {
+		entry, err := nativeEntryArgs(binDir, append([]string{"remote-desktop"}, args...))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "g4f-go:", err)
+			return 1
+		}
+		pyArgs = entry
+	}
+	code, err := runPython(ctx, exe, pyArgs, env...)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "g4f-go:", err)
 	}

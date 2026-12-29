@@ -9,7 +9,6 @@ import time
 
 import requests
 
-from ..helper import filter_none, format_media_prompt
 from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
 from ...typing import Union, AsyncResult, Messages, MediaListType
 from ...requests import StreamSession, raise_for_status, sse_stream
@@ -18,6 +17,7 @@ from ...tools.tool_support import normalize_stream_tool_calls
 from ...image import use_aspect_ratio
 from ...image.copy_images import save_response_media
 from ...providers.response import *
+from ...providers.helper import filter_none, format_media_prompt, _has_image_in_messages
 from ...tools.media import render_messages
 from ...config import SPACE_URL, AppConfig, get_cache_dir
 from ...version import get_user_agent
@@ -113,10 +113,14 @@ def _load_models_cache_locked() -> None:
             _models_cache[key] = {
                 "ts": entry["ts"],
                 "models": entry["models"],
-                "image_models": entry.get("image_models")
+                "image_models": [
+                    m for m in entry.get("image_models", []) if isinstance(m, str)
+                ]
                 if isinstance(entry.get("image_models"), list)
                 else [],
-                "vision_models": entry.get("vision_models")
+                "vision_models": [
+                    m for m in entry.get("vision_models", []) if isinstance(m, str)
+                ]
                 if isinstance(entry.get("vision_models"), list)
                 else [],
                 "models_count": entry.get("models_count")
@@ -358,14 +362,14 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
         base_url: Optional[str] = None,
         timeout: Optional[int] = None,
         **kwargs: Any,
-    ) -> list[str]:
+    ) -> dict[str, Any] | list[str]:
         # Providers with a statically declared catalogue never fetch, even
         # without a base URL (QwenCode, PerplexityApi, ...).  Once a
         # catalogue has been fetched, ``cls.models`` is that fetch's result
         # and the cache below decides whether it may be reused.
         if cls.models and not cls.__dict__.get("_models_fetched"):
             if isinstance(cls.models, dict):
-                return cast("list[str]", _copy_models(cls.models))
+                return _copy_models(cls.models)
             return list(cls.models)
         try:
             if api_key is None and cls.api_key is not None:
@@ -406,12 +410,9 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
                     if cls.__dict__.get("_models_cache_key") != cache_key or bool(
                         cls.models
                     ) != bool(entry["models"]):
-                        return cast(
-                            "list[str]",
-                            _apply_models_cache_entry(cls, cache_key, entry),
-                        )
+                        return _apply_models_cache_entry(cls, cache_key, entry)
                     if isinstance(cls.models, dict):
-                        return cast("list[str]", _copy_models(cls.models))
+                        return _copy_models(cls.models)
                     return list(cls.models)
 
             # Plain requests, not StreamSession: add the loop guard here.
@@ -443,6 +444,8 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
                     model_id = model.get("name")
                 else:
                     model_id = model.get("model") if model.get("model") else model.get("id", model.get("name"))
+                if not isinstance(model_id, str) or not model_id:
+                    continue
                 new_models[model_id] = {"id": model_id, **model}
                 if (
                     model.get("image")
@@ -466,7 +469,7 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
                 _load_models_cache_locked()
                 _models_cache[cache_key] = entry
                 _save_models_cache_locked()
-            return cast("list[str]", _apply_models_cache_entry(cls, cache_key, entry))
+            return _apply_models_cache_entry(cls, cache_key, entry)
         except MissingAuthError:
             raise
         except Exception as e:
@@ -527,6 +530,12 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
             headers=cls.get_headers(bool(stream), api_key, headers),
             impersonate=impersonate,
         ) as session:
+            if not model and prompt and cls.default_image_model:
+                # Image generation (text -> image)
+                model = cls.default_image_model
+            elif not model and cls.default_vision_model and _has_image_in_messages(messages):
+                # Vision input (image -> text), not image generation
+                model = cls.default_vision_model
             if cls.models:
                 model = cls.get_model(model, api_key=api_key, base_url=base_url)
             else:
@@ -636,7 +645,7 @@ class OpenaiTemplate(AsyncGeneratorProvider, ProviderModelMixin, RaiseErrorMixin
             if yield_request:
                 yield JsonRequest.from_dict(data)
             # Drop parameters this upstream already rejected earlier
-            cache_key: tuple[Any, ...] = (base_url, model)
+            cache_key: tuple[str, str] = (base_url, model)
             for key in _UNSUPPORTED_PARAMS.get(cache_key, set()):
                 data.pop(key, None)
             if cache_key in _FLATTEN_CONTENT:
@@ -816,8 +825,8 @@ import re as _re
 import json as _json
 
 _MAX_COMPAT_RETRIES = 3
-_UNSUPPORTED_PARAMS: dict[tuple[Any, ...], set[str]] = {}
-_FLATTEN_CONTENT: set[tuple[Any, ...]] = set()
+_UNSUPPORTED_PARAMS: dict[tuple[str, str], set[str]] = {}
+_FLATTEN_CONTENT: set[tuple[str, str]] = set()
 
 # Optional fields that are safe to drop without changing the request meaning.
 _DROPPABLE_PARAMS = {
@@ -881,7 +890,7 @@ def flatten_text_content(messages: list[Any]) -> list[Any]:
     return result
 
 
-def _apply_compat_fix(data: dict[str, Any], error_text: str, cache_key: tuple[Any, ...]) -> bool:
+def _apply_compat_fix(data: dict[str, Any], error_text: str, cache_key: tuple[str, str]) -> bool:
     """Mutate `data` to work around a 400 error. Returns True if a retry makes sense."""
     for pattern in _PARAM_PATTERNS:
         for name in pattern.findall(error_text):

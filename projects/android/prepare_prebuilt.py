@@ -3,7 +3,7 @@
 
 The old pinned v2 overlay carried a stale ``/opt/g4f-venv`` and no CA store, so
 it could not work with the current g4f-go based container. This script builds a
-new v3 overlay from the pinned Debian rootfs in ``catalog.json``:
+new v4 overlay from the pinned Debian rootfs in ``catalog.json``:
 
   * the bundled Mozilla CA bundle and profile exports,
   * the small apt packages used by the interactive container,
@@ -15,6 +15,11 @@ provisioning pass. It is written to ``build/prebuilt``, copied into the APK
 assets, and pinned in ``catalog.json``. The Gradle build runs this before the
 assets are merged, so a source checkout never needs a committed binary blob.
 
+With ``--desktop-url`` a second overlay with XFCE, TigerVNC and noVNC is built
+on top of the first one and pinned under that URL, where the caller has to
+publish it. It replaces the dpkg database, so it only fits the base overlay of
+the same run; without the option an older pin is therefore removed.
+
 Requirements: Docker with BuildKit and QEMU/binfmt support for the target ABI.
 Use ``docker run --privileged --rm tonistiigi/binfmt --install all`` (or the
 multiarch/qemu-user-static image) on Linux if an arm64 build fails with
@@ -22,6 +27,8 @@ multiarch/qemu-user-static image) on Linux if an arm64 build fails with
 
 Usage:
     python3 prepare_prebuilt.py --abi arm64-v8a
+    python3 prepare_prebuilt.py --abi arm64-v8a \\
+        --desktop-url https://github.com/xtekky/gpt4free/releases/download/<tag>/<file>.tgz
 """
 
 from __future__ import annotations
@@ -44,6 +51,7 @@ REPO_ROOT = ANDROID_ROOT.parent.parent
 DEFAULT_CATALOG = ANDROID_ROOT / "app/src/main/assets/container/catalog.json"
 DEFAULT_OUTPUT_DIR = ANDROID_ROOT / "build/prebuilt"
 DEFAULT_ASSET_DIR = ANDROID_ROOT / "app/src/main/assets/container/prebuilt-tgz"
+SCRIPTS = ANDROID_ROOT / "app/src/main/assets/container/scripts"
 CA_BUNDLE = ANDROID_ROOT / "app/src/main/assets/container/scripts/ca-certificates.crt"
 
 PLATFORMS = {
@@ -67,6 +75,13 @@ EXCLUDED_PREFIXES = (
     # overlay instead of shipping CPython twice.
     "root/.g4f/python-embed/.g4f-runtime/runtime-",
 )
+
+# The app writes its own branded client there (installNovncAssets).
+DESKTOP_EXCLUDED = ("usr/share/novnc/",)
+# What the app checks before it calls the desktop installed.
+DESKTOP_REQUIRED = ("usr/bin/Xvnc", "usr/bin/Xtigervnc", "usr/bin/startxfce4",
+                    "usr/bin/xfce4-terminal",
+                    "usr/local/bin/g4f-desktop", "var/lib/dpkg/status")
 
 CA_PROFILE = """export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 export REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
@@ -94,6 +109,33 @@ def excluded(relative: str) -> bool:
                for prefix in EXCLUDED_PREFIXES)
 
 
+def copy_desktop_files(context: Path) -> None:
+    """The files provision-desktop.sh finds in /g4f-scripts and /g4f-bin.
+
+    Same trees as copySandboxMenuAssets and copyContainerBinAssets in
+    app/build.gradle.
+    """
+    scripts = context / "g4f-scripts"
+    scripts.mkdir()
+    for name in ("provision-desktop.sh", "install-sandbox-menu.sh", "g4f-desktop"):
+        shutil.copy2(SCRIPTS / name, scripts / name)
+    menu = REPO_ROOT / "docker/sandbox-menu"
+    target = scripts / "sandbox-menu"
+    for folder in ("applications", "desktop-directories", "icons"):
+        (target / folder).mkdir(parents=True)
+    for file in menu.glob("g4f-sandbox-*.desktop"):
+        shutil.copy2(file, target / "applications")
+    for file in (menu / "desktop-directories").glob("*.directory"):
+        shutil.copy2(file, target / "desktop-directories")
+    shutil.copy2(menu / "g4f-sandbox-cli.svg", target / "icons")
+    shutil.copy2(REPO_ROOT / "docker/g4f.svg",
+                 target / "icons/g4f-sandbox-applications.svg")
+    shutil.copy2(REPO_ROOT / "projects/remote-desktop/web/icon.svg",
+                 target / "icons/g4f-sandbox-remote-desktop.svg")
+    shutil.copy2(REPO_ROOT / "bin/install-desktop.sh", context / "install-desktop.sh")
+    os.chmod(context / "install-desktop.sh", 0o755)
+
+
 def prepare_context(context: Path, abi: str, rootfs_archive: Path,
                     config: dict) -> None:
     if context.exists():
@@ -118,6 +160,7 @@ def prepare_context(context: Path, abi: str, rootfs_archive: Path,
         shutil.copy2(REPO_ROOT / name, source / name)
     for file in REPO_ROOT.glob("*.txt"):
         shutil.copy2(file, source / file.name)
+    copy_desktop_files(context)
     packages = " ".join(config["packages"])
     pip_specs = " ".join(config["pip"])
     (context / "Dockerfile").write_text(
@@ -141,22 +184,51 @@ def prepare_context(context: Path, abi: str, rootfs_archive: Path,
         "G4F_CONTAINER=1\n"
         "RUN unset PYTHONHOME G4F_PYTHON VIRTUAL_ENV PYTHONPATH && "
         "/g4f-bin/g4f-go install -e \"/g4f-src[api]\" " + pip_specs + " && "
-        "/g4f-bin/g4f-go status\n",
+        "/g4f-bin/g4f-go status\n"
+        "\n"
+        "FROM provisioned AS desktop\n"
+        "COPY install-desktop.sh /g4f-bin/install-desktop.sh\n"
+        "COPY g4f-scripts /g4f-scripts\n"
+        "RUN G4F_DESKTOP_REPAIR=0 sh /g4f-scripts/provision-desktop.sh "
+        "&& apt-get clean && rm -rf /var/lib/apt/lists/*\n",
         encoding="utf-8",
     )
+
+
+def extract_rootfs(archive: Path, destination: Path) -> None:
+    """Unpack an exported stage, without what the overlay leaves out anyway."""
+    with tarfile.open(archive) as tar:
+        members = []
+        for member in tar:
+            if member.isdev() or excluded(member.name.removeprefix("./")):
+                continue
+            if not member.isdir():
+                member.mode &= 0o777  # No setuid programs in the overlay.
+            members.append(member)
+        # Our own build output: keep absolute links and all other modes.
+        if hasattr(tarfile, "fully_trusted_filter"):
+            tar.extraction_filter = tarfile.fully_trusted_filter
+        tar.extractall(destination, members=members)
 
 
 def build_stage(context: Path, stage: str, destination: Path, platform: str) -> None:
     if destination.exists():
         shutil.rmtree(destination)
     destination.mkdir(parents=True)
-    run([
-        "docker", "buildx", "build",
-        "--platform", platform,
-        "--target", stage,
-        "--output", "type=local,dest=" + str(destination),
-        str(context),
-    ])
+    # Not type=local: it transfers every file on its own, and for the desktop
+    # stage that hung forever at "copying files" on GitHub's ARM runners.
+    archive = destination.with_name(destination.name + ".tar")
+    try:
+        run([
+            "docker", "buildx", "build",
+            "--platform", platform,
+            "--target", stage,
+            "--output", "type=tar,dest=" + str(archive),
+            str(context),
+        ])
+        extract_rootfs(archive, destination)
+    finally:
+        archive.unlink(missing_ok=True)
 
 
 def snapshot(root: Path) -> dict[str, tuple[str, object, int]]:
@@ -179,7 +251,8 @@ def snapshot(root: Path) -> dict[str, tuple[str, object, int]]:
     return result
 
 
-def stage_overlay(base: Path, provisioned: Path, staging: Path) -> None:
+def stage_overlay(base: Path, provisioned: Path, staging: Path,
+                  skip: tuple[str, ...] = ()) -> None:
     if staging.exists():
         shutil.rmtree(staging)
     staging.mkdir(parents=True)
@@ -187,7 +260,7 @@ def stage_overlay(base: Path, provisioned: Path, staging: Path) -> None:
     changed = snapshot(provisioned)
     count = 0
     for relative, meta in sorted(changed.items()):
-        if original.get(relative) == meta:
+        if original.get(relative) == meta or relative.startswith(skip):
             continue
         target = staging / relative
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -232,7 +305,8 @@ def write_archive(staging: Path, output: Path) -> None:
                     archive.addfile(info, handle)
 
 
-def pin_catalog(catalog_path: Path, config: dict, asset: dict, abi: str) -> None:
+def pin_catalog(catalog_path: Path, config: dict, asset: dict, abi: str,
+                desktop: dict | None = None) -> None:
     catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
     catalog["g4f"]["prebuilt"] = {
         "url": config["url"],
@@ -241,12 +315,13 @@ def pin_catalog(catalog_path: Path, config: dict, asset: dict, abi: str) -> None
         "bytes": asset["bytes"],
     }
     catalog["g4f"]["prebuilt_abi"] = abi
+    catalog["g4f"]["desktop_prebuilt"] = desktop
     catalog_path.write_text(
         json.dumps(catalog, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 def prepare(abi: str, catalog_path: Path, output_dir: Path, asset_dir: Path,
-            update_catalog: bool, copy_assets: bool) -> dict:
+            update_catalog: bool, copy_assets: bool, desktop_url: str = "") -> dict:
     catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
     config = catalog["g4f"]["prebuilt_build"]
     rootfs = catalog["distribution"]["rootfs"][abi]
@@ -270,12 +345,28 @@ def prepare(abi: str, catalog_path: Path, output_dir: Path, asset_dir: Path,
     asset = {"sha256": sha256_file(output), "bytes": output.stat().st_size}
     print(f"prepared {output} ({asset['bytes']} bytes, sha256 {asset['sha256']})", flush=True)
 
+    desktop = None
+    if desktop_url:
+        build_stage(work / "context", "desktop", work / "desktop", platform)
+        stage_overlay(work / "provisioned", work / "desktop",
+                      work / "desktop-overlay", DESKTOP_EXCLUDED)
+        missing = [name for name in DESKTOP_REQUIRED
+                   if not os.path.lexists(work / "desktop-overlay" / name)]
+        if missing:
+            raise ValueError(f"desktop overlay incomplete: {', '.join(missing)}")
+        desktop_output = output_dir / desktop_url.rsplit("/", 1)[-1]
+        write_archive(work / "desktop-overlay", desktop_output)
+        desktop = {"url": desktop_url, "sha256": sha256_file(desktop_output),
+                   "bytes": desktop_output.stat().st_size}
+        print(f"prepared {desktop_output} ({desktop['bytes']} bytes, "
+              f"sha256 {desktop['sha256']})", flush=True)
+
     if copy_assets:
         asset_dir.mkdir(parents=True, exist_ok=True)
         shutil.copy2(output, asset_dir / filename)
         print(f"copied overlay to {asset_dir / filename}", flush=True)
     if update_catalog:
-        pin_catalog(catalog_path, config, asset, abi)
+        pin_catalog(catalog_path, config, asset, abi, desktop)
         print(f"pinned {config['url']} ({abi}) in {catalog_path}", flush=True)
     return asset
 
@@ -286,6 +377,8 @@ def main() -> int:
     parser.add_argument("--catalog", type=Path, default=DEFAULT_CATALOG)
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
     parser.add_argument("--assets", type=Path, default=DEFAULT_ASSET_DIR)
+    parser.add_argument("--desktop-url", default="",
+                        help="also build the desktop overlay, to be published at this URL")
     parser.add_argument("--no-update-catalog", action="store_true")
     parser.add_argument("--no-copy-assets", action="store_true")
     args = parser.parse_args()
@@ -293,7 +386,7 @@ def main() -> int:
     if not CA_BUNDLE.is_file():
         raise FileNotFoundError(f"missing CA bundle: {CA_BUNDLE} (run prepare_ca_bundle.py)")
     prepare(args.abi, args.catalog, args.output_dir, args.assets,
-            not args.no_update_catalog, not args.no_copy_assets)
+            not args.no_update_catalog, not args.no_copy_assets, args.desktop_url)
     return 0
 
 

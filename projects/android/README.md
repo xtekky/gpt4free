@@ -1,6 +1,6 @@
 # G4F Android App
 
-Version 2 opens a **rootless Debian 12 container** on launch. PRoot runs gpt4free
+Version 2 opens a **rootless Debian 13 container** on launch. PRoot runs gpt4free
 inside that container, an in-app terminal controls shell/API/desktop
 sessions, and the graphical desktop is **optional**. The original Chaquopy
 in-process chat is still available through the **Classic** button.
@@ -16,7 +16,7 @@ libraries are downloaded and verified on first install.
 
 | Feature | Details |
 | --- | --- |
-| Distribution | Debian 12 (bookworm), official debuerreotype rootfs, SHA-256 pinned |
+| Distribution | Debian 13 (trixie), official debuerreotype rootfs, SHA-256 pinned |
 | Isolation | PRoot user-space chroot, no root, no unlocked bootloader |
 | ABIs | `arm64-v8a`, `x86_64` |
 | Desktop | Opt-in: XFCE with a D-Bus session, TigerVNC and noVNC at `http://127.0.0.1:1337/desktop/` |
@@ -49,14 +49,17 @@ libraries are downloaded and verified on first install.
 
 The app binds the bundled gpt4free source at `/g4f-src` inside the container, so
 the version running in Debian matches the APK version without a separate clone.
-No Debian venv is used: the build-time v3 prebundle ships `g4f-go`'s pinned
+No Debian venv is used: the build-time v4 prebundle ships `g4f-go`'s pinned
 CPython runtime with the bundled source installed as an editable, builtin
 checkout. API, Chat and the terminal all go through `g4f-go`, never through a
 hard-coded `python`/venv path. The APK also ships certifi's CA bundle, so HTTPS
 works before (and instead of) an apt CA install. If a fallback setup is needed,
 its ~60 MB runtime download resumes after an interruption and its output is
-kept in `/g4f-scripts/provision-base.log` for troubleshooting. A pinned desktop
-overlay adds XFCE/VNC when **Desktop** is checked. The Android `g4f-go` build is
+kept in `/g4f-scripts/provision-base.log` for troubleshooting. With **Desktop** checked, release APKs download a second
+overlay with XFCE, TigerVNC and noVNC from the same GitHub release (about
+200 MB, pinned by checksum) instead of running apt on the phone. It is built
+together with the bundled one and only fits that one. Without it (local builds,
+or the download fails) the app installs the same packages with apt. The Android `g4f-go` build is
 not used inside Debian; it needs Android's linker, so the container gets the
 Linux arm64 binary instead, with the repo `bin/` commands on `PATH` in login
 shells. A pinned static curl is included there too, so `sandbox-cli` can fetch
@@ -121,11 +124,16 @@ debug key mean a release APK would be a downgrade signed with a different key
 Toolchain expected in `~/android-tools` (JDK 17, Gradle 8.7, Android SDK 34,
 NDK 26.3.11579264 and CMake 3.22.1 for the native PTY library). The APK uses
 the release-hosted container overlay pinned in `catalog.json`, so a normal
-build does not need Docker or QEMU. Regenerating the v3 overlay locally with
+build does not need Docker or QEMU. Regenerating the v4 overlay locally with
 `gradle copyPrebuiltAssets` needs Docker with BuildKit; arm64 builds need QEMU
 registered (for example `docker run --privileged --rm tonistiigi/binfmt --install all`).
 Go 1.23+ is needed to build the Linux `g4f-go` launchers that the prebundle and
 the container `bin/` directory embed.
+
+`python3 prepare_prebuilt.py --abi arm64-v8a --desktop-url <url>` also builds the
+desktop overlay and pins it under that URL; upload the file there yourself.
+`tests/desktop_proot.sh` installs and starts the desktop without a phone, and
+`tests/desktop_device.py` does it in the real app over adb.
 
 ```bash
 cd ../../g4f-go && ./build-all.sh linux && cd -
@@ -305,6 +313,13 @@ the CDN. Remote g4f.dev pages never probe local ports.
   (`ACTION_SEND`) and an **Open with G4F Chat** target for http/https links
   (`ACTION_VIEW` + `BROWSABLE`) in Chrome's long-press link menu; shared text or
   the link URL is sent to the chat as a prompt
+- **Shared files**: files of any type can be shared to **Ask G4F** (`ACTION_SEND` and
+  `ACTION_SEND_MULTIPLE`, up to 100 MB each). They are attached to the Classic chat like
+  files picked with the paperclip; text shared with them becomes a draft
+- **Download folder**: **Downloads** in the container toolbar asks for access and then
+  mounts the phone's Download folder at `/sdcard/Download` and `~/Downloads` in new
+  terminals. Android 11+ only has "All files access" for that; the container still gets
+  no other folder of the shared storage
 - **Terminal selection**: the Android floating selection menu offers Copy / Paste /
   Select all, with draggable system-styled handles; terminal text uses regular monospace
 
@@ -323,7 +338,7 @@ installable Chrome, so `CDPSession` attaches to the app's own **WebView**:
   `/g4f-scripts/webview-devtools-socket`; `ContainerActivity` provides the same
   `window.G4FAutomation` bridge as Classic mode
 - On close, the session destroys its automation WebView (or navigates the fallback page back)
-- Automation browser windows have an address bar (back/forward/reload, editable URL with search fallback, close) so login flows show which site is asking for credentials and can be navigated manually
+- Each new CDP target opens in its own **background window** for processing: attached at full size but invisible behind the chat UI, never brought to front or focused, so automation does not steal the screen. `window.G4FAutomation.showTarget(id)` surfaces the window (address bar: back/forward/reload, editable URL with search fallback, close) when a login needs the user, and `hideTarget(id)` sends it back to the background
 - Limitation: automation needs the app UI/activity to be running, and sessions cannot run
   in parallel tabs when the app falls back to the single WebView
 
@@ -335,11 +350,11 @@ downloads and verifies these exact artifacts:
 
 | Component | Source | License |
 | --- | --- | --- |
-| Debian 12 rootfs | debuerreotype/docker-debian-artifacts (pinned commit) | Debian free software licenses |
-| PRoot 5.1.107.104 | Termux package repository | GPL-2.0-or-later |
-| libtalloc 2.5.0 | Termux package repository | GPL-3.0-or-later |
+| Debian 13 rootfs | debuerreotype/docker-debian-artifacts (pinned commit) | Debian free software licenses |
+| PRoot 5.1.107.105 | Termux package repository | GPL-2.0-or-later |
+| libtalloc 2.6.0 | Termux package repository | GPL-3.0-or-later |
 | libandroid-shmem 0.7 | Termux package repository | BSD-3-Clause |
-| curl 8.23.0 (static musl) | stunnel/static-curl release | curl (MIT-like) |
+| curl 8.24.0 (static musl) | stunnel/static-curl release | curl (MIT-like) |
 
 Hashes are pinned in `app/src/main/assets/container/catalog.json`; a changed
 upstream artifact fails the install instead of being silently accepted. See

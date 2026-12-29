@@ -17,7 +17,7 @@ from aiohttp import (
     FormData as FormData,
     TraceConfig,
 )
-from typing import AsyncIterator, Any, Callable, Optional, Union
+from typing import AsyncIterator, Any, Callable, Optional, Union, cast
 
 from .defaults import DEFAULT_HEADERS, has_brotli
 from .tracking import start_request
@@ -88,6 +88,21 @@ async def _on_request_end(session: ClientSession, trace_config_ctx: Any, params:
         )
 
 
+async def _on_request_headers_sent(session: ClientSession, trace_config_ctx: Any, params: Any) -> None:
+    tracker = getattr(trace_config_ctx, "tracker", None)
+    if tracker is not None:
+        tracker.headers = dict(params.headers)
+
+
+async def _on_request_chunk_sent(session: ClientSession, trace_config_ctx: Any, params: Any) -> None:
+    tracker = getattr(trace_config_ctx, "tracker", None)
+    if tracker is not None:
+        content_type = next((str(value) for key, value in tracker.headers.items()
+                             if key.lower() == "content-type"), "")
+        if not content_type.lower().startswith(("multipart/", "application/octet-stream")):
+            tracker.add_body_chunk(params.chunk)
+
+
 async def _on_request_exception(session: ClientSession, trace_config_ctx: Any, params: Any) -> None:
     tracker = getattr(trace_config_ctx, "tracker", None)
     if tracker is not None:
@@ -97,6 +112,8 @@ async def _on_request_exception(session: ClientSession, trace_config_ctx: Any, p
 def _outgoing_trace_config() -> TraceConfig:
     trace_config = TraceConfig()
     trace_config.on_request_start.append(_on_request_start)
+    trace_config.on_request_headers_sent.append(_on_request_headers_sent)
+    trace_config.on_request_chunk_sent.append(_on_request_chunk_sent)
     trace_config.on_request_end.append(_on_request_end)
     trace_config.on_request_exception.append(_on_request_exception)
     return trace_config
@@ -163,6 +180,10 @@ class HttpProxyConnector(TCPConnector):
         return await super().connect(req, traces, timeout)
 
 
+# Bound here: inside StreamResponse the name "json" is also its method.
+_json_loads: Callable[[str], Any] = json.loads
+
+
 class StreamResponse(ClientResponse):
     async def iter_lines(self) -> AsyncIterator[bytes]:
         async for line in self.content:
@@ -176,7 +197,7 @@ class StreamResponse(ClientResponse):
         self,
         *,
         encoding: Optional[str] = None,
-        loads: Callable[[str], Any] = json.loads,
+        loads: Callable[[str], Any] = _json_loads,
         content_type: Optional[str] = None,
     ) -> Any:
         return await super().json(
@@ -186,8 +207,8 @@ class StreamResponse(ClientResponse):
     async def sse(self) -> AsyncIterator[dict[str, Any]]:
         """Asynchronously iterate over the Server-Sent Events of the response."""
         async for line in self.content:
-            if line.startswith(b"data: "):
-                chunk = line[6:]
+            if line.startswith(b"data:"):  # The space after it is optional.
+                chunk = line[5:].strip()
                 if chunk.startswith(b"[DONE]"):
                     break
                 try:
@@ -216,10 +237,11 @@ class StreamSession:
         if impersonate:
             headers = {**DEFAULT_HEADERS, **headers}
         if not has_brotli and "br" in headers.get("accept-encoding", ""):
-            headers["accept-encoding"] = "gzip, deflate"
+            headers = {**headers, "accept-encoding": "gzip, deflate"}
         client_timeout: Optional[ClientTimeout]
         if isinstance(timeout, tuple):
-            client_timeout = ClientTimeout(timeout[0], timeout[1])
+            # (connect, read) like in requests and curl_cffi, not a total time.
+            client_timeout = ClientTimeout(sock_connect=timeout[0], sock_read=timeout[1])
         elif timeout is not None:
             client_timeout = ClientTimeout(timeout)
         else:
@@ -292,5 +314,5 @@ def get_connector(
         if scheme == "socks5h":
             proxy = "socks5://" + proxy.split("://", 1)[1]
             rdns = True
-        return ProxyConnector.from_url(proxy, rdns=rdns, ssl=ssl_arg)
+        return cast(BaseConnector, ProxyConnector.from_url(proxy, rdns=rdns, ssl=ssl_arg))
     raise ValueError(f"Unsupported proxy scheme: {scheme}")

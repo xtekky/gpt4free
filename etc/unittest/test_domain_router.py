@@ -6,6 +6,7 @@ import tempfile
 import threading
 import time
 import unittest
+from types import SimpleNamespace
 from dataclasses import replace
 from unittest.mock import patch
 
@@ -25,6 +26,14 @@ from g4f.api.domain_router import (
     routes,
 )
 from g4f.api.local_gateway_proxy import websocket_url
+
+
+
+def setUpModule():
+    # A litellm.yaml in the user's config directory would enable the proxy.
+    env = patch.dict(os.environ, {"G4F_LITELLM": "0"})
+    env.start()
+    unittest.addModuleCleanup(env.stop)
 
 
 class _RecordingApp:
@@ -299,6 +308,8 @@ class TestDomainRouterConfig(unittest.TestCase):
 
     def test_register_adds_middleware(self):
         class _App:
+            state = SimpleNamespace()
+
             def __init__(self):
                 self.middleware = []
 

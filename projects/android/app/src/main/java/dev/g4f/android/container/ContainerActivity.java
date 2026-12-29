@@ -57,6 +57,7 @@ public final class ContainerActivity extends Activity {
     private static final int NOTIFICATION_REQUEST = 3301;
     private static final int MOBILE_MCP_CAMERA_REQUEST = 3302;
     private static final int FILE_CHOOSER_REQUEST = 3303;
+    private static final int DOWNLOADS_REQUEST = 3304;
 
     private ValueCallback<Uri[]> filePathCallback;
     private Uri cameraImageUri;
@@ -66,6 +67,7 @@ public final class ContainerActivity extends Activity {
     private WebView contentView;
     private dev.g4f.android.hash.NativeHasher cakeHasher;
     private StoreView storeView;
+    private ModelsView modelsView;
     private AddressBar closeButton;
     private Button fullscreenExitButton;
     private View fullscreenView;
@@ -97,7 +99,12 @@ public final class ContainerActivity extends Activity {
     // The app's WebView DevTools socket is the only browser available in the
     // container. The hidden content WebView exposes window.G4FAutomation so
     // the container's CDPSession can create dedicated automation WebViews.
+    // Each target gets its own background window: attached (real layout
+    // size, keeps processing) but INVISIBLE behind the stage UI, never
+    // brought to front, never focused — no focus steal while processing.
+    // showTarget() surfaces it only when a login needs the user.
     private final Map<String, WebView> automationWebViews = new LinkedHashMap<>();
+    private final Map<String, ViewGroup> automationWindows = new LinkedHashMap<>();
     private int automationRefCount = 0;
 
     private final ServiceConnection connection = new ServiceConnection() {
@@ -210,6 +217,40 @@ public final class ContainerActivity extends Activity {
         AppUpdater.onResume(this);
     }
 
+    /** Let the container use the phone's Download folder. */
+    private void openDownloadsAccess() {
+        if (DownloadsAccess.granted(this)) {
+            showDownloadsState();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Use the Download folder?")
+                .setMessage("Programs in the container, including AI agents, can then read, "
+                        + "change and delete the files in the phone's Download folder.\n\n"
+                        + (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                            ? "Android only offers this as \"All files access\". G4F passes "
+                                + "nothing but the Download folder to the container."
+                            : "Android asks for access to all files. G4F passes nothing but the "
+                                + "Download folder to the container."))
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Continue", (dialog, which) ->
+                        DownloadsAccess.request(this, DOWNLOADS_REQUEST))
+                .show();
+    }
+
+    private void showDownloadsState() {
+        Toast.makeText(this, DownloadsAccess.granted(this)
+                ? "Downloads are in " + DownloadsAccess.CONTAINER_PATH
+                    + " in new terminals. Tap Stop, then API or Desktop, to use them there too."
+                : "No access to the Download folder", Toast.LENGTH_LONG).show();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode == DOWNLOADS_REQUEST) showDownloadsState();
+    }
+
     private void requestNotificationsIfNeeded() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
@@ -258,6 +299,7 @@ public final class ContainerActivity extends Activity {
                 confirmInstall(desktopCheckBox.isChecked())));
         actions.addView(button("Classic", v ->
                 startActivity(new Intent(this, dev.g4f.android.MainActivity.class))));
+        actions.addView(button("Downloads", v -> openDownloadsAccess()));
         actions.addView(button("Update", v -> AppUpdater.checkManually(this)));
         actions.addView(button("Stop", v -> closeAll()));
         HorizontalScrollView actionScroller = new HorizontalScrollView(this);
@@ -308,6 +350,7 @@ public final class ContainerActivity extends Activity {
         addFixedButton("api", "API", v -> showApi());
         addFixedButton("desktop", "Desktop", v -> openDesktop());
         addFixedButton("store", "Store", v -> openStore());
+        addFixedButton("models", "Models", v -> openModels());
 
         tabBar.addView(tabButton("Full", v -> toggleFullscreen()));
         tabBar.addView(tabButton("+ Shell", v -> newShell()));
@@ -487,6 +530,7 @@ public final class ContainerActivity extends Activity {
         if (service != null) service.closeAllSessions();
         hideContent();
         if (storeView != null) storeView.setVisibility(View.GONE);
+        if (modelsView != null) modelsView.setVisibility(View.GONE);
         activeTerminal = null;
         activeFixedTab = null;
         styleTabs();
@@ -546,11 +590,128 @@ public final class ContainerActivity extends Activity {
         styleTabs();
     }
 
+    // ── Local models (llama.cpp / WebGPU / Chrome AI) ──────────────────
+
+    private void openModels() {
+        ensureModelsView();
+        hideKeyboard();
+        if (contentView != null) contentView.setVisibility(View.GONE);
+        if (closeButton != null) closeButton.setVisibility(View.GONE);
+        if (storeView != null) storeView.setVisibility(View.GONE);
+        for (TerminalView view : terminals.values()) view.setVisibility(View.GONE);
+        activeTerminal = null;
+        modelsView.setVisibility(View.VISIBLE);
+        modelsView.bringToFront();
+        activeFixedTab = "models";
+        styleTabs();
+        modelsView.render();
+        probeWebModels();
+    }
+
+    private void ensureModelsView() {
+        if (modelsView != null) return;
+        modelsView = new ModelsView(this, new ModelsView.Listener() {
+            @Override public void onWebDownload(dev.g4f.android.LocalModels.Model model) {
+                downloadWebModel(model);
+            }
+            @Override public void onWebDelete(dev.g4f.android.LocalModels.Model model) {
+                deleteWebModel(model);
+            }
+            @Override public void onRefresh() { probeWebModels(); }
+        });
+        modelsView.setVisibility(View.GONE);
+        stage.addView(modelsView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+    }
+
+    /** JS bridge: chat page reports WebGPU cache / Chrome-AI state here. */
+    class ModelsBridge {
+        @android.webkit.JavascriptInterface
+        public void report(String modelId, String status, double bytes) {
+            runOnUiThread(() -> {
+                if (modelsView != null) {
+                    modelsView.setWebStatus(modelId, status, (long) bytes);
+                }
+            });
+        }
+    }
+
+    private void evalInChat(String js) {
+        ensureContentView();
+        String url = contentView.getUrl();
+        if (url == null || !(url.contains("/chat") )) {
+            // Model caches are per-origin: probe/download must run on the
+            // chat origin, so load it (hidden) first.
+            openChat();
+            toast("Opening chat to manage WebGPU / Chrome-AI models");
+            return;
+        }
+        contentView.evaluateJavascript(js, null);
+    }
+
+    /** Ask the chat page what is cached (WebGPU) / available (Chrome AI). */
+    private void probeWebModels() {
+        evalInChat("(async()=>{const R=(id,s,b)=>window.G4FModels&&G4FModels.report(id,s,b||0);"
+            + "try{const names=await caches.keys();let total=0;const per={};"
+            + "for(const n of names){const c=await caches.open(n);"
+            + "for(const req of await c.keys()){try{const r=await c.match(req);"
+            + "const b=r?(await r.clone().blob()).size:0;total+=b;"
+            + "const u=req.url.toLowerCase();"
+            + "for(const id of ['bonsai-1.7b','llama-3.2-1b','llama-3.2-3b','llama-3.1-8b'])"
+            + "if(u.includes(id.split('-instruct')[0]))per[id]=(per[id]||0)+b;}catch(e){}}}"
+            + "for(const id of ['bonsai-1.7b','Llama-3.2-1B-Instruct-q4f16_1-MLC',"
+            + "'Llama-3.2-3B-Instruct-q4f16_1-MLC','Llama-3.1-8B-Instruct-q4f32_1-MLC']){"
+            + "const b=per[id.toLowerCase().split('-instruct')[0]]||0;"
+            + "R(id,b>0?'downloaded':'not downloaded',b);}}"
+            + "catch(e){R('bonsai-1.7b','cache check failed: '+e,0);}"
+            + "try{if(!self.LanguageModel)R('gemini-nano','unavailable in this WebView',0);"
+            + "else R('gemini-nano',await LanguageModel.availability(),0);}"
+            + "catch(e){R('gemini-nano','unavailable: '+e,0);}})()");
+    }
+
+    private void downloadWebModel(dev.g4f.android.LocalModels.Model model) {
+        String id = model.id;
+        if (model.engine == dev.g4f.android.LocalModels.Engine.CHROME_AI) {
+            evalInChat("(async()=>{const R=(s)=>G4FModels.report('gemini-nano',s,0);"
+                + "try{if(!self.LanguageModel){R('unavailable in this WebView');return;}"
+                + "R('downloading');const s=await LanguageModel.create({monitor(m){"
+                + "m.addEventListener('downloadprogress',e=>R('downloading '"
+                + "+Math.round(e.loaded*100)+'%'));}});s.destroy();R('available');}"
+                + "catch(e){R('error: '+e);}})()");
+            return;
+        }
+        // WebGPU: load through the chat's own providers so weights land in
+        // the same cache the chat uses (Bonsai via Transformers.js,
+        // WebLLM via CreateMLCEngine).
+        evalInChat("(async()=>{const R=(s,b)=>G4FModels.report('" + id + "',s,b||0);"
+            + "try{R('downloading');"
+            + "const mod=await import(location.origin+'/dist/js/client.js').catch(()=>null);"
+            + "if('" + id + "'==='bonsai-1.7b'&&mod&&mod.Bonsai){"
+            + "const b=new mod.Bonsai({progressCallback:p=>R('downloading '+(p.status||''))});"
+            + "await b._getPipeline('1.7b');}"
+            + "else{const webllm=await import('https://esm.run/@mlc-ai/web-llm');"
+            + "await webllm.CreateMLCEngine('" + id + "',{initProgressCallback:"
+            + "p=>R('downloading '+Math.round((p.progress||0)*100)+'%')});}"
+            + "R('downloaded');}catch(e){R('error: '+e);}})()");
+        toast("Downloading " + model.name + " in the chat WebView…");
+    }
+
+    private void deleteWebModel(dev.g4f.android.LocalModels.Model model) {
+        evalInChat("(async()=>{try{for(const n of await caches.keys()){"
+            + "const c=await caches.open(n);for(const req of await c.keys())"
+            + "if(req.url.toLowerCase().includes('"
+            + model.id.toLowerCase().split("-instruct")[0] + "'))await c.delete(req);}"
+            + "G4FModels.report('" + model.id + "','not downloaded',0);}"
+            + "catch(e){G4FModels.report('" + model.id + "','error: '+e,0);}})()");
+    }
+
     // ── Sandbox app store ──────────────────────────────────────────────
 
     private void openStore() {
         if (service == null || !service.isReady()) {
-            toast("Install the container first");
+            // Installed but provisioning/busy/failed must not read as
+            // "not installed"; stateText names the actual blocker.
+            toast(service == null ? "Container is starting" : service.stateText());
             return;
         }
         ensureStoreView();
@@ -672,6 +833,7 @@ public final class ContainerActivity extends Activity {
 
     private void hideStore() {
         if (storeView != null) storeView.setVisibility(View.GONE);
+        if (modelsView != null) modelsView.setVisibility(View.GONE);
         activeFixedTab = null;
         if (activeTerminal == null && !terminals.isEmpty()) {
             activeTerminal = terminals.values().iterator().next();
@@ -770,6 +932,7 @@ public final class ContainerActivity extends Activity {
         if (view == null) return;
         if (contentView != null) contentView.setVisibility(View.GONE);
         if (storeView != null) storeView.setVisibility(View.GONE);
+        if (modelsView != null) modelsView.setVisibility(View.GONE);
         if (closeButton != null) closeButton.setVisibility(View.GONE);
         activeTerminal = view;
         activeFixedTab = null;
@@ -868,7 +1031,8 @@ public final class ContainerActivity extends Activity {
      *  A second tap while the files are installing or the setup script is
      *  still downloading CPython used to reset the rootfs and start over,
      *  which looks exactly like provisioning that never finishes. Block that
-     *  window and confirm an intentional reinstall of a ready container. */
+     *  window and confirm every reinstall that deletes an existing container,
+     *  also a broken one. */
     private void confirmInstall(final boolean withDesktop) {
         if (!bound || service == null) {
             Toast.makeText(this, "Container service is not ready yet", Toast.LENGTH_SHORT).show();
@@ -880,12 +1044,13 @@ public final class ContainerActivity extends Activity {
                     Toast.LENGTH_LONG).show();
             return;
         }
-        if (service.isReady()) {
+        if (service.hasContainer()) {
             new AlertDialog.Builder(this)
                     .setTitle("Reinstall container?")
                     .setMessage("This deletes the current Debian container, the g4f-go Python "
-                            + "runtime and all installed packages, then downloads and provisions "
-                            + "everything again. Continue?")
+                            + "runtime, all installed packages and all files in it, then downloads "
+                            + "and provisions everything again. It is not needed after an app "
+                            + "update. Continue?")
                     .setNegativeButton("Cancel", null)
                     .setPositiveButton("Reinstall", (dialog, which) -> {
                         if (bound && service != null) service.install(withDesktop);
@@ -988,6 +1153,7 @@ public final class ContainerActivity extends Activity {
         });
         contentView.addJavascriptInterface(new DesktopBridge(), "AndroidDesktop");
         contentView.addJavascriptInterface(new AutomationBridge(), "G4FAutomation");
+        contentView.addJavascriptInterface(new ModelsBridge(), "G4FModels");
         // Native cake baking (credits) for WebViews without WebGPU.
         cakeHasher = new dev.g4f.android.hash.NativeHasher(contentView,
                 "https://" + dev.g4f.android.LocalOrigin.HOST + "/chat",
@@ -1068,6 +1234,7 @@ public final class ContainerActivity extends Activity {
         ensureContentView();
         hideKeyboard();
         if (storeView != null) storeView.setVisibility(View.GONE);
+        if (modelsView != null) modelsView.setVisibility(View.GONE);
         contentView.loadUrl(url);
         contentView.setVisibility(View.VISIBLE);
         contentView.bringToFront();
@@ -1151,10 +1318,11 @@ public final class ContainerActivity extends Activity {
                 }
             });
 
-            // Browser window: address bar (back/forward/reload/URL/close)
-            // on top, the automation WebView below it. The address bar
-            // matters most for provider logins, where the user must see
-            // which site they are signing in to.
+            // Own browser window for processing: address bar
+            // (back/forward/reload/URL/close) on top, WebView below it.
+            // Background by default; the address bar matters when the
+            // window is surfaced for a provider login, where the user must
+            // see which site they are signing in to.
             LinearLayout container = new LinearLayout(this);
             container.setOrientation(LinearLayout.VERTICAL);
             container.setBackgroundColor(Color.parseColor("#101411"));
@@ -1168,21 +1336,53 @@ public final class ContainerActivity extends Activity {
                     LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
             automationWebViews.put(targetId, aw);
+            automationWindows.put(targetId, container);
             if (automationRefCount == 0 && isWebViewDebugEnabled()) {
                 WebView.setWebContentsDebuggingEnabled(true);
             }
             automationRefCount++;
-            stage.addView(container, new FrameLayout.LayoutParams(
+            // Background window: first child = behind the stage UI,
+            // INVISIBLE (not GONE, so it keeps full layout size and keeps
+            // processing), not focusable, never brought to front.
+            container.setVisibility(View.INVISIBLE);
+            container.setFocusable(false);
+            container.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+            stage.addView(container, 0, new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-            container.bringToFront();
+            aw.onResume();
             aw.loadUrl(url);
-            Log.i("g4f-automation", "container created target " + targetId + " -> " + url);
+            Log.i("g4f-automation",
+                    "container created background target " + targetId + " -> " + url);
+        });
+    }
+
+    /** Surface an automation window for a user login — the only path
+    *  that brings a processing target to front / gives it focus. */
+    private void showAutomationWebView(final String targetId) {
+        runOnUiThread(() -> {
+            ViewGroup window = automationWindows.get(targetId);
+            if (window == null) return;
+            window.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+            window.setVisibility(View.VISIBLE);
+            window.bringToFront();
+        });
+    }
+
+    /** Send an automation window back to background processing. */
+    private void hideAutomationWebView(final String targetId) {
+        runOnUiThread(() -> {
+            ViewGroup window = automationWindows.get(targetId);
+            if (window == null) return;
+            if (window.hasFocus()) window.clearFocus();
+            window.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+            window.setVisibility(View.INVISIBLE);
         });
     }
 
     private void destroyAutomationWebView(final String targetId) {
         runOnUiThread(() -> {
             WebView aw = automationWebViews.remove(targetId);
+            automationWindows.remove(targetId);
             if (aw == null) return;
             automationRefCount = Math.max(0, automationRefCount - 1);
             if (automationRefCount == 0) {
@@ -1198,12 +1398,26 @@ public final class ContainerActivity extends Activity {
 
     /** JS bridge used by the container's CDPSession via the DevTools socket. */
     public final class AutomationBridge {
+        /** New CDP target in its own background window for processing:
+        *  invisible, behind the UI, no focus steal. Returns its id. */
         @JavascriptInterface
         public String createTarget(final String url) {
             final String targetId = "auto-" + System.nanoTime();
             createAutomationWebView(targetId,
                     url != null && url.length() > 0 ? url : "about:blank");
             return targetId;
+        }
+
+        /** Surface a background target's window (e.g. for a login). */
+        @JavascriptInterface
+        public void showTarget(final String targetId) {
+            if (targetId != null) showAutomationWebView(targetId);
+        }
+
+        /** Return a surfaced target to background processing. */
+        @JavascriptInterface
+        public void hideTarget(final String targetId) {
+            if (targetId != null) hideAutomationWebView(targetId);
         }
 
         @JavascriptInterface
@@ -1317,6 +1531,7 @@ public final class ContainerActivity extends Activity {
         setNativeFullscreen(false);
         if (contentView != null) contentView.setVisibility(View.GONE);
         if (storeView != null) storeView.setVisibility(View.GONE);
+        if (modelsView != null) modelsView.setVisibility(View.GONE);
         if (closeButton != null) closeButton.setVisibility(View.GONE);
         activeFixedTab = null;
         if (activeTerminal == null && !terminals.isEmpty()) {
@@ -1363,6 +1578,8 @@ public final class ContainerActivity extends Activity {
                 filePathCallback = null;
             }
             cameraImageUri = null;
+        } else if (requestCode == DOWNLOADS_REQUEST) {
+            showDownloadsState();
         } else {
             super.onActivityResult(requestCode, resultCode, data);
         }

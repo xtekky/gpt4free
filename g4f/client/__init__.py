@@ -76,10 +76,14 @@ async def _first_and_close(aiter: AsyncIterator[_T]) -> _T:
     awaited"). Closing explicitly runs its cleanup deterministically.
     """
     try:
-        return await anext(aiter)
+        # Not anext()/getattr(): the native (pyaot) build cannot hand its own
+        # generators to CPython builtins.
+        async for item in aiter:
+            return item
+        raise StopAsyncIteration
     finally:
         # Callers pass async generators; AsyncIterator has no aclose().
-        await getattr(aiter, "aclose")()
+        await aiter.aclose()  # type: ignore[attr-defined]
 
 
 class Client(_BaseClient):
@@ -123,6 +127,8 @@ class Completions:
         stop: Optional[Union[list[str], str]] = None,
         ignore_stream: Optional[bool] = False,
         raw: Optional[bool] = False,
+        api_key: Any = None,
+        base_url: Optional[str] = None,
         **kwargs: Any,
     ) -> _stubs.ChatCompletion:
         from . import stubs as _stubs
@@ -159,8 +165,8 @@ class Completions:
                 proxy=self.client.proxy if proxy is None else proxy,
                 max_tokens=max_tokens,
                 stop=stop,
-                api_key=self.client.api_key,
-                base_url=self.client.base_url,
+                api_key=self.client.api_key if api_key is None else api_key,
+                base_url=self.client.base_url if base_url is None else base_url,
             ),
             **kwargs,
         )
@@ -430,6 +436,7 @@ class Images:
         provider: Optional[_ProviderType] = None,
         response_format: Optional[str] = None,
         proxy: Optional[str] = None,
+        api_key: Optional[str] = None,
         **kwargs: Any,
     ) -> _stubs.ImagesResponse:
         from ..Provider import OpenaiAccount
@@ -440,6 +447,8 @@ class Images:
         provider_name = _response.get_name(provider_handler)
         if proxy is None:
             proxy = self.client.proxy
+        if api_key is None:
+            api_key = self.client.api_key
         _response.resolve_media(kwargs, image, image_name)
         error = None
         response = None
@@ -451,6 +460,8 @@ class Images:
                         _response.get_name(provider),
                         model,
                         prompt,
+                        proxy=proxy,
+                        api_key=api_key,
                         **kwargs,
                     )
                     if response is not None:
@@ -461,7 +472,13 @@ class Images:
                     _debug.error(f"{_response.get_name(provider)}:", e)
         else:
             response = await self._generate_image_response(
-                provider_handler, provider_name, model, prompt, **kwargs
+                provider_handler,
+                provider_name,
+                model,
+                prompt,
+                proxy=proxy,
+                api_key=api_key,
+                **kwargs,
             )
         if response is None:
             if error is not None:
@@ -504,10 +521,10 @@ class Images:
                         b64_json=data, revised_prompt=response.alt
                     )
                 if url.startswith("/media/"):
+                    # Saved files carry their source as "?url=https://...".
+                    name = os.path.basename(url.split("?", 1)[0])
                     with open(
-                        os.path.join(
-                            _copy_images.get_media_dir(), os.path.basename(url)
-                        ),
+                        os.path.join(_copy_images.get_media_dir(), name),
                         "rb",
                     ) as f:
                         b64_data = base64.b64encode(f.read()).decode()
@@ -565,6 +582,10 @@ class AsyncClient(_BaseClient):
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
+        if self.base_url and provider is None:
+            provider = _factory.create_custom_provider(
+                base_url=self.base_url, api_key=self.api_key
+            )
         self.chat: AsyncChat = AsyncChat(self, provider)
         if media_provider is None:
             media_provider = kwargs.get("image_provider", provider)
@@ -601,6 +622,8 @@ class AsyncCompletions:
         stop: Optional[Union[list[str], str]] = None,
         ignore_stream: Optional[bool] = False,
         raw: Optional[bool] = False,
+        api_key: Any = None,
+        base_url: Optional[str] = None,
         **kwargs: Any,
     ) -> Awaitable[_stubs.ChatCompletion]:
         from . import stubs as _stubs
@@ -637,8 +660,8 @@ class AsyncCompletions:
                 proxy=self.client.proxy if proxy is None else proxy,
                 max_tokens=max_tokens,
                 stop=stop,
-                api_key=self.client.api_key,
-                base_url=self.client.base_url,
+                api_key=self.client.api_key if api_key is None else api_key,
+                base_url=self.client.base_url if base_url is None else base_url,
             ),
             **kwargs,
         )

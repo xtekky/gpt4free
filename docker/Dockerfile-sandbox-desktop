@@ -16,8 +16,8 @@
 #
 #   docker build -f docker/Dockerfile-sandbox-desktop -t g4f-sandbox:desktop .
 
-ARG GO_BUILDER=golang:1.25-bookworm
-ARG NODE_IMAGE=node:24-bookworm-slim
+ARG GO_BUILDER=golang:bookworm
+ARG NODE_IMAGE=node:bookworm-slim
 ARG SANDBOX_BASE=debian:trixie-slim
 # ARG BUILDPLATFORM=linux/arm64
 
@@ -138,24 +138,26 @@ COPY --from=node-dist /usr/local/lib/node_modules /usr/local/lib/node_modules
 
 # Display stack: TigerVNC plus the Xfce components a launcher starts
 # individually, never xfce4-session. Installed in the apt layer above.
-# noVNC client files, fetched straight from the upstream release (pinned by
-# version + sha256) instead of Debian's `novnc` package, whose dependency chain
+# noVNC client files, fetched straight from a pinned upstream release instead of Debian's `novnc` package, whose dependency chain
 # drags in websockify -- the standalone bridge the API's custom /desktop/ +
-# /desktop/websockify routes replace. The tag tarball's tree is the same noVNC 1.6.0
+# /desktop/websockify routes replace. The tag tarball's tree is the same noVNC
 # layout Debian packages, so novnc-brand.sh's verified patches below apply
 # unchanged. It ships no index.html (Debian's package didn't either), so
 # docker/novnc-index.html is copied on top by the branding step.
-ARG NOVNC_VERSION=1.6.0
+# Pinned rather than looked up through api.github.com, whose anonymous rate
+# limit (shared by CI runners) fails the build with a 403. Keep it in step with
+# the version novnc-brand.sh is written against and the Android catalog.json.
+ARG NOVNC_VERSION=1.7.0
+ARG NOVNC_SHA256=b1003a11b6e6e8d8f7f5e5586daae7f8ca651d8aee0aa155ff9ac841c48f52c6
 RUN ln -sf /usr/local/bin/node /usr/local/bin/nodejs && \
     ln -sf ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
     ln -sf ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx && \
     ln -sf ../lib/node_modules/corepack/dist/corepack.js /usr/local/bin/corepack && \
     rm -rf /usr/local/lib/node_modules/npm/docs \
            /usr/local/lib/node_modules/npm/man && \
-    curl -fsSL --connect-timeout 15 -o /tmp/novnc.tar.gz \
+    curl -fsSL --connect-timeout 15 --retry 5 --retry-all-errors -o /tmp/novnc.tar.gz \
         "https://github.com/novnc/noVNC/archive/refs/tags/v${NOVNC_VERSION}.tar.gz" && \
-    echo "5066103959ef4e9b10f37e5a148627360dd8414e4cf8a7db92bdbd022e728aaa  /tmp/novnc.tar.gz" \
-        | sha256sum -c - && \
+    echo "${NOVNC_SHA256}  /tmp/novnc.tar.gz" | sha256sum -c - && \
     mkdir -p /usr/share/novnc && \
     tar -xzf /tmp/novnc.tar.gz -C /usr/share/novnc --strip-components=1 && \
     rm /tmp/novnc.tar.gz
@@ -326,8 +328,8 @@ RUN HOME=/home/pn g4f-go install -e /app/gpt4free[all] && \
 # below write to /usr/share. The runtime installed above stays owned by `pn`,
 # so nothing needs re-chowning.
 USER root
-RUN ln -sf "${G4F_CONFIG_DIR}/python-embed/python-home/bin/python3.15" /usr/local/bin/python3 && \
-    ln -sf "${G4F_CONFIG_DIR}/python-embed/python-home/bin/python3.15" /usr/local/bin/python && \
+RUN ln -sf "${G4F_CONFIG_DIR}/python-embed/python-home/bin/python3" /usr/local/bin/python3 && \
+    ln -sf "${G4F_CONFIG_DIR}/python-embed/python-home/bin/python3" /usr/local/bin/python && \
     ln -sf "${G4F_CONFIG_DIR}/python-embed/python-home/bin/pip3" /usr/local/bin/pip3 && \
     ln -sf "${G4F_CONFIG_DIR}/python-embed/python-home/bin/pip3" /usr/local/bin/pip && \
     fetch-icons.py && \
@@ -335,9 +337,8 @@ RUN ln -sf "${G4F_CONFIG_DIR}/python-embed/python-home/bin/python3.15" /usr/loca
     printf 'XDG_RUNTIME_DIR=/tmp/sandbox-runtime\n' >> /etc/environment && \
     rm -rf /root/.cache /root/.npm /var/cache/apt/archives/* /var/lib/apt/lists/*
 
-# Animated g4f terminal wallpaper. The entrypoint opens it in a maximized
-# xfce4-terminal at desktop start; the g4f-sandbox-wallpaper menu entry can
-# reopen it later. Pure stdlib Python (truecolour ANSI nebula, stars, orbits
+# Animated g4f terminal wallpaper, opened from the g4f-sandbox-wallpaper menu
+# entry, or by the entrypoint at desktop start with G4F_WALLPAPER=1. Pure stdlib Python (truecolour ANSI nebula, stars, orbits
 # and a shimmering g4f emblem), so it needs nothing beyond the runtime above.
 # g4f-livewall and sandbox-tray are already in /usr/local/bin via the bin/
 # COPY.

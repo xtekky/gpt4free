@@ -4,17 +4,20 @@ import os
 import inspect
 import requests
 import re
+import shutil
 import time
 import hashlib
 from datetime import datetime
 from urllib.parse import quote_plus
 from flask import jsonify, send_from_directory, redirect, request, Response, abort
+from werkzeug.wrappers import Response as BaseResponse
 
 from ...files import secure_filename
 from ...cookies import get_cache_path
 from ...errors import VersionNotFoundError
+from ...providers.asyncio import run_async
 from ...config import STATIC_URL, DOWNLOAD_URL, DIST_DIR, GITHUB_URL
-from ... import version
+from ... import debug, version
 from .versioned import (
     VersionedError,
     load_versioned_file,
@@ -43,7 +46,15 @@ from .mobile_bootstrap import (
 )
 
 
-def redirect_home() -> Response:
+def _with_content(html: str, content: str) -> str:
+    """Put *content* into the template as it is: a plain replacement string
+    would treat its backslashes as group references."""
+    return _CONTENT_PATTERN.sub(
+        lambda _: f"<!-- CONTENT_START -->{content}<!-- CONTENT_END -->", html
+    )
+
+
+def redirect_home() -> BaseResponse:
     return redirect("/chat/")
 
 
@@ -68,7 +79,7 @@ def _latest_version() -> str:
     return value
 
 
-def _html_response(html: str) -> Response:
+def _html_response(html: str) -> BaseResponse:
     """Build a revalidatable HTML response for the local GUI snapshot.
 
     The page is a few dozen kilobytes, so repeat visits should get a cheap
@@ -81,7 +92,50 @@ def _html_response(html: str) -> Response:
     return response.make_conditional(request)
 
 
-def render(filename: str = "home", download_url: str = GITHUB_URL) -> str | Response:
+def _send_cached_file(path: str, max_age: int) -> BaseResponse:
+    """Send a file of the GUI cache.
+
+    Assets have versioned addresses and may be kept. Pages must be checked:
+    a browser that kept /chat/ for a year went on showing the old version
+    after every update.
+    """
+    if path.endswith(".html"):
+        with open(path, "r", encoding="utf-8") as f:
+            return _html_response(f.read())
+    return send_from_directory(
+        os.path.dirname(os.path.abspath(path)), os.path.basename(path), max_age=max_age
+    )
+
+
+def _cache_days(cache_root: str) -> list[str]:
+    """Folders of the GUI cache (one per day), newest first."""
+    try:
+        names = os.listdir(cache_root)
+    except OSError:
+        return []
+    return sorted(
+        (name for name in names if re.fullmatch(r"\d{4}-\d{2}-\d{2}", name)), reverse=True
+    )
+
+
+def _find_cached_page(cache_root: str, safe_filename: str) -> str | None:
+    """The newest cached copy of a page, for when no server can be reached."""
+    endings = (f".{safe_filename}", f".{safe_filename}.js")
+    for day in _cache_days(cache_root):
+        folder = os.path.join(cache_root, day)
+        for name in sorted(os.listdir(folder), reverse=True):
+            if name.endswith(endings):
+                return os.path.join(folder, name)
+    return None
+
+
+def _prune_gui_cache(cache_root: str, keep: int = 7) -> None:
+    """Every day gets its own copy of the GUI: drop all but the last ones."""
+    for day in _cache_days(cache_root)[keep:]:
+        shutil.rmtree(os.path.join(cache_root, day), ignore_errors=True)
+
+
+def render(filename: str = "home", download_url: str = GITHUB_URL) -> str | BaseResponse:
     if download_url == GITHUB_URL:
         filename += "" if "." in filename else ".html"
     html = None
@@ -131,7 +185,9 @@ def render(filename: str = "home", download_url: str = GITHUB_URL) -> str | Resp
         if os.access(cache_file, os.W_OK):
             is_temp = True
         else:
-            os.makedirs(cache_dir, exist_ok=True)
+            if not os.path.isdir(cache_dir):
+                os.makedirs(cache_dir, exist_ok=True)
+                _prune_gui_cache(os.path.dirname(cache_dir))
         if html is None:
             try:
                 response = _gui_session.get(f"{download_url}{filename}", timeout=10)
@@ -147,18 +203,11 @@ def render(filename: str = "home", download_url: str = GITHUB_URL) -> str | Resp
                     response = _gui_session.get(f"{DOWNLOAD_URL}{filename}", timeout=10, verify=False)  # codeql[py/insecure-protocol]
                     response.raise_for_status()
                 except requests.RequestException:
-                    found = None
-                    for root, _, files in os.walk(cache_dir):
-                        for file in files:
-                            if file.startswith(secure_filename(filename)):
-                                found = os.path.abspath(root), file
-                                break
-                        if found:
-                            break
-                    if found:
-                        return send_from_directory(found[0], found[1], max_age=31536000)
-                    else:
+                    found = _find_cached_page(os.path.dirname(cache_dir), safe_filename)
+                    if found is None:
                         raise
+                    # Not for long: it may be out of date.
+                    return _send_cached_file(found, max_age=0)
             if not cache_file.endswith(".js") and response.headers.get(
                 "Content-Type", ""
             ).startswith("application/javascript"):
@@ -188,15 +237,13 @@ def render(filename: str = "home", download_url: str = GITHUB_URL) -> str | Resp
                 return html
             with open(cache_file, "w", encoding="utf-8") as f:
                 f.write(html)
-    return send_from_directory(
-        os.path.abspath(cache_dir), os.path.basename(cache_file), max_age=31536000
-    )
+    return _send_cached_file(cache_file, max_age=31536000)
 
 
 class Website:
     def __init__(self, app: Any) -> None:
         self.app = app
-        self.routes = {
+        self.routes: dict[str, dict[str, Any]] = {
             "/": {"function": self._index, "methods": ["GET", "POST"]},
             "/chat/": {"function": self._chat, "methods": ["GET", "POST"]},
             "/<locale>/chat/": {"function": self._chat, "methods": ["GET", "POST"]},
@@ -242,7 +289,7 @@ class Website:
             "/docs/<path:filename>": {"function": self._docs, "methods": ["GET"]},
         }
 
-    def _headers(self) -> Response:
+    def _headers(self) -> BaseResponse:
         # Avoid reflecting credentials or session cookies in a public endpoint.
         hidden = {"authorization", "proxy-authorization", "cookie", "x-api-key", "x-auth-token"}
         response = jsonify({key: "[redacted]" if key.lower() in hidden or any(
@@ -251,26 +298,26 @@ class Website:
         response.headers["Cache-Control"] = "no-store"
         return response
 
-    def _index(self, filename: str = "home") -> str | Response:
+    def _index(self, filename: str = "home") -> str | BaseResponse:
         try:
             result = render(filename)
         except requests.RequestException:
             abort(404)
         return result
 
-    def _agent(self) -> str | Response:
+    def _agent(self) -> str | BaseResponse:
         return render("agent")
 
-    def _stats(self) -> str | Response:
+    def _stats(self) -> str | BaseResponse:
         return render("stats")
 
-    def _status(self) -> str | Response:
+    def _status(self) -> str | BaseResponse:
         return render("status")
 
-    def _browser(self) -> str | Response:
+    def _browser(self) -> str | BaseResponse:
         return render("browser")
 
-    def _logs(self) -> str | Response:
+    def _logs(self) -> str | BaseResponse:
         return render("logs")
 
     def _get_providers(self) -> list[dict[str, Any]]:
@@ -313,8 +360,9 @@ class Website:
                     "supports_system_message": supports_system_message,
                     "params": params,
                 })
-            except Exception:
-                raise
+            except Exception as e:
+                # E.g. an optional package is missing: show the other ones.
+                debug.error(f"Provider page: {name}:", e)
         _providers_cache = providers
         _providers_cache_time = now
         return providers
@@ -376,7 +424,7 @@ class Website:
         else:
             cards_html = _providers_cards_cache
 
-        result = _CONTENT_PATTERN.sub(f"<!-- CONTENT_START -->{cards_html}<!-- CONTENT_END -->", html)
+        result = _with_content(html, cards_html)
         return result
 
     def _provider_detail(self, name: str = "") -> str:
@@ -396,9 +444,12 @@ class Website:
             return self._providers()
 
         p = providers[idx]
-        working_providers = [p for p in providers if p["working"]]
-        prev_p = working_providers[idx - 1] if idx > 0 and idx < len(working_providers) - 1 else working_providers[-1]
-        next_p = working_providers[idx + 1] if idx < len(working_providers) - 1 else working_providers[0]
+        # Neighbours among the working providers, which are the ones listed.
+        others = [i for i, other in enumerate(providers) if other["working"] and i != idx]
+        prev_p = next_p = p
+        if others:
+            prev_p = providers[max((i for i in others if i < idx), default=others[-1])]
+            next_p = providers[min((i for i in others if i > idx), default=others[0])]
 
         # Lazily load models for this single provider only
         from g4f.Provider import ProviderLoader
@@ -420,11 +471,7 @@ class Website:
                     try:
                         raw_models = get_models()
                         if inspect.isawaitable(raw_models):
-                            import asyncio as _aio
-                            try:
-                                raw_models = _aio.get_event_loop().run_until_complete(raw_models)
-                            except RuntimeError:
-                                raw_models = _aio.new_event_loop().run_until_complete(raw_models)
+                            raw_models = run_async(cast(Any, raw_models))
                         models = list(raw_models) if raw_models else []
                     except Exception:
                         models = []
@@ -604,7 +651,7 @@ class Website:
         </div>
 
         <div class="detail-card detail-models">
-            <h2 data-tpl="Models ({{0}})" data-a0="{len(p['models'])}">Models ({len(p['models'])})</h2>
+            <h2 data-tpl="Models ({{0}})" data-a0="{len(models)}">Models ({len(models)})</h2>
             {models_html}
         </div>
 
@@ -626,14 +673,14 @@ class Website:
                 _template_cache[template_path] = f.read()
         html = _template_cache[template_path]
 
-        html = _CONTENT_PATTERN.sub(f"<!-- CONTENT_START -->{detail_html}<!-- CONTENT_END -->", html)
+        html = _with_content(html, detail_html)
         html = html.replace(
             "<title>Providers</title>",
             f"<title>{escape(p['name'])} – Provider Details</title>"
         )
         return html
 
-    def _versioned(self, version: str, filename: str = "") -> Response:
+    def _versioned(self, version: str, filename: str = "") -> BaseResponse:
         """Serve the GUI files that were current for ``version``.
 
         ``/v8.8.12/chat/`` renders the chat page from the g4f.dev snapshot that
@@ -681,18 +728,18 @@ class Website:
             filename = f"{locale}/{filename}"
         return with_mobile_mcp_bootstrap(render(filename, STATIC_URL), filename)
 
-    def _docs(self, filename: str = "") -> str | Response:
+    def _docs(self, filename: str = "") -> str | BaseResponse:
         filename = f"docs/{filename}" if filename else "docs/index.html"
         return render(filename)
 
-    def _private(self, filename: str = "") -> str | Response:
+    def _private(self, filename: str = "") -> str | BaseResponse:
         filename = f"private/{filename}" if filename else "private/index.html"
         return render(filename)
 
-    def _dist(self, name: str) -> str | Response:
+    def _dist(self, name: str) -> str | BaseResponse:
         return render(f"dist/{name}")
 
-    def _apps(self, filename: str = "index.html") -> str | Response:
+    def _apps(self, filename: str = "index.html") -> str | BaseResponse:
         if not filename or filename.endswith("/"):
             filename += "index.html"
         return render(f"apps/{filename}")

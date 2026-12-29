@@ -16,7 +16,7 @@ import os.path
 import hashlib
 import base64
 from contextlib import asynccontextmanager
-from urllib.parse import quote_plus, unquote_plus, urlsplit
+from urllib.parse import parse_qsl, quote_plus, unquote_plus, urlencode, urlsplit
 from fastapi import FastAPI, Response, Request, UploadFile, Form, Depends, Header, WebSocket, WebSocketDisconnect
 from fastapi.responses import (
     StreamingResponse,
@@ -30,6 +30,7 @@ from fastapi.security import APIKeyHeader
 from starlette.exceptions import HTTPException
 from starlette.status import (
     HTTP_200_OK,
+    HTTP_304_NOT_MODIFIED,
     HTTP_400_BAD_REQUEST,
     HTTP_404_NOT_FOUND,
     HTTP_401_UNAUTHORIZED,
@@ -50,7 +51,6 @@ try:
 except ImportError:
     HTTP_413_CONTENT_TOO_LARGE = 413
 
-from starlette.staticfiles import NotModifiedResponse
 from fastapi.encoders import jsonable_encoder
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials, HTTPBasic
 from fastapi.middleware.cors import CORSMiddleware
@@ -58,7 +58,7 @@ from starlette.responses import FileResponse
 from starlette.background import BackgroundTask
 
 try:
-    from a2wsgi import WSGIMiddleware
+    import a2wsgi
 
     has_a2wsgi = True
 except ImportError:
@@ -69,7 +69,6 @@ try:
     has_pillow = True
 except ImportError:
     has_pillow = False
-from types import SimpleNamespace
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Annotated, Any, AsyncIterator, Awaitable, Callable, Union, Optional, List, cast
 
@@ -86,7 +85,7 @@ else:
 
 
 from g4f.requests import has_cdp
-from g4f.requests.tracking import add_request_sink
+from g4f.requests.tracking import MAX_REQUEST_BODY_BYTES, add_request_sink
 from g4f.requests.pass_hop import PASS_HOP_HEADER, reset_pass_hop, set_pass_hop
 
 import g4f
@@ -102,7 +101,13 @@ from g4f.config import (
     DEFAULT_TIMEOUT,
     is_internal_trusted,
 )
-from g4f.image import EXTENSIONS_MAP, is_data_an_media, process_image, is_safe_url
+from g4f.image import (
+    EXTENSIONS_MAP,
+    is_accepted_format,
+    is_data_an_media,
+    is_safe_url,
+    process_image,
+)
 from g4f.image.copy_images import get_media_dir, copy_media, get_source_url, secure_filename
 from g4f.providers.retry_after import retry_after_header
 from g4f.providers.upstream_headers import upstream_headers
@@ -134,7 +139,11 @@ from g4f.providers.any_model_map import (
     video_models,
 )
 from g4f.config import AppConfig as AppConfig
+from .disconnect import AbortableWSGIMiddleware, ClientDisconnect, TaskIterator, run_until_disconnect
+from .litellm_proxy import litellm_authenticates, litellm_lifespan
+from .local_gateway_proxy import raw_query
 from .model_routing import resolve_model
+from .color_probe import answer_color_probe, probe_completion, probe_stream_chunks
 from g4f.client.factory import AbstractClientFactory
 from g4f import Provider
 from g4f.Provider import ProviderLoader
@@ -152,6 +161,7 @@ from .stubs import (
     FileResponseModel,
     TranscriptionResponseModel,
     AudioSpeechConfig,
+    HoerspielConfig,
 )
 from g4f import debug
 from g4f import tracing
@@ -407,14 +417,34 @@ def _sanitize_headers(headers: dict[str, Any]) -> dict[str, Any]:
 
 
 def _record_outgoing_request(entry: dict[str, Any]) -> None:
-    """Add an outgoing provider request to the /api/logs store.
-
-    Outgoing requests are tracked by ``g4f.requests.tracking`` and never
-    include request/response bodies, so the log stays small.
-    """
+    """Add an outgoing provider request to the /api/logs store."""
     global _log_id_counter
     url = str(entry.get("url") or "")
     parsed = urlsplit(url)
+    body = entry.get("request_body")
+    if isinstance(body, str):
+        body_bytes = body.encode("utf-8")
+        if len(body_bytes) > MAX_REQUEST_BODY_BYTES:
+            body = f"<request body exceeds {MAX_REQUEST_BODY_BYTES} bytes>"
+        else:
+            headers = entry.get("request_headers") or {}
+            content_type = next((str(v).lower() for k, v in headers.items()
+                                 if k.lower() == "content-type"), "")
+            if "application/x-www-form-urlencoded" in content_type:
+                body = urlencode([
+                    (key, _redact_sensitive_body({key: value})[key])
+                    for key, value in parse_qsl(body, keep_blank_values=True)
+                ])
+            else:
+                try:
+                    body = json.loads(body)
+                except json.JSONDecodeError:
+                    if "application/json" in content_type and body not in (
+                        f"<request body exceeds {MAX_REQUEST_BODY_BYTES} bytes>",
+                        "<binary request body not captured>",
+                    ):
+                        body = "<unparseable JSON request body>"
+    body = _redact_sensitive_body(body)
     _log_id_counter += 1
     log_entry: dict[str, Any] = {
         "id": _log_id_counter,
@@ -431,7 +461,7 @@ def _record_outgoing_request(entry: dict[str, Any]) -> None:
         "direction": "outgoing",
         "streaming": False,
         "request_headers": _sanitize_headers(entry.get("request_headers") or {}),
-        "request_body": None,
+        "request_body": body,
         "response_headers": _sanitize_headers(entry.get("response_headers") or {}),
         "response_body": None,
     }
@@ -443,7 +473,7 @@ def _record_outgoing_request(entry: dict[str, Any]) -> None:
         _save_har_entry(
             log_entry,
             url,
-            request_body=entry.get("request_body"),
+            request_body=body,
             response_body=None,
         )
     _request_log.append(log_entry)
@@ -859,7 +889,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         ProviderLoader.ignored = [p for p in os.environ.get("G4F_IGNORED_PROVIDERS", "").split(",") if p]
     if ProviderLoader.ignored:
         debug.log(f"Ignored providers: {ProviderLoader.ignored}")
-    yield
+    # Optional LiteLLM proxy service, mounted at /litellm on this port
+    # (G4F_LITELLM=1 or G4F_LITELLM_CONFIG=...; see g4f/api/litellm_proxy.py).
+    async with litellm_lifespan():
+        yield
     tracing.shutdown()
     if has_cdp:
         from g4f.requests.cdp import _terminate_shared_browser
@@ -1044,7 +1077,12 @@ def create_app() -> FastAPI:
 
         resp_headers_log = _sanitize_headers(dict(response.headers))
         if capture_body:
-            if not is_streaming:
+            # Mounted WSGI (GUI) responses can carry body_iterator=None
+            # under the native binary; iterating it raised
+            # "object of type NoneType is not async iterable" on /chat/.
+            if capture_body and getattr(response, "body_iterator", None) is None:
+                capture_body = False
+            if not is_streaming and capture_body:
                 chunks: list[bytes] = []
                 async for chunk in response.body_iterator:
                     chunks.append(chunk)
@@ -1065,7 +1103,7 @@ def create_app() -> FastAPI:
                     headers=resp_headers,
                     media_type=response.media_type,
                 )
-            else:
+            elif capture_body:
                 # Tee the streaming iterator: forward chunks to client AND accumulate for log
                 sse_chunks: list[bytes] = []
                 orig_iterator = response.body_iterator
@@ -1156,6 +1194,15 @@ def create_app() -> FastAPI:
 
     register_remote_desktop_routes(app)
 
+    # Optional LiteLLM proxy service on this port (opt-in via G4F_LITELLM /
+    # G4F_LITELLM_CONFIG; pip install "g4f[litellm]"): LiteLLM owns the
+    # public /v1/* routes plus its /key/*, /model/info, ... management
+    # paths at the root, and g4f is routed through it as the `g4f/<model>`
+    # custom provider -- see g4f/api/litellm_proxy.py.
+    from .litellm_proxy import register_litellm_proxy
+
+    register_litellm_proxy(app)
+
     api.register_routes()
     api.register_validation_exception_handler()
 
@@ -1186,7 +1233,7 @@ def create_app() -> FastAPI:
             raise MissingRequirementsError(
                 "a2wsgi is required for GUI. Install it with: pip install a2wsgi"
             )
-        gui_app = WSGIMiddleware(
+        gui_app = AbortableWSGIMiddleware(
             get_gui_app(AppConfig.demo, AppConfig.timeout, AppConfig.stream_timeout)
         )
         # The chat's backend-api over one WebSocket; registered before the
@@ -1194,8 +1241,6 @@ def create_app() -> FastAPI:
         from .backend_ws import register_backend_ws
 
         register_backend_ws(app)
-        # a2wsgi's __call__ typing is narrower than Starlette's ASGIApp,
-        # but WSGIMiddleware is an ASGI app at runtime.
         app.mount("/", cast(Any, gui_app))
 
     # Register authorization after the domain router so HTTP requests for
@@ -1345,8 +1390,9 @@ def _api_key_from_headers(headers: Any) -> Optional[str]:
 
 
 def _api_key_matches(candidate: Optional[str], expected: str) -> bool:
+    # As bytes: compare_digest() raises for strings with non-ASCII letters.
     return candidate is not None and secrets.compare_digest(
-        str(candidate), str(expected)
+        str(candidate).encode(errors="surrogateescape"), str(expected).encode()
     )
 
 
@@ -1415,7 +1461,7 @@ class ApiKeyWebSocketMiddleware:
                 for key, value in scope.get("headers") or ()
                 if key.decode("latin-1").lower() != AUTHENTICATED_HEADER
             ]
-            if AppConfig.g4f_api_key:
+            if AppConfig.g4f_api_key and not await litellm_authenticates(scope):
                 headers = {
                     key.decode("latin-1").lower(): value.decode("latin-1")
                     for key, value in scope.get("headers") or ()
@@ -1432,12 +1478,44 @@ class ApiKeyWebSocketMiddleware:
         await self.app(scope, receive, send)
 
 
+class ConversationStore:
+    """The provider state of recent conversations, by the client's id.
+
+    The ids are chosen by the clients, so the caller's key and user name are
+    part of the key: the same id of another account is another conversation.
+    """
+
+    MAX_ENTRIES = 1000
+
+    def __init__(self) -> None:
+        # Insertion order is the LRU order: the first key is the oldest.
+        self._entries: dict[tuple[str, ...], BaseConversation] = {}
+
+    @staticmethod
+    def key(*parts: Any) -> tuple[str, ...]:
+        return tuple(str(part or "") for part in parts)
+
+    def get(self, key: tuple[str, ...]) -> Optional[BaseConversation]:
+        conversation = self._entries.pop(key, None)
+        if conversation is not None:
+            self._entries[key] = conversation
+        return conversation
+
+    def set(self, key: tuple[str, ...], conversation: Optional[BaseConversation]) -> None:
+        if conversation is None:
+            return
+        self._entries.pop(key, None)
+        self._entries[key] = conversation
+        while len(self._entries) > self.MAX_ENTRIES:
+            del self._entries[next(iter(self._entries))]
+
+
 class Api:
     def __init__(self, app: FastAPI) -> None:
         self.app = app
         self.client = AsyncClient()
         self.get_g4f_api_key = APIKeyHeader(name="g4f-api-key")
-        self.conversations: dict[str, dict[str, BaseConversation]] = {}
+        self.conversations = ConversationStore()
         self._models_cache: dict[str, Any] | None = None
         self._models_cache_time: float = 0.0
         self._screenshot_sem = asyncio.Semaphore(1)
@@ -1460,6 +1538,41 @@ class Api:
                 github_token=os.environ.get("GITHUB_TOKEN"),
             )
         return self._mcp_server
+
+    @staticmethod
+    async def convert_page(request: Request, url: str) -> Response | dict[str, Any]:
+        """Load a page and convert it to Markdown, or return an error response."""
+        # FastAPI strips the query string from the {url:path} parameter,
+        # so re-attach it from the incoming request when present.
+        query_string = raw_query(request.scope)
+        if query_string:
+            url = f"{url}{'&' if '?' in url else '?'}{query_string}"
+        if not url.startswith(("http://", "https://")):
+            return ErrorResponse.from_message(
+                f"Invalid URL: {url}. URL must start with http:// or https://",
+                HTTP_422_UNPROCESSABLE_CONTENT,
+            )
+
+        def convert() -> Any:
+            from g4f.integration.markitdown import MarkItDown
+
+            return MarkItDown().convert_url(url)
+
+        try:
+            # In threads: the lookup, the download and the conversion block,
+            # and every other request would wait for one slow page.
+            if not await asyncio.to_thread(is_safe_url, url):
+                return ErrorResponse.from_message(
+                    f"Blocked unsafe or private URL: {url}", HTTP_400_BAD_REQUEST
+                )
+            result = await asyncio.to_thread(convert)
+            text = result.text_content
+            if inspect.iscoroutine(text):
+                text = await text
+            return {"text": text, "title": result.title, "url": url}
+        except Exception as e:
+            _log_exception(e)
+            return ErrorResponse.from_exception(e, None, HTTP_500_INTERNAL_SERVER_ERROR)
 
     security = HTTPBearer(auto_error=False)
     basic_security = HTTPBasic()
@@ -1493,6 +1606,9 @@ class Api:
             if AUTHENTICATED_HEADER in request.headers:
                 # Never trust an incoming authenticated marker.
                 request = update_headers(request)
+            # One check per request: LiteLLM verifies its own keys.
+            if await litellm_authenticates(request.scope):
+                return await call_next(request)
             user = request.headers.get("x-user")
             if user and user.startswith("XX:") and request.headers.get("cf-ipcountry"):
                 user = f"{request.headers.get('cf-ipcountry')}:{user[3:]}"
@@ -1518,8 +1634,8 @@ class Api:
                         or request.headers.get("x-goog-api-key")
                         or request.query_params.get("key")
                     )
-                if not user_g4f_api_key or not secrets.compare_digest(
-                    api_key, user_g4f_api_key
+                if not user_g4f_api_key or not _api_key_matches(
+                    user_g4f_api_key, api_key
                 ):
                     try:
                         new_user = await self.get_username(request)
@@ -1616,6 +1732,11 @@ class Api:
         from .browsing import register_browsing_routes
 
         register_browsing_routes(self.app)
+
+        # Liveness + provider-health/trace endpoints (admin-gated details).
+        from .health_routes import register_health_routes
+
+        register_health_routes(self.app)
 
         if not AppConfig.gui:
 
@@ -1806,6 +1927,75 @@ class Api:
                     "Failed to retrieve provider health", HTTP_500_INTERNAL_SERVER_ERROR
                 )
 
+        # Aggregate in-memory provider health (success rate / EWMA
+        # latency / score from real attempts) plus circuit-breaker
+        # state.  Read-only and offline: unlike /api/{provider}/health
+        # this never probes an upstream, so it is empty until this
+        # process has served traffic.
+        @self.app.get("/v1/providers/health")
+        async def providers_health() -> RouteResult:
+            from g4f.providers.provider_health import ProviderHealth
+            from g4f.providers.retry_provider import ProviderCircuitBreaker
+
+            breakers = ProviderCircuitBreaker.snapshot()
+            rows = []
+            seen = set()
+            for row in ProviderHealth.stats_list():
+                seen.add(row["provider"])
+                rows.append(
+                    {**row, "circuit_breaker": breakers.get(row["provider"]) or ProviderCircuitBreaker.snapshot(row["provider"])}
+                )
+            # Providers with breaker failures but no health samples
+            # (e.g. auth failures) still belong in the picture.
+            for name in sorted(set(breakers) - seen):
+                rows.append(
+                    {
+                        "provider": name,
+                        **ProviderHealth.stats(name),
+                        "circuit_breaker": breakers[name],
+                    }
+                )
+            return {
+                "object": "provider_health",
+                "data": rows,
+                "measured_providers": len(seen),
+                "note": (
+                    "In-memory stats from attempts served by this process; "
+                    "empty until traffic has run. Per-provider upstream "
+                    "probing: GET /api/{provider}/health."
+                ),
+            }
+
+        # Why a model would pick/skip each provider: the ordered
+        # auto-fallback chain from the static model map, ranked by the
+        # same ProviderRouter logic a request uses (availability,
+        # health, auth), with a reason per provider.  Offline: no
+        # catalogue discovery or probing happens here.
+        @self.app.get("/v1/models/{model_name:path}/fallback")
+        async def model_fallback_chain(
+            model_name: str,
+            tools: bool = False,
+            ignored: str = "",
+            credentials: Annotated[
+                Optional[HTTPAuthorizationCredentials], Depends(Api.security)
+            ] = None,
+        ) -> RouteResult:
+            from g4f.providers.provider_router import ProviderRouter
+
+            api_key = None
+            if credentials is not None and credentials.credentials != "secret":
+                # Only the auth *source* is reported, never the key.
+                api_key = credentials.credentials
+            result = ProviderRouter.fallback_chain(
+                model_name,
+                has_tools=tools,
+                api_key=api_key,
+                ignored=[name for name in ignored.split(",") if name],
+            )
+            if not result["found"]:
+                return JSONResponse(result, status_code=HTTP_404_NOT_FOUND)
+            return result
+
         @self.app.get(
             "/v1/models/{model_name}",
             response_model=ModelResponseModel,
@@ -1876,6 +2066,24 @@ class Api:
             if isinstance(config.provider, str) and config.provider.endswith("/v1"):
                 # Harness base URLs like /api/{provider}/v1 + /chat/completions
                 config.provider = config.provider[:-3] or None
+            # Two-color vision probe on /v1 and /api/nvidia: answered
+            # locally from the image, without an upstream request.
+            if mode is None or str(provider or "").lower() == "nvidia":
+                probe_answer = answer_color_probe(config.messages)
+                if probe_answer is not None:
+                    probe_model = config.model or "nvidia/nemotron-3.5-super-vl-120b-a12b"
+                    probe_provider = str(provider or config.provider or "nvidia")
+                    if config.stream:
+                        probe_chunks = probe_stream_chunks(probe_answer, probe_model, probe_provider)
+
+                        async def probe_streaming() -> AsyncIterator[str]:
+                            for probe_chunk in probe_chunks:
+                                yield probe_chunk
+
+                        return StreamingResponse(
+                            probe_streaming(), media_type="text/event-stream"
+                        )
+                    return JSONResponse(probe_completion(probe_answer, probe_model, probe_provider))
             resolved_model, config.provider = resolve_model(config.model, config.provider)
             # A str model always resolves to a str.
             config.model = cast(str, resolved_model)
@@ -1906,17 +2114,18 @@ class Api:
                     config.api_key = credentials.credentials
 
                 conversation: Any = config.conversation
+                conversation_key = None
+                if config.conversation_id is not None:
+                    conversation_key = self.conversations.key(
+                        config.conversation_id,
+                        config.provider,
+                        config.api_key,
+                        request.scope.get("g4f_authenticated_user") or x_user,
+                    )
                 if conversation:
                     conversation = JsonConversation(**conversation)
-                elif config.conversation_id is not None and config.provider is not None:
-                    if config.conversation_id in self.conversations:
-                        if (
-                            config.provider
-                            in self.conversations[config.conversation_id]
-                        ):
-                            conversation = self.conversations[config.conversation_id][
-                                config.provider
-                            ]
+                elif conversation_key is not None:
+                    conversation = self.conversations.get(conversation_key)
 
                 if config.image is not None:
                     try:
@@ -1980,7 +2189,11 @@ class Api:
                 )
 
                 if not config.stream:
-                    result = await response
+                    result = await run_until_disconnect(request, response)
+                    if conversation_key is not None:
+                        self.conversations.set(
+                            conversation_key, getattr(result, "conversation", None)
+                        )
                     try:
                         from g4f.providers.provider_router import ProviderRouter
                         ProviderRouter.record_used(config.model or AppConfig.model or "", getattr(provider_cls, "__name__", str(provider_cls)))
@@ -1996,31 +2209,28 @@ class Api:
                         headers=upstream_headers(result) or None,
                     )
 
-                first_chunk = await response.__anext__()
+                first_chunk = await run_until_disconnect(request, response.__anext__())
                 trace.record_output(first_chunk)
 
+                def to_event(chunk: Any) -> str:
+                    # The last chunk carries the state of the conversation.
+                    if conversation_key is not None:
+                        self.conversations.set(
+                            conversation_key, getattr(chunk, "conversation", None)
+                        )
+                    return f"data: {chunk.model_dump_json() if hasattr(chunk, 'model_dump_json') else chunk.json()}\n\n"
+
+                chunks: TaskIterator[Any] = TaskIterator(response)
+
                 async def streaming() -> AsyncIterator[str]:
-                    yield f"data: {first_chunk.model_dump_json() if hasattr(first_chunk, 'model_dump_json') else first_chunk.json()}\n\n"
                     try:
-                        async for chunk in response:
+                        yield to_event(first_chunk)
+                        async for chunk in chunks:
                             if request is not None and await request.is_disconnected():
                                 debug.log("Client disconnected, aborting streaming response.")
                                 return
-                            if isinstance(chunk, BaseConversation):
-                                if (
-                                    config.conversation_id is not None
-                                    and config.provider is not None
-                                ):
-                                    if config.conversation_id not in self.conversations:
-                                        self.conversations[config.conversation_id] = {}
-                                    self.conversations[config.conversation_id][
-                                        config.provider
-                                    ] = chunk
-                            else:
-                                trace.record_output(chunk)
-                                yield f"data: {chunk.model_dump_json() if hasattr(chunk, 'model_dump_json') else chunk.json()}\n\n"
-                    except GeneratorExit:
-                        pass
+                            trace.record_output(chunk)
+                            yield to_event(chunk)
                     except RateLimitError as e:
                         debug.error(e)
                         trace.record_error(e)
@@ -2033,17 +2243,17 @@ class Api:
                         return
                     finally:
                         trace.finish()
-                        if hasattr(response, "aclose"):
-                            try:
-                                await response.aclose()
-                            except Exception:
-                                pass
+                        await chunks.aclose()
                     yield "data: [DONE]\n\n"
 
                 headers = upstream_headers(first_chunk)
                 return StreamingResponse(
                     streaming(), media_type="text/event-stream", headers=headers
                 )
+            except ClientDisconnect:
+                debug.log("Client disconnected, aborting chat completion.")
+                trace.finish()
+                return Response(status_code=499)
             except Exception as e:
                 _log_exception(e)
                 trace.record_error(e)
@@ -2119,7 +2329,7 @@ class Api:
         async def image_from_url(
             url: str,
         ) -> RouteResult:
-            if not is_safe_url(url):
+            if not await asyncio.to_thread(is_safe_url, url):
                 return ErrorResponse.from_message(
                     f"Blocked unsafe or private URL: {url}",
                     HTTP_400_BAD_REQUEST,
@@ -2167,7 +2377,6 @@ class Api:
                         continue
                     return FileResponse(
                         os.path.join(root, safe_name),
-                        media_type="image/webp",
                         headers={"Cache-Control": "max-age=604800"},
                     )
             return ErrorResponse.from_message("File not found", 404)
@@ -2211,11 +2420,14 @@ class Api:
                 "url": provider_cls.url,
                 "label": getattr(provider_cls, "label", None),
                 "image_models": getattr(provider_cls, "image_models", []) or [],
-                "vision_models": [
+                "vision_models": list(dict.fromkeys([
                     model
-                    for model in [getattr(provider_cls, "default_vision_model", None)]
+                    for model in [
+                        getattr(provider_cls, "default_vision_model", None),
+                        *(getattr(provider_cls, "vision_models", None) or []),
+                    ]
                     if model
-                ],
+                ])),
                 "params": [*provider_cls.get_parameters()]
                 if hasattr(provider_cls, "get_parameters")
                 else [],
@@ -2827,43 +3039,10 @@ class Api:
             request and re-appending them to the target URL, e.g.:
             GET /markitdown/https://example.com/page?foo=bar
             """
-            # FastAPI strips the query string from the {url:path} parameter,
-            # so re-attach it from the incoming request when present.
-            query_string = request.url.query
-            if query_string and "?" not in url:
-                url = f"{url}?{query_string}"
-            elif query_string:
-                # url already contains a '?', append remaining params with '&'
-                url = f"{url}&{query_string}"
-            if not url.startswith(("http://", "https://")):
-                return ErrorResponse.from_message(
-                    f"Invalid URL: {url}. URL must start with http:// or https://",
-                    HTTP_422_UNPROCESSABLE_CONTENT,
-                )
-            if not is_safe_url(url):
-                return ErrorResponse.from_message(
-                    f"Blocked unsafe or private URL: {url}",
-                    HTTP_400_BAD_REQUEST,
-                )
-            try:
-                from g4f.integration.markitdown import MarkItDown
-
-                md = MarkItDown()
-                result = md.convert_url(url)
-                text = result.text_content
-                if inspect.iscoroutine(text):
-                    text = await text
-                return Response(text, media_type="text/plain")
-            except ImportError as e:
-                _log_exception(e)
-                return ErrorResponse.from_exception(
-                    e, None, HTTP_500_INTERNAL_SERVER_ERROR
-                )
-            except Exception as e:
-                _log_exception(e)
-                return ErrorResponse.from_exception(
-                    e, None, HTTP_500_INTERNAL_SERVER_ERROR
-                )
+            page = await self.convert_page(request, url)
+            if isinstance(page, Response):
+                return page
+            return Response(page["text"], media_type="text/plain")
 
         @self.app.get("/markitdown/{url:path}", responses=responses)
         async def convert_url(
@@ -2882,45 +3061,8 @@ class Api:
             request and re-appending them to the target URL, e.g.:
             GET /markitdown/https://example.com/page?foo=bar
             """
-            # FastAPI strips the query string from the {url:path} parameter,
-            # so re-attach it from the incoming request when present.
-            query_string = request.url.query
-            if query_string and "?" not in url:
-                url = f"{url}?{query_string}"
-            elif query_string:
-                # url already contains a '?', append remaining params with '&'
-                url = f"{url}&{query_string}"
-            if not url.startswith(("http://", "https://")):
-                return ErrorResponse.from_message(
-                    f"Invalid URL: {url}. URL must start with http:// or https://",
-                    HTTP_422_UNPROCESSABLE_CONTENT,
-                )
-            if not is_safe_url(url):
-                return ErrorResponse.from_message(
-                    f"Blocked unsafe or private URL: {url}",
-                    HTTP_400_BAD_REQUEST,
-                )
-            try:
-                from g4f.integration.markitdown import MarkItDown
-
-                md = MarkItDown()
-                result = md.convert_url(url)
-                text = result.text_content
-                if inspect.iscoroutine(text):
-                    text = await text
-                return JSONResponse(
-                    {"text": text, "title": result.title, "url": url},
-                )
-            except ImportError as e:
-                _log_exception(e)
-                return ErrorResponse.from_exception(
-                    e, None, HTTP_500_INTERNAL_SERVER_ERROR
-                )
-            except Exception as e:
-                _log_exception(e)
-                return ErrorResponse.from_exception(
-                    e, None, HTTP_500_INTERNAL_SERVER_ERROR
-                )
+            page = await self.convert_page(request, url)
+            return page if isinstance(page, Response) else JSONResponse(page)
 
         responses = {
             HTTP_200_OK: {"content": {"audio/*": {}}},
@@ -2991,11 +3133,55 @@ class Api:
                     return FileResponse(
                         audio_path, background=BackgroundTask(delete_file)
                     )
+                return ErrorResponse.from_message(
+                    f"No audio in the response of {provider_cls.__name__}",
+                    HTTP_500_INTERNAL_SERVER_ERROR,
+                )
             except Exception as e:
                 _log_exception(e)
                 return ErrorResponse.from_exception(
                     e, None, exception_status_code(e)
                 )
+
+        @self.app.post("/v1/audio/hoerspiel")
+        async def generate_hoerspiel_route(
+            config: HoerspielConfig,
+            credentials: Annotated[
+                Optional[HTTPAuthorizationCredentials], Depends(Api.security)
+            ] = None,
+        ) -> RouteResult:
+            """Render a multi-voice Hörspiel script to per-role segments.
+
+            Returns the manifest JSON; rendered segments carry their audio
+            as ``audio_base64``. Only free TTS providers are used. When
+            none is available the manifest is returned with HTTP 503 and
+            ``status="no_tts_provider"`` instead of an opaque error.
+            """
+            from g4f.tools.hoerspiel import (
+                HoerspielError,
+                generate_hoerspiel,
+            )
+
+            try:
+                manifest = await generate_hoerspiel(
+                    config.script,
+                    None,
+                    provider=config.provider,
+                    language=config.language,
+                    audio_format=config.response_format or "mp3",
+                    narrate_directions=config.narrate_directions,
+                    dry_run=config.dry_run,
+                )
+            except HoerspielError as e:
+                return ErrorResponse.from_message(str(e), 400)
+            except Exception as e:
+                _log_exception(e)
+                return ErrorResponse.from_exception(
+                    e, None, exception_status_code(e)
+                )
+            if manifest["status"] == "no_tts_provider":
+                return JSONResponse(manifest, status_code=503)
+            return JSONResponse(manifest)
 
         @self.app.post(
             "/v1/upload_cookies",
@@ -3097,44 +3283,15 @@ class Api:
 
             ext = os.path.splitext(clean_filename)[1][1:]
             mime_type = EXTENSIONS_MAP.get(ext)
-            stat_result = SimpleNamespace()
-            stat_result.st_size = 0
-            stat_result.st_mtime = get_timestamp(clean_filename)
-            if thumbnail and has_pillow and thumbnail_path and os.path.isfile(thumbnail_path):
-                stat_result.st_size = os.stat(thumbnail_path).st_size
-            elif not thumbnail and os.path.isfile(target):
-                stat_result.st_size = os.stat(target).st_size
+            etag = f'"{hashlib.md5(clean_filename.encode(), usedforsecurity=False).hexdigest()}"'
             headers = {
                 "cache-control": "public, max-age=31536000",
-                "last-modified": formatdate(stat_result.st_mtime, usegmt=True),
-                "etag": f'"{hashlib.md5(clean_filename.encode(), usedforsecurity=False).hexdigest()}"',
-                **(
-                    {
-                        "content-length": str(stat_result.st_size),
-                    }
-                    if stat_result.st_size
-                    else {}
-                ),
-                **(
-                    {}
-                    if thumbnail or mime_type is None
-                    else {
-                        "content-type": mime_type,
-                    }
-                ),
+                "last-modified": formatdate(get_timestamp(clean_filename), usegmt=True),
+                "etag": etag,
             }
-            response = FileResponse(
-                target,
-                headers=headers,
-                filename=clean_filename,
-            )
-            try:
-                if_none_match = request.headers["if-none-match"]
-                etag = response.headers["etag"]
-                if etag in [tag.strip(" W/") for tag in if_none_match.split(",")]:
-                    return NotModifiedResponse(response.headers)
-            except KeyError:
-                pass
+            if_none_match = request.headers.get("if-none-match", "")
+            if etag in [tag.strip(" W/") for tag in if_none_match.split(",")]:
+                return Response(status_code=HTTP_304_NOT_MODIFIED, headers=headers)
             if not os.path.isfile(target) and mime_type is not None:
                 source_url = get_source_url(str(request.query_params))
                 ssl = None
@@ -3144,7 +3301,7 @@ class Api:
                         source_url = f"{backend_url}/media/{clean_filename}"
                         ssl = False
                 if source_url is not None:
-                    if not is_safe_url(source_url):
+                    if not await asyncio.to_thread(is_safe_url, source_url):
                         return ErrorResponse.from_message("Invalid or unsafe source URL", HTTP_400_BAD_REQUEST)
                     try:
                         await copy_media([source_url], target=target, ssl=ssl)
@@ -3168,17 +3325,15 @@ class Api:
             if not os.path.isfile(result) or not result.startswith(media_dir + os.sep):
                 return ErrorResponse.from_message("File not found", HTTP_404_NOT_FOUND)
 
-            async def stream() -> AsyncIterator[bytes]:
-                with open(result, "rb") as file:
-                    while True:
-                        if request is not None and await request.is_disconnected():
-                            break
-                        chunk = file.read(65536)
-                        if not chunk:
-                            break
-                        yield chunk
-
-            return StreamingResponse(stream(), headers=headers)
+            if result == thumbnail_path:
+                # Saved in one format under the name of the original.
+                try:
+                    with open(result, "rb") as file:
+                        mime_type = is_accepted_format(file.read(12))
+                except ValueError:
+                    mime_type = None
+            # Answers Range requests, which players need to seek in a video.
+            return FileResponse(result, headers=headers, media_type=mime_type)
 
         @self.app.get(
             "/thumbnail/{filename}",
@@ -3335,53 +3490,21 @@ class Api:
 
         @self.app.websocket("/mcp")
         async def mcp_websocket(websocket: WebSocket) -> None:
-            from g4f.mcp.server import parse_error_response, response_to_dict
+            from g4f.mcp.server import MCPConnection
 
-            server = self.get_mcp_server()
             await websocket.accept()
+            connection = MCPConnection(
+                self.get_mcp_server(),
+                websocket.send_text,
+                lambda data: mcp_request_from_data(websocket, data),
+            )
             try:
                 while True:
-                    try:
-                        text = await websocket.receive_text()
-                    except WebSocketDisconnect:
-                        break
-                    try:
-                        data = json.loads(text)
-                    except ValueError:
-                        await websocket.send_json(
-                            parse_error_response(
-                                "Parse error: invalid JSON frame"
-                            )
-                        )
-                        continue
-                    if not isinstance(data, dict):
-                        await websocket.send_json(
-                            parse_error_response(
-                                "Invalid Request: expected a JSON-RPC object",
-                                -32600,
-                            )
-                        )
-                        continue
-                    try:
-                        response = await server.handle_request(
-                            mcp_request_from_data(websocket, data)
-                        )
-                    except Exception as error:
-                        await websocket.send_json(
-                            {
-                                "jsonrpc": "2.0",
-                                "id": data.get("id"),
-                                "error": {
-                                    "code": -32603,
-                                    "message": f"Internal error: {error}",
-                                },
-                            }
-                        )
-                        continue
-                    if response is not None:
-                        await websocket.send_json(response_to_dict(response))
+                    connection.receive(await websocket.receive_text())
             except (WebSocketDisconnect, RuntimeError):
                 pass
+            finally:
+                await connection.close()
 
         @self.app.websocket("/mcp/ws")
         async def mcp_websocket_alias(websocket: WebSocket) -> None:
@@ -3413,7 +3536,8 @@ class Api:
                 return ErrorResponse.from_message(
                     "Request body too large", HTTP_413_CONTENT_TOO_LARGE
                 )
-            target_url = f"{path}?{request.url.query}" if request.url.query else path
+            query = raw_query(request.scope)
+            target_url = f"{path}?{query}" if query else path
             try:
                 target_host = (urlsplit(target_url).hostname or "").lower()
             except ValueError:
@@ -3580,13 +3704,17 @@ def run_api(
     use_colors: Optional[bool] = None,
     **kwargs: Any,
 ) -> None:
+    # G4F_DEBUG=1 enables debug logging without the --debug flag
+    # (the native binary is usually started with no arguments).
+    debug = debug or g4f.debug.env_flag("G4F_DEBUG")
+    if debug:
+        g4f.debug.logging = True
+    use_colors = g4f.debug.resolve_use_colors(use_colors)
+    g4f.debug.configure_logging(debug, use_colors)
     print(
-        f"Starting server... [g4f v-{g4f.version.utils.current_version}]"
+        f"Starting server... [g4f v-{g4f.version.utils.current_version or 'unknown'}]"
         + (" (debug)" if debug else "")
     )
-
-    if use_colors is None:
-        use_colors = debug
 
     if bind is not None:
         host, port = bind.split(":")
@@ -3613,6 +3741,8 @@ def run_api(
         method = "create_app_debug" if debug else "create_app"
 
     uvicorn_options: dict[str, Any] = {
+        "log_level": "debug" if debug else "info",
+        "access_log": True,
         "timeout_keep_alive": 65,
         "backlog": 2048,
         # Avoid hanging forever on shutdown when a long-running request (e.g.

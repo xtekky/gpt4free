@@ -181,7 +181,7 @@ class ToolHandler:
         messages: Messages, tool: dict[str, Any]
     ) -> Tuple[Messages, Optional[Sources]]:
         """Process search tool requests"""
-        messages = messages.copy()
+        messages = copy_request(messages)
         args = ToolHandler.validate_arguments(tool["function"])
         content = messages[-1].get("content")
         if not isinstance(content, str):
@@ -284,7 +284,7 @@ async def perform_web_search(
     messages: Messages, web_search_param: Any
 ) -> Tuple[Messages, Optional[Sources]]:
     """Perform web search and return updated messages and sources"""
-    messages = messages.copy()
+    messages = copy_request(messages)
     sources: Optional[Sources] = None
 
     if not web_search_param:
@@ -303,6 +303,37 @@ async def perform_web_search(
         debug.error("Couldn't do web search:", e)
 
     return messages, sources
+
+
+def copy_request(value: Any) -> Any:
+    """Copy the lists and dicts of a request, sharing everything inside.
+
+    The steps below condense prompts, name tool results and add search
+    results in place. Without a copy those edits end up in the caller's own
+    message history, and the next request sends them again.
+    """
+    if isinstance(value, dict):
+        return {key: copy_request(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [copy_request(item) for item in value]
+    return value
+
+
+def prepare_tool_messages(messages: Messages) -> None:
+    """Complete tool messages with the fields that strict providers require."""
+    # Kimi K3 tool messages need a resolvable tool name. Resolve it from the
+    # assistant tool_calls instead of using the raw tool_call_id (OpenAI ids
+    # such as "call_123" are not function names and break other providers).
+    resolve_tool_message_names(messages)
+
+    # The `reasoning_content` in the thinking mode must be passed back to the API.
+    for message in messages:
+        if (
+            isinstance(message, dict)
+            and message.get("role") == "assistant"
+            and message.get("tool_calls")
+        ):
+            message["reasoning_content"] = message.get("reasoning_content", "")
 
 
 def resolve_tool_message_names(messages: Messages) -> None:
@@ -340,6 +371,29 @@ def resolve_tool_message_names(messages: Messages) -> None:
             message["name"] = name
 
 
+def emulate_tools(
+    provider: ProviderType,
+    model: str,
+    messages: Messages,
+    stream: bool,
+    kwargs: Dict[str, Any],
+) -> AsyncIterator[Any]:
+    """The answer of a provider without tool calls, with its calls parsed."""
+    from ..providers.tool_support import ToolSupportProvider
+
+    options = {
+        key: value
+        for key, value in kwargs.items()
+        if key not in ("stream", "stream_timeout", "parallel_tool_calls", "web_search")
+    }
+    return cast(
+        AsyncIterator[Any],
+        ToolSupportProvider.create_async_generator(
+            model=model, messages=messages, stream=stream, provider=provider, **options
+        ),
+    )
+
+
 async def async_iter_run_tools(
     provider: ProviderType,
     model: str,
@@ -354,6 +408,9 @@ async def async_iter_run_tools(
     # Opt-in request/response storage (store_request=True or
     # G4F_STORE_REQUESTS=1); records the request as the caller sent it.
     record = RequestRecord.start(provider, model, messages, kwargs)
+    messages = copy_request(messages)
+    if kwargs.get("tools"):
+        kwargs["tools"] = copy_request(kwargs["tools"])
     tools_ref = kwargs.get("tools")
     saved_tokens, _optimize_logs = optimize_request(messages, tools_ref)
     
@@ -372,15 +429,7 @@ async def async_iter_run_tools(
         saved_tokens += hr_saved
         debug.log(f"Headroom: saved ~{hr_saved} tokens")
 
-    # Kimi K3 tool messages need a resolvable tool name. Resolve it from the
-    # assistant tool_calls instead of using the raw tool_call_id (OpenAI ids
-    # such as "call_123" are not function names and break other providers).
-    resolve_tool_message_names(messages)
-
-    # The `reasoning_content` in the thinking mode must be passed back to the API.
-    for message in messages:
-        if isinstance(message, dict) and message.get("role") == "assistant" and message.get("tool_calls"):
-            message["reasoning_content"] = message.get("reasoning_content", "")
+    prepare_tool_messages(messages)
 
     tool_emulation = kwargs.pop("tool_emulation", None)
     if tool_emulation is None:
@@ -403,28 +452,6 @@ async def async_iter_run_tools(
     if tools and not tool_calls and not tool_emulation:
         if not provider_supports_native_tools(provider):
             tool_emulation = True
-
-    if tool_emulation and tools and not tool_calls:
-        from ..providers.tool_support import ToolSupportProvider
-
-        emu_kwargs = dict(kwargs)
-        emu_kwargs.pop("tools", None)
-        tool_choice = emu_kwargs.pop("tool_choice", None)
-        emu_kwargs.pop("parallel_tool_calls", None)
-        emu_kwargs.pop("stream", None)
-        emu_kwargs.pop("stream_timeout", None)
-        async for chunk in ToolSupportProvider.create_async_generator(
-            model=model,
-            messages=messages,
-            stream=stream,
-            media=kwargs.get("media"),
-            tools=tools,
-            tool_choice=tool_choice,
-            provider=provider,
-            **emu_kwargs,
-        ):
-            yield chunk
-        return
 
     # Process web search
     sources: Optional[Sources] = None
@@ -463,14 +490,20 @@ async def async_iter_run_tools(
     # with Retry-After) fails fast instead of being sent upstream again.
     failed_key = FailedRequests.key(provider, model, messages, kwargs)
     FailedRequests.check(failed_key)
-    method = get_async_provider_method(provider)
-    response = method(model=model, messages=messages, **kwargs)
-    timeout = (
-        kwargs.get("stream_timeout")
-        if getattr(provider, "use_stream_timeout", False)
-        else kwargs.get("timeout")
-    )
-    response = wait_for(response, timeout=timeout) if stream else response
+    response: Any
+    if tool_emulation and tools and not tool_calls:
+        # Collects the whole answer before the first chunk, so the timeouts
+        # between two chunks do not apply.
+        response = emulate_tools(provider, model, messages, stream, kwargs)
+    else:
+        method = get_async_provider_method(provider)
+        response = method(model=model, messages=messages, **kwargs)
+        timeout = (
+            kwargs.get("stream_timeout")
+            if getattr(provider, "use_stream_timeout", False)
+            else kwargs.get("timeout")
+        )
+        response = wait_for(response, timeout=timeout) if stream else response
 
     try:
         usage_model = model or getattr(provider, "default_model", model)
@@ -520,7 +553,7 @@ async def async_iter_run_tools(
         estimated_cost = usage_payload.get("pollen_cost") or usage_payload.get("market_cost") or usage_payload.get("estimated_cost")
         if estimated_cost is not None:
             debug.log(f"Model: {usage_model}, Estimated cost: {estimated_cost}")
-        prompt_tokens = usage_payload.get("prompt_tokens", 0)
+        prompt_tokens = usage_payload.get("prompt_tokens") or 0
         if saved_tokens:
             usage_payload["saved_tokens"] = saved_tokens
             prompt_tokens += saved_tokens
@@ -539,8 +572,8 @@ async def async_iter_run_tools(
                 + f"/{prompt_tokens} tokens ({saved_percent}%)",
             )
         prompt_details = usage_payload.get("prompt_tokens_details") or {}
-        cached_tokens = prompt_details.get("cached_tokens", 0)
-        if cached_tokens > 0:
+        cached_tokens = prompt_details.get("cached_tokens") or 0
+        if cached_tokens > 0 and prompt_tokens > 0:
             debug.log(
                 "Cached tokens:",
                 (
@@ -550,15 +583,8 @@ async def async_iter_run_tools(
                 )
                 + f"/{prompt_tokens} tokens ({round(cached_tokens / prompt_tokens * 100)}%)",
             )
-        usage_dir = Path(get_cache_path(".usage"))
-        usage_file = usage_dir / f"{datetime.date.today()}.jsonl"
-        usage_dir.mkdir(parents=True, exist_ok=True)
-        try:
-            with usage_file.open("a") as f:
-                f.write(f"{json.dumps(usage_payload)}\n")
-        except Exception as e:
-            debug.log(f"Failed to write usage: {e}")
-    
+        write_usage(usage_payload)
+
         if completion_tokens > 0:
             provider.live += 1
     except Exception as error:
@@ -591,6 +617,9 @@ def iter_run_tools(
     # Opt-in request/response storage (store_request=True or
     # G4F_STORE_REQUESTS=1); records the request as the caller sent it.
     record = RequestRecord.start(provider, model, messages, kwargs)
+    messages = copy_request(messages)
+    if kwargs.get("tools"):
+        kwargs["tools"] = copy_request(kwargs["tools"])
     tools_ref = kwargs.get("tools")
     saved_tokens, _optimize_logs = optimize_request(messages, tools_ref)
 
@@ -608,6 +637,8 @@ def iter_run_tools(
     if hr_saved:
         saved_tokens += hr_saved
         debug.log(f"Headroom: saved ~{hr_saved} tokens")
+
+    prepare_tool_messages(messages)
 
     tool_emulation = kwargs.pop("tool_emulation", None)
     if tool_emulation is None:
@@ -631,29 +662,6 @@ def iter_run_tools(
         if not provider_supports_native_tools(provider):
             tool_emulation = True
 
-    if tool_emulation and tools and not tool_calls:
-        from ..providers.tool_support import ToolSupportProvider
-
-        emu_kwargs = dict(kwargs)
-        emu_kwargs.pop("tools", None)
-        tool_choice = emu_kwargs.pop("tool_choice", None)
-        emu_kwargs.pop("parallel_tool_calls", None)
-        emu_kwargs.pop("stream", None)
-        emu_kwargs.pop("stream_timeout", None)
-        yield from to_sync_generator(
-            ToolSupportProvider.create_async_generator(
-                model=model,
-                messages=messages,
-                stream=stream,
-                media=kwargs.get("media"),
-                tools=tools,
-                tool_choice=tool_choice,
-                provider=provider,
-                **emu_kwargs,
-            ),
-            stream=stream,
-        )
-        return
     # Process web search
     web_search = kwargs.get("web_search")
     sources: Optional[Sources] = None
@@ -661,17 +669,7 @@ def iter_run_tools(
     if web_search:
         debug.log(f"Performing web search with value: {web_search}")
         try:
-            messages = messages.copy()
-            search_query = (
-                web_search
-                if isinstance(web_search, str) and web_search != "true"
-                else None
-            )
-            content = messages[-1].get("content")
-            if isinstance(content, str):
-                messages[-1]["content"], sources = run_async(
-                    do_search(content, search_query)
-                )
+            messages, sources = run_async(perform_web_search(messages, web_search))
         except Exception as e:
             debug.error("Couldn't do web search:", e)
 
@@ -722,10 +720,15 @@ def iter_run_tools(
         usage: Optional[Usage] = None
         failed_key = FailedRequests.key(provider, model, messages, kwargs)
         FailedRequests.check(failed_key)
-        method = get_provider_method(provider)
-        for chunk in method(
-            model=model, messages=messages, provider=provider, **kwargs
-        ):
+        response: Any
+        if tool_emulation and tools and not tool_calls:
+            response = to_sync_generator(
+                emulate_tools(provider, model, messages, stream, kwargs), stream=stream
+            )
+        else:
+            method = get_provider_method(provider)
+            response = method(model=model, messages=messages, provider=provider, **kwargs)
+        for chunk in response:
             if record is not None:
                 record.add(chunk)
             if isinstance(chunk, FinishReason):
@@ -777,7 +780,7 @@ def iter_run_tools(
             debug.log(f"Cost: {cost}")
         if saved_tokens:
             usage_payload["saved_tokens"] = saved_tokens
-            prompt_tokens = usage_payload.get("prompt_tokens", 0) + saved_tokens
+            prompt_tokens = (usage_payload.get("prompt_tokens") or 0) + saved_tokens
             saved_percent = (
                 round(saved_tokens / prompt_tokens * 100)
                 if prompt_tokens > 0 and saved_tokens > 0
@@ -786,11 +789,7 @@ def iter_run_tools(
             debug.log(
                 f"Token savings: {saved_tokens}/{prompt_tokens} tokens ({saved_percent}%)"
             )
-        usage_dir = Path(get_cache_path(".usage"))
-        usage_file = usage_dir / f"{datetime.date.today()}.jsonl"
-        usage_dir.mkdir(parents=True, exist_ok=True)
-        with usage_file.open("a") as f:
-            f.write(f"{json.dumps(usage_payload)}\n")
+        write_usage(usage_payload)
         if completion_tokens > 0:
             provider.live += 1
     except Exception as error:
@@ -803,6 +802,21 @@ def iter_run_tools(
 
     if sources is not None:
         yield sources
+
+
+def write_usage(usage: Dict[str, Any]) -> None:
+    """Add a line to today's usage file.
+
+    Runs after the answer was sent, so a full or read-only disk must not turn
+    the request into a failed one.
+    """
+    try:
+        usage_dir = Path(get_cache_path(".usage"))
+        usage_dir.mkdir(parents=True, exist_ok=True)
+        with (usage_dir / f"{datetime.date.today()}.jsonl").open("a", encoding="utf-8") as f:
+            f.write(f"{json.dumps(usage)}\n")
+    except Exception as e:
+        debug.log(f"Failed to write usage: {e}")
 
 
 def caculate_prompt_tokens(messages: Messages) -> int:

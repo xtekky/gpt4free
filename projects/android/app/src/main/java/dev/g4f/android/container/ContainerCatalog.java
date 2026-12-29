@@ -46,12 +46,14 @@ public final class ContainerCatalog {
     public final int novncPort;
     public final List<String> basePackages;
     public final List<String> desktopPackages;
-    /** Hash of every asset an install extracts. Written into the installed
-     *  marker, so an app update that changes the rootfs, PRoot libraries or
-     *  overlays invalidates the old container instead of silently reusing
-     *  stale downloads and extracted libraries (which previously only a
-     *  clear-data could fix). */
+    /** Hash of every asset an install extracts, written into the installed
+     *  marker. It only records what the container was made from: a different
+     *  value after an app update must never invalidate the container, which
+     *  holds the user's own files and tools. */
     public final String fingerprint;
+    /** Hash of the libraries PRoot itself loads. They live outside the Debian
+     *  system, so an app update replaces them without touching it. */
+    public final String runtimeFingerprint;
 
     private ContainerCatalog(JSONObject json) throws JSONException {
         JSONObject distro = json.getJSONObject("distribution");
@@ -74,25 +76,25 @@ public final class ContainerCatalog {
         String prebuiltAbi = g4f.optString("prebuilt_abi", "");
         prebuilt = (g4f.isNull("prebuilt") || !abiSupported(prebuiltAbi))
                 ? null : parseAsset(g4f.getJSONObject("prebuilt"));
-        // Same guard for the desktop overlay: it is a single-ABI release
-        // asset, and extracting arm64 XFCE binaries on an x86_64 device
-        // would brick the desktop instead of falling back to apt.
-        String desktopPrebuiltAbi = g4f.optString("desktop_prebuilt_abi", "");
-        desktopPrebuilt = (g4f.isNull("desktop_prebuilt")
-                || !abiSupported(desktopPrebuiltAbi))
+        // Built on top of that overlay, so it is useless without it.
+        desktopPrebuilt = (prebuilt == null || g4f.isNull("desktop_prebuilt"))
                 ? null : parseAsset(g4f.getJSONObject("desktop_prebuilt"));
         basePackages = parseList(g4f.getJSONArray("base_packages"));
         desktopPackages = parseList(g4f.getJSONArray("desktop_packages"));
+        // Not the desktop overlay (null keeps the hash of older apps): its URL
+        // changes with every release, and a container that has the desktop, or
+        // does without it, must not be thrown away for that.
         fingerprint = fingerprint(rootfs, proot, libtalloc, libandroidShmem,
-                prebuilt, desktopPrebuilt);
+                prebuilt, null);
+        runtimeFingerprint = fingerprint(libtalloc, libandroidShmem);
     }
 
-    /** Bump when extraction semantics change, so containers extracted by
-     *  the old code are invalidated instead of reused. v2: tar extraction
+    /** Bump when extraction semantics change, to tell containers extracted
+     *  by the old code apart. v2: tar extraction
      *  no longer canonicalizes the final path component, which turned
      *  overlapping overlay symlinks (libbrotlidec.so.1, ...) into
      *  self-loops (ELOOP) and broke the desktop. v3: Debian 13 (trixie)
-     *  rootfs; bookworm containers/overlays must not be reused. */
+     *  rootfs. */
     private static final String CONTAINER_FORMAT = "container-format-3\n";
 
     private static String fingerprint(Asset... assets) {

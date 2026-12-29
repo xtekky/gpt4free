@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=CodeWhale
+Comment=CodeWhale terminal coding agent — installs on first click, then starts in the terminal
+Exec=xfce4-terminal --disable-server --maximize --hide-borders --hide-menubar --title=CodeWhale --icon=g4f-sandbox-codewhale --command="/usr/local/bin/sandbox-cli codewhale"
+Icon=g4f-sandbox-codewhale
+Terminal=false
+Categories=X-G4F-Sandbox;X-G4F-Agent;
+Keywords=codewhale;agent;coding;deepseek;
+StartupNotify=false

@@ -26,6 +26,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+#: Windows has no SIGKILL.
+_SIGKILL: int = getattr(signal, "SIGKILL", signal.SIGTERM)
+
 
 # SVG source for the tray icon (https://g4f.dev/dist/img/g4f.svg)
 _G4F_SVG = """\
@@ -190,7 +193,7 @@ class _ServerManager:
             os.killpg(os.getpgid(process.pid), sig)
         except (AttributeError, ProcessLookupError, PermissionError, OSError):
             try:
-                if sig == signal.SIGKILL:
+                if sig == _SIGKILL:
                     process.kill()
                 else:
                     process.terminate()
@@ -210,7 +213,7 @@ class _ServerManager:
                 process.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
                 logger.warning("g4f server did not stop; killing it")
-                self._signal(process, signal.SIGKILL)
+                self._signal(process, _SIGKILL)
                 try:
                     process.wait(timeout=5)
                 except subprocess.TimeoutExpired:
@@ -315,6 +318,13 @@ def run_tray(
         except Exception:  # pragma: no cover - backend may be shutting down
             pass
 
+    def run_in_thread(icon: Any, action: Callable[[], object]) -> None:
+        def worker() -> None:
+            action()
+            refresh_menu(icon)
+
+        threading.Thread(target=worker, daemon=True, name="g4f-tray-server").start()
+
     def run_action(icon: Any, action: Callable[[], object]) -> None:
         """Run a blocking menu action off the UI thread, then restart."""
 
@@ -331,15 +341,11 @@ def run_tray(
         threading.Thread(target=worker, daemon=True, name="g4f-tray-action").start()
 
     def on_toggle_server(icon: Any, item: Any) -> None:
-        if manager.is_running():
-            manager.stop()
-        else:
-            manager.start()
-        refresh_menu(icon)
+        # Off the UI thread: the server can take seconds to stop.
+        run_in_thread(icon, manager.stop if manager.is_running() else manager.start)
 
     def on_restart_server(icon: Any, item: Any) -> None:
-        threading.Thread(target=manager.restart, daemon=True).start()
-        refresh_menu(icon)
+        run_in_thread(icon, manager.restart)
 
     def on_quit(icon: Any, item: Any) -> None:
         manager.stop()

@@ -20,7 +20,7 @@ client = Client(
 # Example 1: Simple chat completion
 print("Example 1: Simple chat completion")
 response = client.chat.completions.create(
-    model="gpt-4o-mini",  # AI Badgr supports OpenAI-compatible models
+    model="auto",  # AI Badgr supports OpenAI-compatible models
     messages=[{"role": "user", "content": "Hello! What can you help me with?"}],
 )
 if (
@@ -35,7 +35,7 @@ print()
 # Example 2: Streaming response
 print("Example 2: Streaming response")
 response = client.chat.completions.create(
-    model="gpt-4o-mini",
+    model="auto",
     messages=[{"role": "user", "content": "Count from 1 to 5"}],
     stream=True,
 )
@@ -47,7 +47,7 @@ print("\n")
 # Example 3: With system message
 print("Example 3: With system message")
 response = client.chat.completions.create(
-    model="gpt-4o-mini",
+    model="auto",
     messages=[
         {
             "role": "system",

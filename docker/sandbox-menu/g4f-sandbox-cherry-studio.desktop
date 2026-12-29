@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Cherry Studio
+Comment=Cherry Studio multi-model desktop app — installs on first click, then opens on the desktop
+Exec=xfce4-terminal --disable-server --maximize --hide-borders --hide-menubar --title="Cherry Studio" --icon=g4f-sandbox-cherry-studio --command="/usr/local/bin/sandbox-cli cherry-studio"
+Icon=g4f-sandbox-cherry-studio
+Terminal=false
+Categories=X-G4F-Sandbox;X-G4F-ChatUI;
+Keywords=cherry;studio;chat;llm;
+StartupNotify=false

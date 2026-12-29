@@ -3,11 +3,13 @@ from __future__ import annotations
 import asyncio
 import inspect
 import os
+import threading
 import time
 from typing import Any, Iterable, Mapping, Optional, Sequence, Tuple, Type, Union
 
 from .. import debug
 from ..tools.auth import AuthManager, ProviderAuthStatus
+from .provider_health import ProviderHealth
 from .retry_provider import ProviderCircuitBreaker
 
 # Provider model lists are discovered lazily.  The cache keeps a request for an
@@ -39,6 +41,17 @@ _AUTH_SCORES = {
     "free": 2,
     "unknown": 0,
 }
+
+
+def _ignored_set(ignored: Iterable[str] = ()) -> set[str]:
+    """Ignored provider names, whitespace-tolerant (?ignored=Foo, Bar)."""
+    if isinstance(ignored, str):
+        ignored = [ignored]
+    return {
+        name.strip()
+        for name in (ignored or ())
+        if isinstance(name, str) and name.strip()
+    }
 
 
 def _normalize_model(name: str) -> str:
@@ -149,16 +162,26 @@ class ProviderRouter:
         cls.save_caches()
 
     @classmethod
-    def save_caches(cls) -> None:
+    def _save(cls, path: str, data: Any) -> None:
+        """Replace *path* in one step: other processes read it at any time."""
+        temporary = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
         try:
-            cls._ensure_dir(_MODELS_CACHE_FILE)
-            with open(_MODELS_CACHE_FILE, "w", encoding="utf-8") as f:
-                json.dump(cls._models_cache, f)
-            cls._ensure_dir(_LATELY_USED_FILE)
-            with open(_LATELY_USED_FILE, "w", encoding="utf-8") as f:
-                json.dump(cls._lately_used, f)
+            cls._ensure_dir(path)
+            with open(temporary, "w", encoding="utf-8") as f:
+                json.dump(data, f)
+            os.replace(temporary, path)
         except Exception as e:
             debug.log(f"ProviderRouter: cache save failed: {e}")
+            try:
+                os.remove(temporary)
+            except OSError:
+                pass
+
+    @classmethod
+    def save_caches(cls) -> None:
+        # Copies: other threads add entries while they are written.
+        cls._save(_MODELS_CACHE_FILE, dict(cls._models_cache))
+        cls._save(_LATELY_USED_FILE, list(cls._lately_used))
 
     @classmethod
     def record_used(cls, model: str, provider: str) -> None:
@@ -166,7 +189,8 @@ class ProviderRouter:
         cls._lately_used = [e for e in cls._lately_used if not (e.get("model") == model and e.get("provider") == provider)]
         cls._lately_used.insert(0, entry)
         cls._lately_used = cls._lately_used[:50]
-        cls.save_caches()
+        # Runs after every answer: the model lists have not changed.
+        cls._save(_LATELY_USED_FILE, cls._lately_used)
 
     @classmethod
     def lately_used(cls) -> list[dict[str, Any]]:
@@ -175,7 +199,7 @@ class ProviderRouter:
 
     @classmethod
     def is_ignored(cls, provider: Type[Any], ignored: Iterable[str] = ()) -> bool:
-        ignored = set(ignored or ())
+        ignored = _ignored_set(ignored)
         name = getattr(provider, "__name__", "")
         parent = provider.get_parent() if hasattr(provider, "get_parent") else name
         return name in ignored or parent in ignored
@@ -346,7 +370,12 @@ class ProviderRouter:
             # Dedupe concurrent revalidations of the same key: N requests
             # past expiry (or with refresh=True) share one upstream fetch.
             task = cls._models_refresh_tasks.get(cache_key)
-            if task is None or task.done():
+            if (
+                task is None
+                or task.done()
+                # A task of another thread's event loop cannot be awaited here.
+                or task.get_loop() is not asyncio.get_running_loop()
+            ):
                 task = asyncio.create_task(_load())
                 cls._models_refresh_tasks[cache_key] = task
 
@@ -427,7 +456,7 @@ class ProviderRouter:
         from ..Provider import ProviderLoader
 
         excluded = set(exclude or ())
-        ignored_names = set(ignored or ()) | set(ProviderLoader.ignored)
+        ignored_names = _ignored_set(ignored) | _ignored_set(ProviderLoader.ignored)
         candidates = providers if providers is not None else cls.all_providers()
 
         tasks = []
@@ -474,7 +503,7 @@ class ProviderRouter:
         candidates = providers if providers is not None else cls.all_providers()
         from ..Provider import ProviderLoader
 
-        ignored_names = set(ProviderLoader.ignored)
+        ignored_names = _ignored_set(ProviderLoader.ignored)
         result = []
         for provider in candidates:
             if not getattr(provider, "working", False):
@@ -491,27 +520,45 @@ class ProviderRouter:
         return result
 
     @classmethod
-    def rank(
+    def _ranked_entries(
         cls,
         providers: Sequence[Type[Any]],
         model: str = "",
         has_tools: bool = False,
         api_key: Optional[str | dict[str, Any]] = None,
         ignored: Iterable[str] = (),
-    ) -> list[Type[Any]]:
-        """Order providers by availability, tool support and auth readiness."""
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Ranked candidate entries plus skipped ones, with reasons.
+
+        Single source of truth for :meth:`rank` ordering and
+        :meth:`explain` output, so the explanation can never drift from
+        the order a request would actually try.
+        """
         from ..Provider import ProviderLoader
 
-        ignored_names = set(ignored or ()) | set(ProviderLoader.ignored)
+        ignored_names = _ignored_set(ignored) | _ignored_set(ProviderLoader.ignored)
         unique: list[Type[Any]] = []
+        skipped: list[dict[str, Any]] = []
         seen: set[str] = set()
         for provider in providers:
+            name = getattr(provider, "__name__", str(provider))
             if not getattr(provider, "working", False):
+                skipped.append(
+                    {"provider": name, "status": "skipped",
+                     "reasons": ["provider is marked not working"]}
+                )
                 continue
             if cls.is_ignored(provider, ignored_names):
+                skipped.append(
+                    {"provider": name, "status": "skipped",
+                     "reasons": ["provider is on the ignored list"]}
+                )
                 continue
-            name = getattr(provider, "__name__", str(provider))
             if name in seen:
+                skipped.append(
+                    {"provider": name, "status": "skipped",
+                     "reasons": ["duplicate candidate"]}
+                )
                 continue
             seen.add(name)
             unique.append(provider)
@@ -533,31 +580,241 @@ class ProviderRouter:
                     "falling back to the full candidate list"
                 )
 
-        statuses = {
-            getattr(provider, "__name__", str(provider)): AuthManager.get_auth_status(
-                provider, api_key
-            )
-            for provider in unique
-        }
-
-        def score(provider: Type[Any]) -> tuple[int, ...]:
+        entries: list[dict[str, Any]] = []
+        for provider in unique:
             name = getattr(provider, "__name__", str(provider))
-            status = statuses[name]
-            available = ProviderCircuitBreaker.is_available(name)
+            status = AuthManager.get_auth_status(provider, api_key)
+            breaker = ProviderCircuitBreaker.snapshot(name)
+            health = ProviderHealth.stats(name)
             live = int(getattr(provider, "live", 0) or 0)
-            return (
-                1 if available else 0,
-                1
-                if has_tools and getattr(provider, "supports_native_tools", False)
-                else 0,
+            needs_auth = bool(getattr(provider, "needs_auth", False))
+            native_tools = bool(
+                getattr(provider, "supports_native_tools", False)
+            )
+            # Same tuple rank() has always sorted by: availability, tool
+            # support, coarse health bucket (0..10, so auth/active order
+            # still matters between similarly healthy providers), auth
+            # readiness, free-before-keyed, active-by-default, live count.
+            score_tuple = (
+                1 if breaker["available"] else 0,
+                1 if has_tools and native_tools else 0,
+                int(float(health["score"]) // 10),
                 _AUTH_SCORES.get(status.source, 0),
-                1 if not getattr(provider, "needs_auth", False) else 0,
+                1 if not needs_auth else 0,
                 1 if getattr(provider, "active_by_default", False) else 0,
                 max(-10, min(live, 10)),
+            )
+            reasons: list[str] = []
+            if breaker["available"]:
+                reasons.append("circuit breaker closed (available now)")
+            else:
+                reasons.append(
+                    "circuit breaker cooldown "
+                    f"({breaker['cooldown_remaining_s']}s remaining, "
+                    f"{breaker['consecutive_failures']} consecutive "
+                    "failures) — tried only after available providers"
+                )
+            if health["measured"]:
+                latency = health["latency_ms"]
+                latency_text = (
+                    f", EWMA latency {latency}ms" if latency is not None else ""
+                )
+                reasons.append(
+                    f"health score {health['score']}/100 "
+                    f"(success rate {round(float(health['success_rate']) * 100, 1)}% "
+                    f"over {health['attempts']} attempts{latency_text})"
+                )
+            else:
+                reasons.append(
+                    "no health samples yet (neutral score "
+                    f"{health['score']}/100)"
+                )
+            if status.configured:
+                reasons.append(f"auth configured via {status.source}")
+            elif status.source == "free":
+                reasons.append("free provider, no auth needed")
+            elif needs_auth:
+                reasons.append(
+                    "needs auth and none is configured "
+                    "(may fail with MissingAuthError)"
+                )
+            else:
+                reasons.append("no auth configured")
+            if has_tools:
+                reasons.append(
+                    "supports native tools"
+                    if native_tools
+                    else "no native tool support"
+                )
+            entries.append(
+                {
+                    "provider_cls": provider,
+                    "provider": name,
+                    "score_tuple": score_tuple,
+                    "reasons": reasons,
+                    "health": health,
+                    "circuit_breaker": breaker,
+                    "auth_source": status.source,
+                    "needs_auth": needs_auth,
+                    "supports_native_tools": native_tools,
+                    "live": live,
+                }
             )
 
         # sorted() is stable, so providers with equal scores keep the order
         # supplied by the caller (model map order / discovery order).
-        return sorted(unique, key=score, reverse=True)
+        entries.sort(key=lambda entry: entry["score_tuple"], reverse=True)
+        return entries, skipped
+
+    @classmethod
+    def rank(
+        cls,
+        providers: Sequence[Type[Any]],
+        model: str = "",
+        has_tools: bool = False,
+        api_key: Optional[str | dict[str, Any]] = None,
+        ignored: Iterable[str] = (),
+    ) -> list[Type[Any]]:
+        """Order providers by availability, tool support and auth readiness."""
+        entries, _skipped = cls._ranked_entries(
+            providers, model=model, has_tools=has_tools,
+            api_key=api_key, ignored=ignored,
+        )
+        return [entry["provider_cls"] for entry in entries]
+
+    @classmethod
+    def explain(
+        cls,
+        providers: Sequence[Type[Any]],
+        model: str = "",
+        has_tools: bool = False,
+        api_key: Optional[str | dict[str, Any]] = None,
+        ignored: Iterable[str] = (),
+        skipped: Optional[Sequence[dict[str, Any]]] = None,
+    ) -> dict[str, Any]:
+        """JSON-serializable fallback chain for *providers*, with reasons.
+
+        ``chain[0]`` is the provider a request tries first
+        (``status="selected"``); the rest are fallbacks in try order.
+        Providers filtered out before ranking (not working, ignored,
+        duplicates, plus caller-supplied *skipped* such as load failures)
+        are listed separately with why they were skipped.  Cooling-down
+        providers stay in the chain, last, exactly as the retry provider
+        would still try them after the available ones.
+        """
+        entries, filtered = cls._ranked_entries(
+            providers, model=model, has_tools=has_tools,
+            api_key=api_key, ignored=ignored,
+        )
+        chain: list[dict[str, Any]] = []
+        for position, entry in enumerate(entries, start=1):
+            chain.append(
+                {
+                    "position": position,
+                    "provider": entry["provider"],
+                    "status": "selected" if position == 1 else "fallback",
+                    "reasons": entry["reasons"],
+                    "health": entry["health"],
+                    "circuit_breaker": entry["circuit_breaker"],
+                    "auth_source": entry["auth_source"],
+                    "needs_auth": entry["needs_auth"],
+                    "supports_native_tools": entry["supports_native_tools"],
+                    "live": entry["live"],
+                }
+            )
+        all_skipped = list(skipped or ()) + filtered
+        if chain:
+            summary = (
+                f"{chain[0]['provider']} is tried first; "
+                f"{len(chain) - 1} fallback(s) follow in order"
+                + (f"; {len(all_skipped)} candidate(s) skipped" if all_skipped else "")
+                + "."
+            )
+        else:
+            summary = "No usable provider candidate for this model."
+        return {
+            "model": model,
+            "chain": chain,
+            "skipped": all_skipped,
+            "summary": summary,
+        }
+
+    @classmethod
+    def fallback_chain(
+        cls,
+        model: str = "auto",
+        has_tools: bool = False,
+        api_key: Optional[str | dict[str, Any]] = None,
+        ignored: Iterable[str] = (),
+    ) -> dict[str, Any]:
+        """Explain the static fallback chain for *model* (no network I/O).
+
+        Candidates come from the generated model map (the same static
+        list AnyProvider starts from), resolved through model aliases;
+        ``auto``/``default``/empty use the default provider set.  Live
+        catalogue discovery at request time may append further providers,
+        which is noted in the result instead of probing here.
+        """
+        from ..Provider import ProviderLoader
+        from .any_model_map import model_aliases, model_map
+
+        requested = model or "auto"
+        resolved = requested
+        if resolved in ("default",):
+            resolved = "auto"
+        alias_target = model_aliases.get(resolved)
+        if resolved not in model_map and isinstance(alias_target, str):
+            resolved = alias_target
+        result: dict[str, Any] = {
+            "object": "fallback_chain",
+            "model": requested,
+            "resolved_model": resolved,
+            "found": resolved in model_map,
+            "discovery": (
+                "static model map only; request-time catalogue discovery "
+                "may append more providers"
+            ),
+        }
+        if resolved not in model_map:
+            result.update(
+                chain=[],
+                skipped=[],
+                summary=(
+                    f"Model {requested!r} is not in the static model map; "
+                    "a request may still find providers via live discovery."
+                ),
+            )
+            return result
+
+        providers: list[Type[Any]] = []
+        provider_models: dict[str, Any] = {}
+        load_skipped: list[dict[str, Any]] = []
+        for provider_name, provider_model in model_map[resolved].items():
+            try:
+                provider: Any = ProviderLoader.from_name(provider_name)
+                if provider is None:
+                    raise ImportError("provider loader returned None")
+            except Exception as e:
+                load_skipped.append(
+                    {
+                        "provider": provider_name,
+                        "status": "skipped",
+                        "reasons": [f"provider could not be loaded: {e}"],
+                    }
+                )
+                continue
+            providers.append(provider)
+            provider_models[getattr(provider, "__name__", provider_name)] = (
+                provider_model
+            )
+        explained = cls.explain(
+            providers, model=resolved, has_tools=has_tools,
+            api_key=api_key, ignored=ignored, skipped=load_skipped,
+        )
+        for entry in explained["chain"]:
+            entry["provider_model"] = provider_models.get(entry["provider"], "")
+        result.update(explained)
+        result["model"] = requested
+        return result
 
 ProviderRouter.load_caches()

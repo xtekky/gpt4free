@@ -32,12 +32,18 @@ def _load_browsers() -> None:
     if _browsers_loaded:
         return
     _browsers_loaded = True
+    # ``Any`` (matching the module-level ``user_config_dir``): the
+    # fallback is ``None``, and in the mypy-only CI environment
+    # ``platformdirs`` is not installed, so the import is ``Any``
+    # there and a ``type: ignore`` on the fallback would be unused.
+    _user_config_dir: Any
     try:
-        from platformdirs import user_config_dir as _user_config_dir
+        from platformdirs import user_config_dir as _platformdirs_user_config_dir
 
+        _user_config_dir = _platformdirs_user_config_dir
         has_platformdirs = True
     except ImportError:
-        _user_config_dir = None  # type: ignore[assignment]
+        _user_config_dir = None
         has_platformdirs = False
     globals()["user_config_dir"] = _user_config_dir
     globals()["has_platformdirs"] = has_platformdirs
@@ -372,8 +378,9 @@ def _parse_har_file(path: str) -> Dict[str, Dict[str, str]]:
                 }
                 if v_cookies:
                     cookies_by_domain[domain] = v_cookies
-    except (json.JSONDecodeError, FileNotFoundError):
-        pass
+    except (ValueError, OSError, KeyError, TypeError, AttributeError) as e:
+        # One damaged file must not keep the others from loading.
+        debug.error(f"Cannot read .har file {path}:", e)
     return cookies_by_domain
 
 
@@ -519,10 +526,11 @@ def _parse_json_cookie_file(path: str) -> Dict[str, Dict[str, str]]:
             return {}
         debug.log(f"Read cookie file: {path}")
         for c in cookie_file:
-            if isinstance(c, dict) and "domain" in c:
+            if isinstance(c, dict) and c.get("domain") and c.get("name") and "value" in c:
                 cookies_by_domain.setdefault(c["domain"], {})[c["name"]] = c["value"]
-    except (json.JSONDecodeError, FileNotFoundError):
-        pass
+    except (ValueError, OSError) as e:
+        # One damaged file must not keep the others from loading.
+        debug.error(f"Cannot read cookie file {path}:", e)
     return cookies_by_domain
 
 

@@ -9,7 +9,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Binder;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.util.Log;
 
@@ -76,8 +78,13 @@ public final class ContainerService extends Service {
     private ContainerManager manager;
     private PowerManager.WakeLock wakeLock;
     private volatile boolean installing;
+    /** Refreshing the app's own files next to an existing container. */
+    private volatile boolean updatingAppFiles;
+    private boolean startAfterUpdate;
     private volatile boolean servicesStopped;
     private volatile String provisioningError;
+    /** The running "setup" session installs the desktop too. */
+    private volatile boolean setupWithDesktop;
 
     @Override
     public void onCreate() {
@@ -94,6 +101,7 @@ public final class ContainerService extends Service {
             wakeLock.acquire();
         }
         startForeground(NOTIFICATION_ID, buildNotification("Container service starting"));
+        updateAppFilesIfNeeded();
         notifyState(stateText());
     }
 
@@ -140,7 +148,12 @@ public final class ContainerService extends Service {
 
     /** Bring up the API and Desktop when an already-provisioned app reconnects. */
     public void autoStartIfReady() {
-        if (manager == null || !manager.isInstalled() || !manager.isProvisioned()) return;
+        if (manager == null || !manager.isInstalled()) return;
+        if (updatingAppFiles) {
+            startAfterUpdate = true;
+            return;
+        }
+        if (!manager.isProvisioned()) return;
         if (installing || isProvisioningRunning() || servicesStopped) return;
         try {
             manager.writeLaunchers();
@@ -150,10 +163,40 @@ public final class ContainerService extends Service {
         autoStartServices();
     }
 
+    /** After an app update the container is kept; only the app's own files
+     *  around it are refreshed. Called from onCreate, before any session can
+     *  use them. Problems must not keep the container from starting. */
+    private void updateAppFilesIfNeeded() {
+        if (manager == null || !manager.needsAppFilesUpdate()) return;
+        updatingAppFiles = true;
+        executor.execute(() -> {
+            try {
+                manager.updateAppFiles(this::notifyProgress);
+                notifyProgress("Container updated; your files and tools were kept");
+            } catch (Exception error) {
+                Log.e(TAG, "Could not refresh the app files", error);
+                notifyProgress("Container update incomplete: " + error.getMessage());
+            }
+            // On the main thread, like autoStartIfReady(), so a start request
+            // cannot slip in between the two flags.
+            new Handler(Looper.getMainLooper()).post(() -> {
+                updatingAppFiles = false;
+                notifyState(stateText());
+                if (startAfterUpdate) autoStartIfReady();
+                notifySessionsChanged();
+            });
+        });
+    }
+
+    private String notInstalledMessage() {
+        return manager == null ? "Container unavailable" : manager.installProblem();
+    }
+
     public String stateText() {
         if (manager == null) return "Container unavailable";
         if (installing) return "Installing container…";
-        if (!manager.isInstalled()) return "Debian container not installed";
+        if (updatingAppFiles) return "Updating container…";
+        if (!manager.isInstalled()) return notInstalledMessage();
         if (provisioningError != null) return provisioningError;
         if (!manager.isProvisioned()) return "Provisioning gpt4free…";
         if (servicesStopped) return "Container stopped — tap API or Desktop to start";
@@ -173,6 +216,12 @@ public final class ContainerService extends Service {
     public boolean isReady() {
         return manager != null && manager.isInstalled() && manager.isProvisioned()
                 && !isBusy();
+    }
+
+    /** True when Install would delete a container that was already set up,
+     *  even if something currently keeps it from being ready. */
+    public boolean hasContainer() {
+        return manager != null && manager.isProvisioned();
     }
 
     /** Download and extract the filesystem. Runs off the main thread. */
@@ -221,6 +270,13 @@ public final class ContainerService extends Service {
      *  lives next to the scripts in the app's files dir, so it survives and
      *  can be pulled with adb or shown later. `pipefail` keeps the script's
      *  exit status instead of tee's. */
+    /** Desktop output goes to desktop.log (truncated per start) so a
+     *  failure can show its actual last lines instead of just exit 1. */
+    private static String loggedDesktopScript() {
+        return "bash -o pipefail -c 'bash /g4f-scripts/start-desktop.sh"
+                + " 2>&1 | tee /g4f-scripts/desktop.log'";
+    }
+
     private static String loggedScript(String script) {
         String log = "/g4f-scripts/" + script.replace(".sh", ".log");
         return "bash -o pipefail -c 'bash /g4f-scripts/" + script
@@ -232,6 +288,7 @@ public final class ContainerService extends Service {
         if (manager == null || !manager.isInstalled()) return;
         provisioningError = null;
         notifyState(stateText());
+        setupWithDesktop = withDesktop;
         String command = loggedScript("provision-base.sh");
         if (withDesktop) {
             command += " && " + loggedScript("provision-desktop.sh");
@@ -245,6 +302,26 @@ public final class ContainerService extends Service {
         if (manager.isDesktopInstalled()) return;
         provisioningError = null;
         startSession("desktop-setup", loggedScript("provision-desktop.sh"));
+    }
+
+    /** Show why the desktop is missing after its setup script ended. */
+    private void reportDesktopProblem(int exitCode) {
+        // Exit 0 without the binaries is not a
+        // failure of the script's exit status:
+        // apt was a no-op over a dpkg database
+        // whose files never landed. Say what is
+        // missing instead of "failed (exit 0)".
+        String problem = manager.desktopInstallProblem();
+        String reason = exitCode == 0
+                ? "incomplete (exit 0): " + problem
+                : "failed (exit " + exitCode + "): " + problem;
+        provisioningError = "Desktop setup " + reason +
+                " — check Desktop and tap Install to retry";
+        String tail = manager.provisionDesktopLogTail();
+        notifyProgress(provisioningError
+                + (tail.isEmpty() ? "" : ": " + tail)
+                + " (log: /g4f-scripts/provision-desktop.log)");
+        notifyState(provisioningError);
     }
 
     /** Start API and, when installed, Desktop exactly once after provisioning. */
@@ -293,7 +370,7 @@ public final class ContainerService extends Service {
 
     public int newSession(String kind) {
         if (manager == null || !manager.isInstalled()) {
-            throw new IllegalStateException("Install the container first");
+            throw new IllegalStateException(notInstalledMessage());
         }
         if (isProvisioningRunning()) {
             throw new IllegalStateException("Setup is still running; wait before starting a session");
@@ -304,8 +381,9 @@ public final class ContainerService extends Service {
                 return startSession("api", ContainerManager.refreshDependenciesShell()
                         + "; bash /g4f-scripts/start-api.sh");
             case "desktop":
-                return startSession("desktop", "bash /g4f-scripts/start-desktop.sh");
+                return startSession("desktop", loggedDesktopScript());
             case "setup":
+                setupWithDesktop = false;
                 return startSession("setup", loggedScript("provision-base.sh"));
             case "shell":
             default:
@@ -321,7 +399,7 @@ public final class ContainerService extends Service {
      *  TerminalSession posts callbacks on the main thread. */
     public void listStoreTools(final StoreListCallback callback) {
         if (manager == null || !manager.isInstalled()) {
-            callback.onError("Install the container first");
+            callback.onError(notInstalledMessage());
             return;
         }
         if (isProvisioningRunning()) {
@@ -373,7 +451,7 @@ public final class ContainerService extends Service {
             throw new IllegalArgumentException("Invalid tool name");
         }
         if (manager == null || !manager.isInstalled()) {
-            throw new IllegalStateException("Install the container first");
+            throw new IllegalStateException(notInstalledMessage());
         }
         if (isProvisioningRunning()) {
             throw new IllegalStateException("Setup is still running; wait before installing");
@@ -403,7 +481,7 @@ public final class ContainerService extends Service {
 
     public int updateSystem() {
         if (manager == null || !manager.isInstalled()) {
-            throw new IllegalStateException("Install the container first");
+            throw new IllegalStateException(notInstalledMessage());
         }
         if (isProvisioningRunning()) {
             throw new IllegalStateException("Setup is still running; wait before updating");
@@ -422,7 +500,7 @@ public final class ContainerService extends Service {
             throw new IllegalArgumentException("Invalid command name");
         }
         if (manager == null || !manager.isInstalled()) {
-            throw new IllegalStateException("Install the container first");
+            throw new IllegalStateException(notInstalledMessage());
         }
         if (isProvisioningRunning()) {
             throw new IllegalStateException("Setup is still running; wait before using a command");
@@ -438,8 +516,18 @@ public final class ContainerService extends Service {
         final String[] env = manager.prootEnv();
         TerminalSession session = TerminalSession.open(id, argv, env, 80, 24,
                 new TerminalSession.Callback() {
+                    // Shown in the log when a setup fails: PRoot's own errors
+                    // come before any script writes its log file.
+                    private String lastOutput = "";
+
                     @Override
                     public void onData(byte[] data) {
+                        if (label.endsWith("setup")) {
+                            String output = lastOutput
+                                    + new String(data, StandardCharsets.UTF_8);
+                            lastOutput = output.substring(
+                                    Math.max(0, output.length() - 2000));
+                        }
                         for (Listener listener : snapshotListeners()) {
                             listener.onTerminalData(id, data);
                         }
@@ -459,7 +547,16 @@ public final class ContainerService extends Service {
                         String message = stopped
                                 ? label + " stopped"
                                 : label + " exited with code " + exitCode;
+                        if (!stopped && exitCode != 0 && "desktop".equals(label)
+                                && manager != null) {
+                            String tail = manager.desktopLogTail();
+                            if (!tail.isEmpty()) message += ": " + tail;
+                            provisioningError = message;
+                        }
                         Log.i(TAG, message);
+                        if (exitCode != 0 && !lastOutput.isEmpty()) {
+                            Log.w(TAG, "Last output of " + label + ":\n" + lastOutput);
+                        }
                         notifyProgress(message);
                         // A failed setup must not leave the UI saying
                         // "Provisioning…" forever. Show a retry hint instead.
@@ -472,6 +569,12 @@ public final class ContainerService extends Service {
                                     Log.w(TAG, "Could not refresh launchers", error);
                                 }
                                 autoStartServices();
+                                // "setup" also runs the desktop script when
+                                // there is no prebuilt base. The API works
+                                // then, but the missing desktop was silent.
+                                if (setupWithDesktop && !manager.isDesktopInstalled()) {
+                                    reportDesktopProblem(exitCode);
+                                }
                             } else {
                                 String reason = exitCode == 0
                                         ? "incomplete (exit 0)"
@@ -492,8 +595,7 @@ public final class ContainerService extends Service {
                                 }
                                 autoStartServices();
                             } else {
-                                provisioningError = "Desktop setup failed (exit " + exitCode +
-                                        ") — tap Desktop to retry";
+                                reportDesktopProblem(exitCode);
                             }
                         }
                         // Refresh after every setup/desktop-setup exit. A
@@ -578,6 +680,7 @@ public final class ContainerService extends Service {
     }
 
     private boolean isProvisioningRunning() {
+        if (updatingAppFiles) return true;
         synchronized (sessions) {
             return sessionLabels.containsValue("setup")
                     || sessionLabels.containsValue("desktop-setup");

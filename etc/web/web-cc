@@ -1,0 +1,29 @@
+#!/usr/bin/env python3
+"""The C compiler for pyaot: etc/worker/emcc-cc, with threads.
+
+A page has one stack that can run Python, so a thread runs to its end where
+it is started. That is right for work handed to a thread; one that waits for
+its starter would never return.
+"""
+import os
+import sys
+from pathlib import Path
+
+START = "int rc = pthread_create(&rec->tid, &attr, py_thread_entry, rec);"
+INLINE = """int rc = 0;
+    long long starter = py_thread_ident_tls;
+    int starter_depth = py_gil_depth;
+    py_thread_entry(rec);
+    py_thread_ident_tls = starter;
+    py_gil_depth = starter_depth;"""
+
+for name in sys.argv[1:]:
+    if name.endswith(".c") and os.path.isfile(name):  # pyaot's temporary file
+        path = Path(name)
+        code = path.read_text(encoding="utf-8")
+        if START in code:
+            path.write_text(code.replace(START, INLINE), encoding="utf-8")
+        elif "py_thread_entry, rec)" in code:
+            sys.exit("web-cc: pyaot starts threads differently now, adapt START")
+compiler = Path(__file__).resolve().parent.parent / "worker" / "emcc-cc"
+os.execv(compiler, [str(compiler), *sys.argv[1:]])

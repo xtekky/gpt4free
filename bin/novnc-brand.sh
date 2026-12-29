@@ -30,7 +30,7 @@
 #                               on the touch overlay switches to local scaling
 #                               for viewers that prefer the fixed geometry
 #
-# Written against noVNC 1.6.0 (the upstream release tarball the sandbox image
+# Written against noVNC 1.7.0 (the upstream release tarball the sandbox image
 # unpacks). Every substitution is verified below, so a changed noVNC layout
 # fails the image build instead of silently shipping stock logos. Runs at image
 # build: see docker/Dockerfile-sandbox-desktop.

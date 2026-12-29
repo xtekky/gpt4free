@@ -14,7 +14,7 @@ import datetime
 import requests
 from hashlib import sha256
 from functools import lru_cache
-from flask import Flask, Response, redirect, request, jsonify, send_from_directory
+from flask import Response, redirect, request, jsonify, send_from_directory
 from werkzeug.exceptions import NotFound
 from typing import Any, Optional, Generator, Iterator
 from pathlib import Path
@@ -85,6 +85,7 @@ from ...errors import (
     ModelNotFoundError,
     ProviderNotFoundError,
     MissingAuthError,
+    MissingRequirementsError,
     RateLimitError,
 )
 from ...image import (
@@ -105,6 +106,7 @@ from ...client.service import get_model_and_provider
 from ...client.factory import AbstractClientFactory
 from ...version import utils as version_utils
 from .api import Api
+from .app import GuiApp
 
 logger = logging.getLogger(__name__)
 
@@ -139,6 +141,65 @@ def _get_webmcp_server() -> Any:
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
+def _is_true(value: Any, default: bool = False) -> bool:
+    """A boolean query parameter: "false" and "0" are not true."""
+    if value is None:
+        return default
+    return str(value).strip().lower() not in ("", "0", "false", "no", "off")
+
+
+def _remove_files(paths: list[str]) -> None:
+    for path in paths:
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            _log_exception(e)
+
+
+def _unused_name(name: str, used: Any) -> str:
+    """*name*, or "name_2.ext", "name_3.ext", ... when it is already used."""
+    stem, suffix = os.path.splitext(name)
+    candidate, number = name, 1
+    while candidate in used:
+        number += 1
+        candidate = f"{stem}_{number}{suffix}"
+    return candidate
+
+
+_USAGE_COUNTS = ("prompt_tokens", "completion_tokens", "saved_tokens", "total_tokens")
+
+
+def _empty_usage() -> dict[str, int]:
+    return {"requests": 0, **{key: 0 for key in _USAGE_COUNTS}}
+
+
+def _usage_counts(entry: dict[str, Any]) -> dict[str, int]:
+    """The counts of one usage line; anything that is no number counts as 0."""
+    counts = {"requests": 1}
+    for key in _USAGE_COUNTS:
+        try:
+            counts[key] = int(entry.get(key) or 0)
+        except (TypeError, ValueError, OverflowError):
+            counts[key] = 0
+    counts["total_tokens"] = (
+        counts["total_tokens"] or counts["prompt_tokens"] + counts["completion_tokens"]
+    )
+    return counts
+
+
+def _usage_name(entry: dict[str, Any], key: str) -> str:
+    # Requests over the API are logged with "user": null. The names become
+    # JSON keys, and null cannot be sorted together with strings.
+    return str(entry.get(key) or "unknown")
+
+
+def _add_usage(target: dict[str, Any], usage: dict[str, int]) -> None:
+    for key, value in usage.items():
+        target[key] += value
+
+
 def safe_iter_generator(generator: Iterator[Any]) -> Generator[Any, Any, Any]:
     start = next(generator)
 
@@ -165,14 +226,14 @@ class Backend_Api(Api):
         routes (dict): A dictionary mapping API endpoints to their respective handlers.
     """
 
-    def __init__(self, app: Flask) -> None:
+    def __init__(self, app: GuiApp) -> None:
         """
         Initialize the backend API with the given Flask application.
 
         Args:
             app (Flask): Flask application instance to attach routes to.
         """
-        self.app: Flask = app
+        self.app: GuiApp = app
         self.chat_cache: dict[str, Any] = {}
         self.client = Client()
 
@@ -247,7 +308,10 @@ class Backend_Api(Api):
                 return response
 
         @app.route("/pa/providers", methods=["GET"])
-        async def pa_providers() -> Any:
+        def pa_providers() -> Any:
+            return run_async(_pa_providers())
+
+        async def _pa_providers() -> Any:
             cache_key = f"{version_utils.current_version}/{int(time.time()/8600)}/pa_providers"
             saved = storage.get(cache_key)
             if saved is not None:
@@ -268,7 +332,10 @@ class Backend_Api(Api):
                 return jsonify({"error": {"message": "Failed to list providers"}}), 500
 
         @app.route("/backend-api/v2/webmcp/tools", methods=["GET", "POST"])
-        async def handle_webmcp_tools() -> Any:
+        def handle_webmcp_tools() -> Any:
+            return run_async(_handle_webmcp_tools())
+
+        async def _handle_webmcp_tools() -> Any:
             """WebMCP API endpoint for listing and executing backend tools."""
             try:
                 from g4f.config import AppConfig
@@ -325,12 +392,14 @@ class Backend_Api(Api):
                 return jsonify({"error": {"message": str(e)}}), 500
 
         @app.route("/backend-api/v2/models", methods=["GET"])
-        @lru_cache(maxsize=1)
         def jsonify_models() -> Any:
             return jsonify(self.get_all_models())
 
         @app.route("/backend-api/v2/models/<provider>", methods=["GET"])
-        async def jsonify_provider_models(**kwargs: Any) -> Any:
+        def jsonify_provider_models(**kwargs: Any) -> Any:
+            return run_async(_jsonify_provider_models(**kwargs))
+
+        async def _jsonify_provider_models(**kwargs: Any) -> Any:
             try:
                 response = await self.get_provider_models(**kwargs)
                 if response is None:
@@ -434,13 +503,15 @@ class Backend_Api(Api):
                 Response: A Flask response object for streaming.
             """
             if "json" in request.form:
-                json_data = request.form["json"]
+                raw_data: str | bytes = request.form["json"]
             else:
-                json_data = request.data
+                raw_data = request.data
             try:
-                json_data = json.loads(json_data)
-            except json.JSONDecodeError as e:
+                json_data = json.loads(raw_data)
+            except ValueError as e:
                 _log_exception(e)
+                return jsonify({"error": {"message": "Invalid JSON data"}}), 400
+            if not isinstance(json_data, dict):
                 return jsonify({"error": {"message": "Invalid JSON data"}}), 400
             if "proxy" in json_data:
                 del json_data["proxy"]
@@ -457,11 +528,23 @@ class Backend_Api(Api):
                         jsonify({"error": {"message": "Invalid or missing secret"}}),
                         403,
                     )
-            tempfiles = []
-            media = []
+            tempfiles: list[str] = []
+            try:
+                response = start_conversation(json_data, tempfiles)
+            except BaseException:
+                _remove_files(tempfiles)
+                raise
+            if not isinstance(response, Response):
+                # Refused: no stream will clean the uploads up later.
+                _remove_files(tempfiles)
+            return response
+
+        def start_conversation(json_data: dict[str, Any], tempfiles: list[str]) -> Any:
+            """Store the uploads in *tempfiles* and start streaming the answer."""
+            media: list[Any] = []
             if "files" in request.files:
                 for file in request.files.getlist("files"):
-                    if file.filename != "" and is_allowed_extension(file.filename):
+                    if file.filename and is_allowed_extension(file.filename):
                         newfile = get_tempfile(file)
                         tempfiles.append(newfile)
                         media.append((Path(newfile), file.filename))
@@ -563,9 +646,8 @@ class Backend_Api(Api):
             Returns JSON with per-day totals, per-model, per-provider, and
             overall summary statistics.
             """
-            days = request.args.get("days", "30")
             try:
-                days = int(days)
+                days = int(request.args.get("days", "30"))
             except (TypeError, ValueError):
                 days = 30
             days = max(1, min(days, 365))
@@ -579,13 +661,7 @@ class Backend_Api(Api):
                         "models": {},
                         "providers": {},
                         "users": {},
-                        "totals": {
-                            "requests": 0,
-                            "prompt_tokens": 0,
-                            "completion_tokens": 0,
-                            "saved_tokens": 0,
-                            "total_tokens": 0,
-                        },
+                        "totals": _empty_usage(),
                     }
                 )
 
@@ -596,108 +672,34 @@ class Backend_Api(Api):
             models: dict[str, Any] = {}
             providers: dict[str, Any] = {}
             users: dict[str, Any] = {}
-            totals = {
-                "requests": 0,
-                "prompt_tokens": 0,
-                "completion_tokens": 0,
-                "saved_tokens": 0,
-                "total_tokens": 0,
-            }
+            totals = _empty_usage()
 
             for date in reversed(date_list):
                 cache_file = cache_dir / f"{date.isoformat()}.jsonl"
-                if not cache_file.exists():
-                    continue
-                day_stats: dict[str, Any] = {
-                    "date": date.isoformat(),
-                    "requests": 0,
-                    "prompt_tokens": 0,
-                    "completion_tokens": 0,
-                    "saved_tokens": 0,
-                    "total_tokens": 0,
-                }
                 try:
-                    for line in cache_file.read_text().splitlines():
-                        line = line.strip()
-                        if not line:
-                            continue
-                        try:
-                            entry = json.loads(line)
-                        except json.JSONDecodeError:
-                            continue
-                        if filter_user and entry.get("user", "unknown") != filter_user:
-                            continue
-                        prompt = int(entry.get("prompt_tokens", 0) or 0)
-                        completion = int(entry.get("completion_tokens", 0) or 0)
-                        saved = int(entry.get("saved_tokens", 0) or 0)
-                        total = int(
-                            entry.get("total_tokens", 0) or (prompt + completion)
-                        )
-                        model = entry.get("model", "unknown")
-                        provider = entry.get("provider", "unknown")
-                        user = entry.get("user", "unknown")
-
-                        day_stats["requests"] += 1
-                        day_stats["prompt_tokens"] += prompt
-                        day_stats["completion_tokens"] += completion
-                        day_stats["saved_tokens"] += saved
-                        day_stats["total_tokens"] += total
-
-                        m = models.setdefault(
-                            model,
-                            {
-                                "requests": 0,
-                                "prompt_tokens": 0,
-                                "completion_tokens": 0,
-                                "saved_tokens": 0,
-                                "total_tokens": 0,
-                            },
-                        )
-                        m["requests"] += 1
-                        m["prompt_tokens"] += prompt
-                        m["completion_tokens"] += completion
-                        m["saved_tokens"] += saved
-                        m["total_tokens"] += total
-
-                        p = providers.setdefault(
-                            provider,
-                            {
-                                "requests": 0,
-                                "prompt_tokens": 0,
-                                "completion_tokens": 0,
-                                "saved_tokens": 0,
-                                "total_tokens": 0,
-                            },
-                        )
-                        p["requests"] += 1
-                        p["prompt_tokens"] += prompt
-                        p["completion_tokens"] += completion
-                        p["saved_tokens"] += saved
-                        p["total_tokens"] += total
-
-                        u = users.setdefault(
-                            user,
-                            {
-                                "requests": 0,
-                                "prompt_tokens": 0,
-                                "completion_tokens": 0,
-                                "saved_tokens": 0,
-                                "total_tokens": 0,
-                            },
-                        )
-                        u["requests"] += 1
-                        u["prompt_tokens"] += prompt
-                        u["completion_tokens"] += completion
-                        u["saved_tokens"] += saved
-                        u["total_tokens"] += total
-
-                        totals["requests"] += 1
-                        totals["prompt_tokens"] += prompt
-                        totals["completion_tokens"] += completion
-                        totals["saved_tokens"] += saved
-                        totals["total_tokens"] += total
+                    lines = cache_file.read_text(encoding="utf-8", errors="replace").splitlines()
                 except OSError:
-                    pass
+                    continue
+                day_stats: dict[str, Any] = {"date": date.isoformat(), **_empty_usage()}
+                for line in lines:
+                    try:
+                        entry = json.loads(line)
+                    except ValueError:
+                        continue
+                    if not isinstance(entry, dict):
+                        continue
+                    user = _usage_name(entry, "user")
+                    if filter_user and user != filter_user:
+                        continue
+                    usage = _usage_counts(entry)
+                    for group, name in (
+                        (models, _usage_name(entry, "model")),
+                        (providers, _usage_name(entry, "provider")),
+                        (users, user),
+                    ):
+                        _add_usage(group.setdefault(name, _empty_usage()), usage)
+                    _add_usage(day_stats, usage)
+                    _add_usage(totals, usage)
                 if day_stats["requests"]:
                     per_day.append(day_stats)
 
@@ -731,7 +733,10 @@ class Backend_Api(Api):
             )
 
         @app.route("/backend-api/v2/quota/<provider>", methods=["GET"])
-        async def get_quota(provider: str) -> Any:
+        def get_quota(provider: str) -> Any:
+            return run_async(_get_quota(provider))
+
+        async def _get_quota(provider: str) -> Any:
             try:
                 provider_handler = AbstractClientFactory.create_provider(None, provider)
             except ProviderNotFoundError as e:
@@ -762,7 +767,10 @@ class Backend_Api(Api):
                 return jsonify({"error": {"message": "Failed to retrieve quota"}}), 500
 
         @app.route("/backend-api/v2/health/<provider>", methods=["GET"])
-        async def get_health(provider: str) -> Any:
+        def get_health(provider: str) -> Any:
+            return run_async(_get_health(provider))
+
+        async def _get_health(provider: str) -> Any:
             try:
                 provider_handler = AbstractClientFactory.create_provider(None, provider)
             except (ProviderNotFoundError, ValueError) as e:
@@ -803,7 +811,7 @@ class Backend_Api(Api):
                 return {}
             
             # GET: return recent logs
-            limit = int(request.args.get("limit", 100))
+            limit = request.args.get("limit", 100, type=int)
             logs = []
             if cache_dir.is_dir():
                 today = datetime.date.today()
@@ -825,10 +833,26 @@ class Backend_Api(Api):
 
         @app.route("/backend-api/v2/status", methods=["GET"])
         def get_system_status() -> Any:
+            # Health check: never probe providers live here. The old
+            # implementation called get_all_models(), spawning a thread
+            # pool that called every provider's get_models() on a cold
+            # cache -- in the pyaot native binary that raised
+            # "expected str, got 'list'" and the following /chat/ load
+            # segfaulted. Counts come from the static registry instead.
             try:
-                providers = self.get_providers()
-                working_providers = [p for p in providers if p.get("working")]
-                models = self.get_all_models()
+                from ...providers.any_model_map import model_map
+
+                providers = [
+                    p for p in self.get_providers() if isinstance(p, dict)
+                ]
+                # provider_info only lists working providers, plus the
+                # synthetic AnyProvider entry.
+                working = [
+                    p
+                    for p in providers
+                    if p.get("name") != "AnyProvider"
+                    and p.get("working", True)
+                ]
                 ver = self.get_version()
                 return jsonify({
                     "status": "ok",
@@ -836,15 +860,15 @@ class Backend_Api(Api):
                     "version": ver.get("version"),
                     "latest_version": ver.get("latest_version"),
                     "total_providers": len(providers),
-                    "working_providers": len(working_providers),
-                    "total_models": len(models),
+                    "working_providers": len(working),
+                    "total_models": len(model_map),
                     "timestamp": datetime.datetime.now().isoformat()
                 })
             except Exception as e:
                 _log_exception(e)
                 return jsonify({"status": "error", "message": str(e)}), 500
 
-        self.routes = {
+        self.routes: dict[str, dict[str, Any]] = {
             "/backend-api/v2/synthesize/<provider>": {
                 "function": self.handle_synthesize,
                 "methods": ["GET"],
@@ -875,8 +899,8 @@ class Backend_Api(Api):
         @app.route("/backend-api/v2/create", methods=["GET"])
         def create() -> Any:
             try:
-                web_search = request.args.get("web_search")
-                if web_search:
+                web_search: str | bool | None = request.args.get("web_search")
+                if isinstance(web_search, str) and web_search:
                     is_true_web_search = web_search.lower() in ["true", "1"]
                     web_search = True if is_true_web_search else web_search
                 do_filter = request.args.get(
@@ -884,14 +908,14 @@ class Backend_Api(Api):
                 )
                 cache_id = request.args.get("cache")
                 model, provider_handler = get_model_and_provider(
-                    request.args.get("model"),
+                    request.args.get("model", ""),
                     request.args.get("provider", request.args.get("audio_provider")),
-                    stream=request.args.get("stream")
-                    and not do_filter
-                    and not cache_id,
+                    stream=bool(
+                        request.args.get("stream") and not do_filter and not cache_id
+                    ),
                     ignore_stream=not request.args.get("stream"),
                 )
-                parameters = {
+                parameters: dict[str, Any] = {
                     "model": model,
                     "messages": [
                         {"role": "user", "content": request.args.get("prompt")}
@@ -1039,9 +1063,9 @@ class Backend_Api(Api):
                     _log_exception(e)
                     return jsonify({"error": {"message": "Failed to delete bucket"}}), 500
 
-            delete_files = request.args.get("delete_files", True)
-            refine_chunks_with_spacy = request.args.get(
-                "refine_chunks_with_spacy", False
+            delete_files = _is_true(request.args.get("delete_files"), True)
+            refine_chunks_with_spacy = _is_true(
+                request.args.get("refine_chunks_with_spacy")
             )
             event_stream = event_stream or "text/event-stream" in request.headers.get(
                 "Accept", ""
@@ -1060,10 +1084,16 @@ class Backend_Api(Api):
             bucket_dir = get_bucket_dir(bucket_id)
             media_dir = os.path.join(bucket_dir, "media")
             os.makedirs(bucket_dir, exist_ok=True)
-            filenames = []
-            media = []
+            filenames: list[str] = []
+            media: list[dict[str, Any]] = []
+            files_txt = os.path.join(bucket_dir, "files.txt")
+            try:
+                with open(files_txt, encoding="utf-8") as f:
+                    waiting = [line.strip() for line in f if line.strip()]
+            except OSError:
+                waiting = []
             for file in request.files.getlist("files"):
-                filename = secure_filename(file.filename)
+                filename = secure_filename(file.filename or "")
                 mimetype = file.mimetype.split(";")[0]
                 if (not filename or filename == "blob") and mimetype in MEDIA_TYPE_MAP:
                     filename = f"file.{MEDIA_TYPE_MAP[mimetype]}"
@@ -1085,10 +1115,22 @@ class Backend_Api(Api):
                     except Exception as e:
                         _log_exception(e)
                 is_media = is_allowed_extension(filename)
-                is_supported = result or supports_filename(filename)
+                try:
+                    is_supported = bool(result) or supports_filename(filename)
+                except MissingRequirementsError as e:
+                    # One file type without its package: keep the other files.
+                    debug.error(e)
+                    is_supported = False
                 if not is_media and not is_supported:
                     os.remove(copyfile)
                     continue
+                # Pasted images are all called "image.png".
+                if is_media:
+                    filename = _unused_name(filename, [item["name"] for item in media])
+                elif result:
+                    filename = _unused_name(f"{filename}.md", [*waiting, *filenames])[:-3]
+                else:
+                    filename = _unused_name(filename, [*waiting, *filenames])
                 if not is_media and result:
                     with open(
                         os.path.join(bucket_dir, f"{filename}.md"),
@@ -1133,10 +1175,9 @@ class Backend_Api(Api):
                 except OSError:
                     shutil.copyfile(copyfile, newfile)
                     os.remove(copyfile)
-            with open(
-                os.path.join(bucket_dir, "files.txt"), "w", encoding="utf-8"
-            ) as f:
-                for filename in filenames:
+            # Uploads that were not read yet stay in the list.
+            with open(files_txt, "w", encoding="utf-8") as f:
+                for filename in [*waiting, *filenames]:
                     f.write(f"{filename}\n")
             return jsonify({"bucket_id": bucket_id, "files": filenames, "media": media})
 
@@ -1159,66 +1200,54 @@ class Backend_Api(Api):
             except NotFound:
                 raise
 
-        self.match_files: dict[str, dict[str, int]] = {}
-
         @app.route("/search/<search>", methods=["GET"])
         def find_media(search: str) -> Any:
-            safe_search = [
-                secure_filename(chunk.lower()) for chunk in search.split("+")
-            ]
-            media_dir = get_media_dir()
-            if not os.access(media_dir, os.R_OK):
+            tags = [secure_filename(chunk.lower()) for chunk in search.split("+")]
+            try:
+                names = [
+                    entry.name for entry in os.scandir(get_media_dir()) if entry.is_file()
+                ]
+            except OSError:
                 return jsonify({"error": {"message": "Not found"}}), 404
-            if search not in self.match_files:
-                self.match_files[search] = {}
-                found_mime_type = False
-                for root, _, files in os.walk(media_dir):
-                    for file in files:
-                        mime_type = is_allowed_extension(file)
-                        if mime_type is not None:
-                            mime_type = secure_filename(mime_type)
-                            if safe_search[0] in mime_type:
-                                found_mime_type = True
-                                self.match_files[search][file] = (
-                                    self.match_files[search].get(file, 0) + 1
-                                )
-                        for tag in safe_search[1:] if found_mime_type else safe_search:
-                            if tag in file.lower():
-                                self.match_files[search][file] = (
-                                    self.match_files[search].get(file, 0) + 1
-                                )
-                    break
+            # The first tag can be a media type ("video+cat"), if there are
+            # files of that type.
+            of_type = {
+                name
+                for name in names
+                if tags[0] in secure_filename(is_allowed_extension(name) or "")
+            }
+            name_tags = tags[1:] if of_type else tags
+            minimum = request.args.get("min", len(tags), type=int)
             match_files = [
-                file
-                for file, count in self.match_files[search].items()
-                if count >= request.args.get("min", len(safe_search), type=int)
+                name
+                for name in names
+                if (name in of_type) + sum(tag in name.lower() for tag in name_tags)
+                >= max(1, minimum)
             ]
-            if int(request.args.get("skip") or 0) >= len(match_files):
+            skip = max(0, request.args.get("skip", 0, type=int))
+            if skip >= len(match_files):
                 return jsonify({"error": {"message": "Not found"}}), 404
-            if request.args.get("random", False):
-                seed = request.args.get("random")
-                if seed not in ["true", "True", "1"]:
-                    random.seed(seed)
-                return redirect(f"/media/{random.choice(match_files)}"), 302
-            return redirect(
-                f"/media/{match_files[int(request.args.get('skip') or 0)]}", 302
-            )
+            seed = request.args.get("random")
+            if seed:
+                match_files.sort()
+                # Its own generator: seeding the module would make every other
+                # random choice of the server repeat as well.
+                rng = random.Random(None if seed in ("true", "True", "1") else seed)
+                return redirect(f"/media/{rng.choice(match_files)}")
+            return redirect(f"/media/{match_files[skip]}")
 
         @self.app.route("/backend-api/v2/chat/<share_id>", methods=["GET"])
         def get_chat(share_id: str) -> Any:
             share_id = secure_filename(share_id)
-            if self.chat_cache.get(share_id, 0) == int(
-                request.headers.get("if-none-match", -1)
-            ):
+            known = request.headers.get("if-none-match", -1, type=int)
+            if self.chat_cache.get(share_id, 0) == known:
                 return jsonify({"error": {"message": "Not modified"}}), 304
             file = get_bucket_dir(share_id, "chat.json")
             if not os.path.isfile(file):
                 return jsonify({"error": {"message": "Not found"}}), 404
-            with open(file, "r") as f:
+            with open(file, "r", encoding="utf-8") as f:
                 chat_data = json.load(f)
-                if chat_data.get("updated", 0) == int(
-                    request.headers.get("if-none-match", -1)
-                ):
+                if chat_data.get("updated", 0) == known:
                     return jsonify({"error": {"message": "Not modified"}}), 304
                 self.chat_cache[share_id] = chat_data.get("updated", 0)
                 return jsonify(chat_data), 200
@@ -1228,8 +1257,7 @@ class Backend_Api(Api):
             chat_data = {**request.json}
             updated = chat_data.get("updated", 0)
             share_id = secure_filename(share_id)
-            cache_value = self.chat_cache.get(share_id, 0)
-            if updated == cache_value:
+            if share_id in self.chat_cache and updated == self.chat_cache[share_id] != 0:
                 return jsonify({"share_id": share_id})
             bucket_dir = get_bucket_dir(share_id)
             os.makedirs(bucket_dir, exist_ok=True)
@@ -1245,6 +1273,8 @@ class Backend_Api(Api):
         @app.route(
             "/api/https://<path:url>",
             methods=sorted(_PROXY_ALLOWED_METHODS),
+            # Or "https://" becomes "https:/", with a redirect to a 404 page.
+            merge_slashes=False,
         )
         def cors_proxy(url: str) -> Any:
             url = f"https://{url}"
@@ -1287,7 +1317,7 @@ class Backend_Api(Api):
             }
             try:
                 # No cookie jar: never store or resend cookies between requests.
-                response = requests.request(
+                upstream = requests.request(
                     request.method,
                     target_url,
                     headers=headers,
@@ -1298,25 +1328,25 @@ class Backend_Api(Api):
                 )
             except requests.RequestException as e:
                 return jsonify({"error": {"message": f"Proxy request failed: {e}"}}), 502
-            response_content_type = response.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+            response_content_type = upstream.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
             if response_content_type and response_content_type not in _PROXY_JSON_CONTENT_TYPES:
-                response.close()
+                upstream.close()
                 return jsonify({"error": {"message": "Only JSON responses are supported"}}), 415
             response_headers = {
                 key: value
-                for key, value in response.headers.items()
+                for key, value in upstream.headers.items()
                 if key.lower() not in _PROXY_DROP_RESPONSE_HEADERS
             }
 
             def stream_and_close() -> Iterator[bytes]:
                 try:
-                    yield from response.iter_content(chunk_size=64 * 1024)
+                    yield from upstream.iter_content(chunk_size=64 * 1024)
                 finally:
-                    response.close()
+                    upstream.close()
 
             response_obj = app.response_class(
                 stream_and_close(),
-                status=response.status_code,
+                status=upstream.status_code,
                 headers=response_headers,
             )
             response_obj.headers["Access-Control-Allow-Origin"] = "*"

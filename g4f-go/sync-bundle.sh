@@ -24,6 +24,10 @@ mkdir -p "$DEST"
 cp -r "$REPO/projects/remote-desktop/remote_desktop" "$DEST/remote_desktop"
 cp -r "$REPO/projects/remote-desktop/web" "$DEST/web"
 
+# g4f_native.py: the multi-call entry point shared with the pyaot build
+# (etc/native/build.py). g4f-go runs it instead of `python -m g4f`.
+cp "$REPO/etc/native/g4f_native.py" "$DEST/g4f_native.py"
+
 # Never ship bytecode caches.
 find "$DEST" -name '__pycache__' -type d -prune -exec rm -rf {} +
 find "$DEST" -name '*.pyc' -delete

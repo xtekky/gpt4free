@@ -78,7 +78,10 @@ and installs the bundled source. Neither path runs `python3 -m venv`. The
 editable install marks the runtime as builtin, so later `g4f-go api` runs do
 not replace the APK's source with PyPI's latest release. `writeLaunchers()`
 refreshes `g4f-go` from the APK on reconnect, so an app update repairs an
-existing container without reinstalling it. The rootfs has no system trust
+existing container without reinstalling it. The first start after an update
+also refreshes the scripts, the `/g4f-bin` helpers and PRoot's libraries. An
+update never deletes the Debian system: files and tools in it stay, and only
+**Install** (after a confirmation) replaces it. The rootfs has no system trust
 store, so `prepare_ca_bundle.py` ships certifi's Mozilla bundle in the APK and
 `ContainerManager` installs it into `etc/ssl/certs` before any session starts.
 Launchers and the shell profile export `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`,
@@ -272,6 +275,20 @@ bash /g4f-scripts/provision-desktop.sh
 
 from any terminal tab. It writes `.provisioned-desktop` in the app-visible
 scripts directory, which is how the UI knows the desktop is ready.
+
+## Coding agent in the container
+
+`g4f agent` works in a container terminal tab: it proposes a
+multi-step plan for a coding task and confirms every command
+separately (Enter skips, `q` stops; there is no `--yes`, and
+`g4f cmd --agent --yes` is refused). `g4f agent --status` prints what
+it detected -- `G4F_CONTAINER=1`, `DISPLAY` and its X socket,
+`G4F_VNC_PORT` reachability, the noVNC directory, Xvnc/XFCE tools and
+GPU device nodes -- without asking a model. That status also goes
+into the model's prompt, so plans do not assume a GUI or GPU that is
+not there. Detection is not proof of usability: PRoot has no GPU
+passthrough, so a detected GPU node does not mean GPU compute works
+inside the container.
 
 ## Limitations
 

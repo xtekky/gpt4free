@@ -81,7 +81,7 @@ INTERNAL_TRUST_HEADER = "x-g4f-internal-trust"
 INTERNAL_TRUST_TOKEN = secrets.token_urlsafe(32)
 
 
-def is_internal_trusted(headers: Optional[Mapping[str, str]]) -> bool:
+def is_internal_trusted(headers: Any) -> bool:
     """True for a request dispatched in-process by the API itself."""
     value = headers.get(INTERNAL_TRUST_HEADER) if headers is not None else None
     return bool(value) and secrets.compare_digest(str(value), INTERNAL_TRUST_TOKEN)

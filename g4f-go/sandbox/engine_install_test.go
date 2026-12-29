@@ -126,3 +126,27 @@ func TestKiriIsPreferredDefaultEngine(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
+
+func TestKiriAssetURL(t *testing.T) {
+	var release kiriRelease
+	release.TagName = "v0.3.4"
+	for _, name := range []string{
+		"kiri-lite_0.3.4_amd64.deb", "kiri-lite_0.3.4_arm64.deb",
+		"kiri-lite-0.3.4-1.x86_64.rpm", "kiri-lite-0.3.4-1.aarch64.rpm",
+		"kiri_0.3.4_arm64.deb", "kiri-ui_0.3.4_amd64.deb",
+	} {
+		release.Assets = append(release.Assets, struct {
+			Name string `json:"name"`
+			URL  string `json:"browser_download_url"`
+		}{name, "https://github.com/libracoder/kiri/releases/download/v0.3.4/" + name})
+	}
+	for arch, ext := range map[string]string{"arm64": ".deb", "amd64": ".deb", "aarch64": ".rpm", "x86_64": ".rpm"} {
+		got := kiriAssetURL(release, arch, ext)
+		if !strings.Contains(got, "/v0.3.4/kiri-lite") || !strings.HasSuffix(got, arch+ext) {
+			t.Errorf("kiriAssetURL(%s,%s) = %q", arch, ext, got)
+		}
+	}
+	if got := kiriAssetURL(release, "armv7", ".deb"); got != "" {
+		t.Errorf("kiriAssetURL(armv7) = %q, want empty", got)
+	}
+}

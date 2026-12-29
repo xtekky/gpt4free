@@ -890,7 +890,7 @@ class GeminiAuthRedirectTest(unittest.IsolatedAsyncioTestCase):
     """#3607, remaining endpoints: fake transport, no real Google account.
 
     StreamGenerate already stops at redirects; the metadata, account-model,
-    RPC, synthesize, history-recovery and cookie-rotation requests must do
+    RPC, history-recovery and cookie-rotation requests must do
     the same instead of following a login redirect loop into
     aiohttp's TooManyRedirects (per-request cookies win over Set-Cookie
     updates on every hop, so the loop never settles).
@@ -1066,16 +1066,6 @@ class GeminiAuthRedirectTest(unittest.IsolatedAsyncioTestCase):
             await provider._rpc(
                 session, dict(provider._cookies), None, "oMH3Zd", [[]]
             )
-        self.assertFalse(session.calls[0]["allow_redirects"])
-
-    async def test_synthesize_redirect_raises_missing_auth(self):
-        provider = self._probe()
-        provider._snlm0e = "token"
-        session = self._session([(302, None)])
-        with patch.object(GEMINI_MODULE, "ClientSession", return_value=session):
-            with self.assertRaises(MissingAuthError):
-                async for _chunk in provider.synthesize({"text": "hi"}):
-                    pass
         self.assertFalse(session.calls[0]["allow_redirects"])
 
     async def test_recover_late_answer_stops_on_redirect(self):

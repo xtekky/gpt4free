@@ -484,11 +484,13 @@ def save_secret_conversation(user_id: str, conversation: dict[str, Any], workspa
     ciphertext as a base64 ``blob`` field; that blob is stored verbatim so
     the server never sees the plaintext.
     """
-    conv_id = conversation.get("id")
+    conv_id = conversation.get("id") if isinstance(conversation, dict) else None
     if not conv_id:
         return {"error": "Conversation must have an 'id' field"}
-    conv_dir = get_secret_conversation_dir(user_id, workspace_secret, authenticated_user)
     safe_id = secure_filename(str(conv_id))
+    if safe_id in ("", "index"):  # "index.json" is the list of all of them.
+        return {"error": f"Invalid conversation id: {conv_id}"}
+    conv_dir = get_secret_conversation_dir(user_id, workspace_secret, authenticated_user)
     conv_file = conv_dir / f"{safe_id}.json"
     client_blob = _decode_client_blob(conversation.get("blob"))
     if client_blob is not None:
@@ -536,7 +538,7 @@ def _update_secret_conversation_index(user_id: str, conversation: dict[str, Any]
     # items stay encrypted client-side and are not visible here.
     items_count = conversation.get("items_count")
     if not isinstance(items_count, int):
-        items_count = len(conversation.get("items", []))
+        items_count = len(conversation.get("items") or [])
     entry = {
         "id": conv_id,
         "title": conversation.get("title") or conversation.get("new_title") or "",
@@ -820,6 +822,9 @@ def confirm_secret_request(
         return {"error": "Invalid request file"}
     if data.get("status") != "pending":
         return {"error": f"Request is not pending (status={data.get('status')})"}
+    if data.get("expires", 0) < _time_module.time():
+        # The new device only gets "expired" for it.
+        return {"error": "Request has expired"}
     data["status"] = "confirmed"
     data["secret"] = workspace_secret
     data["confirmed_at"] = _time_module.time()
@@ -1139,7 +1144,9 @@ def _exec_in_thread(
 #: Cache of workspace modules loaded by :func:`_load_workspace_module`.
 #: Kept separate from :data:`sys.modules` so sandboxed imports can never
 #: resolve to a module the host process already imported.
-_WORKSPACE_MODULE_CACHE: Dict[str, types.ModuleType] = {}
+#: path of the file -> (its mtime and size, the module). By path: two folders
+#: can both have a "utils.py".
+_WORKSPACE_MODULE_CACHE: Dict[str, Tuple[Tuple[int, int], types.ModuleType]] = {}
 
 
 def _load_workspace_module(
@@ -1212,28 +1219,30 @@ def _load_workspace_module(
             # Skip .pa.py files — those are providers, not importable modules
             if not candidate.name.endswith(".pa.py"):
                 source_path = candidate
-                pkg_init = candidate.parent / "__init__.py"
                 break
         if source_path is None:
             for candidate in workspace.rglob(f"{name}/__init__.py"):
                 source_path = candidate
-                pkg_init = candidate
                 break
 
     if source_path is None:
         return None
 
-    # Return cached module if already loaded
-    if name in _WORKSPACE_MODULE_CACHE:
-        return _WORKSPACE_MODULE_CACHE[name]
+    # Return cached module if already loaded and not edited since
+    source_path = source_path.resolve()
+    stat = source_path.stat()
+    signature = (stat.st_mtime_ns, stat.st_size)
+    cached = _WORKSPACE_MODULE_CACHE.get(str(source_path))
+    if cached is not None and cached[0] == signature:
+        return cached[1]
 
     # Read and execute the module source in a sandbox
     code = source_path.read_text(encoding="utf-8")
     module = types.ModuleType(name)
-    module.__file__ = str(source_path.resolve())
+    module.__file__ = str(source_path)
     module.__name__ = name
-    if pkg_init.is_file():
-        module.__path__ = [str((workspace / name).resolve())]
+    if source_path.name == "__init__.py":
+        module.__path__ = [str(source_path.parent)]
         module.__package__ = name
     else:
         module.__package__ = ""
@@ -1241,8 +1250,8 @@ def _load_workspace_module(
     # Build sandbox globals for the module
     # file_path: relative open() in a module resolves next to the module
     # (e.g. a .wasm shipped beside it), not in the workspace root.
-    module_globals = _make_safe_globals(SAFE_MODULES, file_path=source_path.resolve())
-    module_globals["__file__"] = str(source_path.resolve())
+    module_globals = _make_safe_globals(SAFE_MODULES, file_path=source_path)
+    module_globals["__file__"] = str(source_path)
     module_globals["__name__"] = name
     module_globals["__package__"] = module.__package__
     module.__dict__.update(module_globals)
@@ -1266,7 +1275,7 @@ def _load_workspace_module(
             f"({source_path}):\n{traceback.format_exc()}"
         )
 
-    _WORKSPACE_MODULE_CACHE[name] = module
+    _WORKSPACE_MODULE_CACHE[str(source_path)] = (signature, module)
     return module
 
 
@@ -1523,6 +1532,7 @@ def execute_safe_code(
     timeout: Optional[float] = MAX_EXEC_TIMEOUT,
     max_depth: int = MAX_RECURSION_DEPTH,
     file_path: "Optional[str | Path]" = None,
+    allow_network: bool = True,
 ) -> SafeExecutionResult:
     """Execute *code* inside a safe sandbox with whitelisted module imports.
 
@@ -1547,6 +1557,12 @@ def execute_safe_code(
         :class:`SafeExecutionResult` containing captured stdout/stderr, any
         ``result`` variable assigned in the code, or error information.
     """
+    if len(code) > 262_144:
+        return SafeExecutionResult(success=False, error="Code exceeds 256 KiB sandbox limit")
+    if not allow_network:
+        from .sandbox import NETWORK_MODULES
+        allowed_modules = frozenset(m for m in allowed_modules
+                                    if m.split(".")[0] not in NETWORK_MODULES)
     stdout_buf = _LimitedStringIO(MAX_OUTPUT_BYTES)
     stderr_buf = _LimitedStringIO(MAX_OUTPUT_BYTES)
 
@@ -1723,7 +1739,10 @@ class PaProviderRegistry:
         self._entries_by_id: Dict[str, tuple[Any, ...]] = {}
         # id -> (absolute path, (mtime_ns, size)) for incremental refreshes.
         self._file_stats: Dict[str, tuple[Any, ...]] = {}
+        # id -> ((absolute path, mtime_ns, size), class) of the executed files.
+        self._classes: Dict[str, Tuple[tuple[Any, ...], Optional[Type[Any]]]] = {}
         self._paths: Dict[str, Path] = {}
+        self._indexed_at: float = -self.TTL
         self._lock = threading.RLock()
         # Force a refresh on the first access.
         self._loaded_at: float = -self.TTL
@@ -1741,9 +1760,19 @@ class PaProviderRegistry:
         if _time_module.monotonic() - self._loaded_at >= self.TTL:
             self.refresh()
 
-    def _ensure_index(self) -> None:
-        if not self._entries:
-            self.index()
+    def _load_class(self, pa_path: Path, provider_id: str) -> Optional[Type[Any]]:
+        """Return the class of *pa_path*. The file only runs again after a
+        change, so a provider keeps its state (a login) between requests."""
+        stat = pa_path.stat()
+        signature = (pa_path, stat.st_mtime_ns, stat.st_size)
+        cached = self._classes.get(provider_id)
+        if cached is not None and cached[0] == signature:
+            return cached[1]
+        cls = load_pa_provider(pa_path)
+        if cls is not None:
+            cls.__name__ = f"pa:{provider_id}"
+        self._classes[provider_id] = (signature, cls)
+        return cls
 
     # ------------------------------------------------------------------
     # Public API
@@ -1781,14 +1810,15 @@ class PaProviderRegistry:
             self._entries = entries
             self._entries_by_id = {entry[0]: entry for entry in entries}
             self._paths = paths
+            self._indexed_at = _time_module.monotonic()
 
-    @staticmethod
-    def _build_entry(pa_path: Path, directory: Path, provider_id: str) -> Optional[tuple[Any, ...]]:
+    def _build_entry(
+        self, pa_path: Path, directory: Path, provider_id: str
+    ) -> Optional[tuple[Any, ...]]:
         """Load one ``.pa.py`` file and return its registry entry."""
-        cls = load_pa_provider(pa_path)
+        cls = self._load_class(pa_path, provider_id)
         if cls is None:
             return None
-        cls.__name__ = f"pa:{provider_id}"
         models_list: List[str] = []
         try:
             if hasattr(cls, "get_models"):
@@ -1853,8 +1883,13 @@ class PaProviderRegistry:
             self._entries = entries
             self._entries_by_id = entries_by_id
             self._file_stats = file_stats
+            self._classes = {
+                provider_id: loaded
+                for provider_id, loaded in self._classes.items()
+                if provider_id in paths
+            }
             self._paths = paths
-            self._loaded_at = _time_module.monotonic()
+            self._loaded_at = self._indexed_at = _time_module.monotonic()
 
     @staticmethod
     def _entry_info(entry: tuple[Any, ...]) -> Dict[str, Any]:
@@ -1876,20 +1911,16 @@ class PaProviderRegistry:
 
     def get_provider_class(self, provider_id: str) -> Optional[Type[Any]]:
         """Return the provider class for *provider_id*, or ``None``."""
-        self._ensure_index()
         with self._lock:
-            entry = self._entries_by_id.get(provider_id)
-            if entry is None:
-                return None
-            if entry[5] is not None:
-                return cast(Type[Any], entry[5])
+            if (
+                provider_id not in self._paths
+                and _time_module.monotonic() - self._indexed_at >= self.TTL
+            ):
+                self.index()  # Perhaps a new file.
             path = self._paths.get(provider_id)
-            if path is None:
+            if path is None or not path.is_file():
                 return None
-            cls = load_pa_provider(path)
-            if cls is not None:
-                cls.__name__ = f"pa:{provider_id}"
-            return cls
+            return self._load_class(path, provider_id)
 
     def get_provider_info(self, provider_id: str) -> Optional[Dict[str, Any]]:
         """Return the info dict for *provider_id*, or ``None``."""

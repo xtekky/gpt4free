@@ -56,7 +56,7 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
-from typing import Type, Optional, Dict, Any, List, AsyncIterator, Tuple
+from typing import Type, Optional, Dict, Any, List, AsyncIterator, Tuple, cast
 import hashlib
 from urllib.parse import quote_plus, urlparse
 import datetime
@@ -67,6 +67,7 @@ try:
 except ImportError:
     pass
 
+from ..config import AppConfig
 from ..cookies import BrowserConfig, read_har_cookies
 from ..requests.defaults import CHROME_VERSION
 from .cleanup import await_cleanup
@@ -842,6 +843,40 @@ def window_args(headless: bool, window: str = "normal") -> list[str]:
     return []
 
 
+def offscreen_window(window: Optional[str] = None, headless: Optional[bool] = None) -> bool:
+    """True when the visible browser must not take OS focus (#3639).
+
+    Placement alone doesn't stop focus stealing: creating/activating a
+    target raises the window. Callers skip Target.activateTarget and
+    create targets in the background in this mode; the page only needs
+    to *look* focused, which Emulation.setFocusEmulationEnabled gives
+    without OS activation.
+
+    ``window``/``headless`` default to the global BrowserConfig; a
+    session may request ``window="offscreen"`` per-session (e.g. the
+    ChatGPT/GLM/DeepInfra providers) without changing the global mode
+    that login flows rely on.
+    """
+    if window is None:
+        window = BrowserConfig.window
+    if headless is None:
+        headless = BrowserConfig.headless
+    return window == "offscreen" and not headless
+
+
+def create_target_params(url: str = "about:blank", window: Optional[str] = None) -> dict[str, Any]:
+    """Target.createTarget params for a processing target.
+
+    Offscreen mode opens it in a new background window (``newWindow`` +
+    ``background``) so processing neither raises nor activates the
+    user's window (#3639). Normal mode keeps a plain new tab."""
+    params: dict[str, Any] = {"url": url}
+    if offscreen_window(window):
+        params["newWindow"] = True
+        params["background"] = True
+    return params
+
+
 def get_shared_browser(
     host: str,
     preferred_port: Optional[int],
@@ -849,6 +884,7 @@ def get_shared_browser(
     proxy: Optional[str] = None,
     browser_args: Optional[List[str]] = None,
     disable_web_security: bool = False,
+    window: Optional[str] = None,
 ) -> int:
     """
     Ensure a single shared browser instance is running and return its port.
@@ -1014,7 +1050,7 @@ def get_shared_browser(
                 "--disable-blink-features=AutomationControlled",
                 "--disable-web-security",
             ])
-        cmd.extend(window_args(headless, BrowserConfig.window))
+        cmd.extend(window_args(headless, window or BrowserConfig.window))
         if proxy:
             cmd.append(f"--proxy-server={proxy}")
         if browser_args:
@@ -1425,6 +1461,26 @@ async def snapshot_session_target(target_id: str) -> Optional[str]:
     return (_closed_sessions.get(target_id) or {}).get("html")
 
 
+def _http_request(
+    url: str,
+    method: str = "GET",
+    timeout: float = 2,
+    headers: Optional[Dict[str, str]] = None,
+) -> str:
+    """Blocking request to a DevTools endpoint; run it in a thread."""
+    request = urllib.request.Request(url, method=method, headers=headers or {})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return cast(str, response.read().decode("utf-8"))
+
+
+def _relay_address() -> Tuple[str, Dict[str, str]]:
+    """Host and port of the extension relay, and the headers it asks for."""
+    host = os.environ.get("G4F_API_HOST", "127.0.0.1")
+    port = os.environ.get("G4F_API_PORT", "1337")
+    api_key = AppConfig.g4f_api_key
+    return f"{host}:{port}", {"g4f-api-key": api_key} if api_key else {}
+
+
 class CDPSession:
     def __init__(
         self,
@@ -1435,6 +1491,7 @@ class CDPSession:
         proxy: Optional[str] = None,
         browser_args: Optional[List[str]] = None,
         disable_web_security: Optional[bool] = None,
+        window: Optional[str] = None,
     ) -> None:
         if port is None:
             port = BrowserConfig.port
@@ -1450,6 +1507,10 @@ class CDPSession:
         if disable_web_security is None:
             disable_web_security = BrowserConfig.disable_web_security
         self.disable_web_security = disable_web_security
+        # Per-session window placement ("normal"/"offscreen"); providers
+        # that only process in the browser (no login UI) pass "offscreen"
+        # so no Chrome window pops up, login flows keep the global mode.
+        self.window = window if window in ("normal", "offscreen") else BrowserConfig.window
         self.proxy = proxy
         self.browser_args = browser_args
         self.user_data_dir = (
@@ -1538,21 +1599,20 @@ class CDPSession:
         if self.port is None:
             self.port = get_shared_browser(
                 self.host, self.port, self.headless, self.proxy, self.browser_args, self.disable_web_security,
+                window=getattr(self, "window", None),
             )
 
         # Create a new tab target
         ws_url = None
         for _ in range(10):
             try:
-                req = urllib.request.Request(
-                    f"http://{self.host}:{self.port}/json/new", method="PUT"
-                )
-                with urllib.request.urlopen(req, timeout=2) as response:
-                    target = json.loads(response.read().decode("utf-8"))
-                    ws_url = target.get("webSocketDebuggerUrl")
-                    self.target_id = target.get("id")
-                    if ws_url:
-                        break
+                target = json.loads(await asyncio.to_thread(
+                    _http_request, f"http://{self.host}:{self.port}/json/new", "PUT"
+                ))
+                ws_url = target.get("webSocketDebuggerUrl")
+                self.target_id = target.get("id")
+                if ws_url:
+                    break
             except urllib.error.HTTPError as e:
                 # The server is reachable but does not implement /json/new
                 # (e.g. Lightpanda only exposes the browser-level WebSocket
@@ -1654,7 +1714,7 @@ class CDPSession:
             # (target_id may already be set when /json/new answered without
             # a webSocketDebuggerUrl.)
             if not self.target_id:
-                result = await self.call("Target.createTarget", url="about:blank")
+                result = await self.call("Target.createTarget", **create_target_params(window=getattr(self, "window", None)))
                 self.target_id = result.get("targetId")
                 if not self.target_id:
                     raise RuntimeError("Target.createTarget returned no targetId")
@@ -1678,6 +1738,11 @@ class CDPSession:
         )
 
         # Enable essential domains — tolerate servers that lack some of them.
+        # Page looks focused without OS activation (offscreen, #3639).
+        try:
+            await self.call("Emulation.setFocusEmulationEnabled", enabled=True)
+        except Exception as e:
+            debug.log(f"CDP: focus emulation not supported: {e}")
         for method in ("Page.enable", "DOM.enable", "Runtime.enable", "Network.enable"):
             try:
                 debug.log(f"CDP: enabling {method}")
@@ -1771,19 +1836,13 @@ class CDPSession:
         """
         import aiohttp
 
-        api_host = os.environ.get("G4F_API_HOST", "127.0.0.1")
-        api_port = os.environ.get("G4F_API_PORT", "1337")
-        base = f"http://{api_host}:{api_port}"
+        address, headers = _relay_address()
 
-        # 1. Create a tab in the extension's browser via the relay.
-        import urllib.request
-
-        req = urllib.request.Request(
-            f"{base}/json/new", method="PUT",
-            data=b"", headers={"Content-Type": "application/json"},
-        )
-        with urllib.request.urlopen(req, timeout=10) as response:
-            target = json.loads(response.read().decode("utf-8"))
+        # 1. Create a tab in the extension's browser via the relay. In a
+        # thread: inside the API server this event loop has to answer it.
+        target = json.loads(await asyncio.to_thread(
+            _http_request, f"http://{address}/json/new", "PUT", 10, headers
+        ))
         target_id = target.get("id")
         if not target_id:
             raise RuntimeError("CDP relay: failed to create extension tab")
@@ -1792,9 +1851,9 @@ class CDPSession:
         self._via_extension = True
 
         # 2. Connect to the relay's pass-through WebSocket for this target.
-        ws_url = f"ws://{api_host}:{api_port}/v1/cdp/ws/{quote_plus(target_id)}"
+        ws_url = f"ws://{address}/v1/cdp/ws/{quote_plus(target_id)}"
         self.session = aiohttp.ClientSession()
-        self.ws = await self.session.ws_connect(ws_url)
+        self.ws = await self.session.ws_connect(ws_url, headers=headers)
         self._closing = False
         self._receive_task = asyncio.create_task(self._receiver_loop())
 
@@ -1851,8 +1910,10 @@ class CDPSession:
         control = next((t for t in pages if _is_control_page(t)), None)
 
         # Prefer a dedicated automation WebView (a new CDP target) created via
-        # the app's JS bridge: it is shown in front of the chat UI and keeps
-        # the chat UI itself untouched. Parallel sessions each get their own.
+        # the app's JS bridge: it runs in its own background window behind
+        # the chat UI (invisible, no focus steal) and keeps the chat UI
+        # itself untouched. Parallel sessions each get their own window;
+        # G4FAutomation.showTarget(id) surfaces one for a login.
         target = None
         if control is not None:
             target = await self._create_webview_target(socket_name, control, targets)
@@ -1879,8 +1940,15 @@ class CDPSession:
         self._closing = False
         self._receive_task = asyncio.create_task(self._receiver_loop())
 
-        # Enable essential domains (no viewport/UA overrides — the WebView is
-        # a real, visible browser and the app already configured it).
+        # Enable essential domains (no viewport/UA overrides — the WebView
+        # is a real browser and the app already configured it). The target
+        # processes in a background window, so emulate focus instead of
+        # activating/surfacing it: document.hasFocus() stays true for
+        # Turnstile-style checks without stealing the screen.
+        try:
+            await self.call("Emulation.setFocusEmulationEnabled", enabled=True)
+        except Exception as e:
+            debug.log(f"CDP: focus emulation not supported: {e}")
         await self.call("Page.enable")
         await self.call("DOM.enable")
         await self.call("Runtime.enable")
@@ -2097,6 +2165,15 @@ class CDPSession:
                 logger.error(f"CDP receiver loop error: {e}")
         finally:
             self._connection_lost = True
+            # Nobody answers these any more; do not wait for their timeouts.
+            waiting = [*self._pending_requests.values()]
+            for futures in self._event_handlers.values():
+                waiting.extend(futures)
+            for future in waiting:
+                if not future.done():
+                    future.set_exception(
+                        ConnectionError("CDPSession connection lost (browser closed?)")
+                    )
 
     async def call(self, method: str, _browser_level: bool = False, **params: Any) -> dict[str, Any]:
         """Call a CDP method and wait for its result.
@@ -2619,8 +2696,17 @@ return (
         """Execute a sequence of anti-detect actions to bypass Cloudflare Turnstile."""
         import random
 
-        # 1. Force the tab to be active
-        if self.target_id:
+        # 1. Force the tab to be active — unless it processes in the
+        # background (offscreen desktop window, or an Android WebView
+        # background window), where activating steals focus (#3639).
+        # CDP input events don't need OS focus; focus emulation keeps
+        # document.hasFocus() true for Turnstile.
+        if offscreen_window(getattr(self, "window", None), getattr(self, "headless", None)) or getattr(self, "_via_webview", False):
+            try:
+                await self.call("Emulation.setFocusEmulationEnabled", enabled=True)
+            except Exception:
+                pass
+        elif self.target_id:
             try:
                 await self.call("Target.activateTarget", targetId=self.target_id)
             except Exception:
@@ -2843,12 +2929,11 @@ return (
             elif self._via_extension:
                 # Extension mode: ask the relay to close the automation tab
                 # in the extension's browser (agent executes close_tab).
+                address, headers = _relay_address()
                 try:
-                    api_host = os.environ.get("G4F_API_HOST", "127.0.0.1")
-                    api_port = os.environ.get("G4F_API_PORT", "1337")
-                    urllib.request.urlopen(
-                        f"http://{api_host}:{api_port}/json/close/{self.target_id}",
-                        timeout=5,
+                    await asyncio.to_thread(
+                        _http_request, f"http://{address}/json/close/{self.target_id}",
+                        "GET", 5, headers,
                     )
                 except Exception:
                     pass
@@ -2856,9 +2941,9 @@ return (
                 pass  # Target already closed via CDP above.
             elif self.port:
                 try:
-                    urllib.request.urlopen(
+                    await asyncio.to_thread(
+                        _http_request,
                         f"http://{self.host}:{self.port}/json/close/{self.target_id}",
-                        timeout=2,
                     )
                 except Exception:
                     pass

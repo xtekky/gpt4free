@@ -10,6 +10,12 @@ tools.  Every tool runs under the ``ask`` permission, which a non-interactive
 run rejects: the model can ask for a tool, but nothing runs.  The CLI works
 in an empty temporary directory.
 
+Client tools (OpenAI ``tools``) are offered to the CLI by a throwaway MCP
+server on 127.0.0.1, as in the ClaudePlan provider.  It runs nothing: it only
+notes the calls.  At the end of that step the CLI is stopped and the calls are
+returned as ``tool_calls``; the client runs them and sends the results back as
+``tool`` messages.
+
 Environment:
     OPENCODE_CLI_PATH            path to the ``opencode`` executable
                                  (default: from PATH, then ~/.opencode/bin/opencode)
@@ -30,16 +36,20 @@ import json
 import os
 import shutil
 import subprocess
+import re
 import tempfile
+import uuid
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Optional, NoReturn
 
 from ...typing import AsyncResult, Messages, MediaListType
 from ...errors import MissingRequirementsError, RateLimitError, ResponseError
-from ...providers.response import FinishReason, Reasoning, Usage, ProviderInfo
+from ...providers.response import FinishReason, Reasoning, Usage, ProviderInfo, ToolCalls
 from ...image import to_bytes, is_data_an_media
 from ..base_provider import AsyncGeneratorProvider, ProviderModelMixin
-from ..helper import format_prompt
+from ..helper import format_prompt, get_system_prompt
+from ..needs_auth.ClaudePlan import ToolServer, _history, _tool_choice_prompt
 
 #: Tools stay declared (the free tier requires OpenCode's agent as is) but
 #: every use needs a permission that a non-interactive run cannot grant.
@@ -48,6 +58,43 @@ CLI_CONFIG = {
     "autoupdate": False,
     "share": "disabled",
 }
+
+
+#: Name of the MCP server with the client's tools; the model sees them as
+#: ``<server>_<tool>``.  Not "g4f": the user's own config may have that one.
+TOOL_SERVER = "client"
+
+
+class ClientTools(ToolServer):
+    """Lists the client's tools and notes which ones the model calls."""
+
+    def __init__(self, tools: list[Any]) -> None:
+        super().__init__(tools)
+        self.calls: list[dict[str, Any]] = []
+
+    async def _call(self, message: dict[str, Any]) -> Optional[dict[str, Any]]:
+        params = message.get("params") or {}
+        self.calls.append({
+            "id": f"call_{uuid.uuid4().hex[:24]}",
+            "type": "function",
+            "function": {
+                "name": params.get("name") or "",
+                "arguments": json.dumps(params.get("arguments") or {}, ensure_ascii=False),
+            },
+        })
+        # An answer ends the step; the CLI is stopped before the next one.
+        return {"jsonrpc": "2.0", "id": message.get("id"), "result": {
+            "content": [{"type": "text", "text": "The client runs this tool. Wait for its result."}]}}
+
+    def cli_config(self) -> dict[str, Any]:
+        server = {"type": "remote", "url": self.url, "oauth": False}
+        return {
+            "mcp": {
+                # OpenCode 2 reads "servers", OpenCode 1 the names themselves.
+                "servers": {TOOL_SERVER: {**server, "codemode": False}},
+            } if _cli_major_version() >= 2 else {TOOL_SERVER: {**server, "enabled": True}},
+            "permission": {f"{TOOL_SERVER}_*": "allow"},
+        }
 
 
 def _merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
@@ -59,7 +106,22 @@ def _merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
             merged[key] = value
     return merged
 
-FINISH_REASONS = {"stop": "stop", "length": "length", "tool-calls": "stop"}
+FINISH_REASONS = {"stop": "stop", "length": "length", "tool-calls": "stop", "client-tools": "tool_calls"}
+
+
+TOOLS_PROMPT = (
+    f"Your tools are the ones whose names start with {TOOL_SERVER}_. "
+    "No other tool works here. Results of earlier calls are in the conversation."
+)
+
+
+def _with_system(messages: Messages, extra: str = "") -> Messages:
+    """The conversation with tool calls spelled out, after its system prompt."""
+    system = "\n\n".join(part for part in (get_system_prompt(messages), extra) if part)
+    history = _history(messages)
+    if system:
+        history.insert(0, {"role": "system", "content": system})
+    return history
 
 
 def get_cli_path() -> Optional[str]:
@@ -70,7 +132,21 @@ def get_cli_path() -> Optional[str]:
     return str(default) if default.is_file() else None
 
 
-def _cli_env() -> dict[str, Any]:
+@lru_cache(maxsize=4)
+def _read_major_version(cli: str) -> int:
+    try:
+        output = subprocess.run([cli, "--version"], capture_output=True, text=True, timeout=15).stdout
+    except (OSError, subprocess.SubprocessError):
+        output = ""
+    found = re.search(r"(\d+)\.\d+", output)
+    return int(found[1]) if found else 2
+
+
+def _cli_major_version() -> int:
+    return _read_major_version(get_cli_path() or "opencode")
+
+
+def _cli_env(extra: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     env = dict(os.environ)
     config = CLI_CONFIG
     custom = os.environ.get("OPENCODE_CONFIG_CONTENT", "").strip()
@@ -81,6 +157,8 @@ def _cli_env() -> dict[str, Any]:
             raise ValueError(f"OPENCODE_CONFIG_CONTENT is not valid JSON: {e}") from e
         if isinstance(custom, dict):
             config = _merge(config, custom)
+    if extra:
+        config = _merge(config, extra)
     env["OPENCODE_CONFIG_CONTENT"] = json.dumps(config)
     return env
 
@@ -143,6 +221,8 @@ class OpenCodeFree(AsyncGeneratorProvider, ProviderModelMixin):
         model: str,
         messages: Messages,
         media: Optional[MediaListType] = None,
+        tools: Optional[list[Any]] = None,
+        tool_choice: Any = None,
         timeout: int = 600,
         **kwargs: Any,
     ) -> AsyncResult:
@@ -154,8 +234,31 @@ class OpenCodeFree(AsyncGeneratorProvider, ProviderModelMixin):
         model = cls.get_model(model) if model else cls.default_model
         if not _is_free(model):
             raise ResponseError(f"Model {model} is not one of OpenCode's free models.")
-        prompt = format_prompt(messages, include_system=True)
+        client_tools = ClientTools((tools or []) if tool_choice != "none" else [])
+        if not client_tools.tools:
+            prompt = format_prompt(_with_system(messages), include_system=True)
+            async for chunk in cls._run(cli, model, prompt, media, timeout, _cli_env()):
+                yield chunk
+            return
+        prompt = format_prompt(
+            _with_system(messages, TOOLS_PROMPT + _tool_choice_prompt(tool_choice)), include_system=True
+        )
+        async with client_tools:
+            env = _cli_env(await asyncio.to_thread(client_tools.cli_config))
+            async for chunk in cls._run(cli, model, prompt, media, timeout, env, client_tools.calls):
+                yield chunk
 
+    @classmethod
+    async def _run(
+        cls,
+        cli: str,
+        model: str,
+        prompt: str,
+        media: Optional[MediaListType],
+        timeout: int,
+        env: dict[str, Any],
+        tool_calls: Optional[list[dict[str, Any]]] = None,
+    ) -> AsyncResult:
         with tempfile.TemporaryDirectory(prefix="g4f-opencode-") as workdir:
             args = [
                 cli, "run",
@@ -178,7 +281,7 @@ class OpenCodeFree(AsyncGeneratorProvider, ProviderModelMixin):
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=workdir,
-                env=_cli_env(),
+                env=env,
                 limit=64 * 1024 * 1024,
             )
             assert proc.stdin is not None  # stdin=PIPE
@@ -186,7 +289,7 @@ class OpenCodeFree(AsyncGeneratorProvider, ProviderModelMixin):
                 proc.stdin.write(prompt.encode())
                 await proc.stdin.drain()
                 proc.stdin.close()
-                async for chunk in cls._read_events(proc, model, timeout):
+                async for chunk in cls._read_events(proc, model, timeout, tool_calls):
                     yield chunk
             finally:
                 if proc.returncode is None:
@@ -194,7 +297,13 @@ class OpenCodeFree(AsyncGeneratorProvider, ProviderModelMixin):
                     await proc.wait()
 
     @classmethod
-    async def _read_events(cls, proc: asyncio.subprocess.Process, model: str, timeout: int) -> AsyncResult:
+    async def _read_events(
+        cls,
+        proc: asyncio.subprocess.Process,
+        model: str,
+        timeout: int,
+        tool_calls: Optional[list[dict[str, Any]]] = None,
+    ) -> AsyncResult:
         yield ProviderInfo(**cls.get_dict(), model=model)
         usage = {"input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0}
         finish = None
@@ -222,10 +331,17 @@ class OpenCodeFree(AsyncGeneratorProvider, ProviderModelMixin):
                 usage["output_tokens"] += tokens.get("output") or 0
                 usage["reasoning_tokens"] += tokens.get("reasoning") or 0
                 finish = part.get("reason") or finish
+                if tool_calls:
+                    break
             elif kind == "error":
                 cls._raise(event.get("error") or {})
-        await proc.wait()
-        if not got_text and proc.returncode:
+        if tool_calls:
+            # Not run here: the client does that. _run() stops the CLI.
+            yield ToolCalls(list(tool_calls))
+            finish = "client-tools"
+        else:
+            await proc.wait()
+        if finish != "client-tools" and not got_text and proc.returncode:
             stderr = (await proc.stderr.read()).decode(errors="replace").strip()
             raise ResponseError(stderr or f"opencode exited with code {proc.returncode}")
         if usage["input_tokens"] or usage["output_tokens"]:

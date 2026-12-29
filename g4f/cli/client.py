@@ -5,6 +5,7 @@ import sys
 import asyncio
 import json
 import argparse
+import shutil
 import traceback
 
 
@@ -87,6 +88,12 @@ class ConversationManager:
                 json.dump(payload, f, indent=2, ensure_ascii=False)
         except Exception as e:
             print(f"Error saving conversation: {e}", file=sys.stderr)
+
+    def clear(self) -> None:
+        """Forget the messages, and the conversations stored at providers."""
+        self.history = []
+        self.data = {}
+        self.conversation = None
 
     def add_message(self, role: str, content: str) -> None:
         self.history.append({"role": role, "content": content})
@@ -207,8 +214,8 @@ async def save_content(
     if content.startswith("/media/"):
         from g4f.image.copy_images import get_media_dir
 
-        src = content.replace("/media", get_media_dir()).split("?")[0]
-        os.rename(src, filepath)
+        src = os.path.join(get_media_dir(), content[len("/media/") :].split("?")[0])
+        shutil.move(src, filepath)  # The target can be on another disk.
         return True
     from g4f.client.helper import filter_markdown
 
@@ -299,8 +306,11 @@ async def run_args(input_val: Any, args: argparse.Namespace) -> None:
             max_messages=args.max_messages,
         )
         if args.clear_history:
-            conv.history = []
-            conv.conversation = None
+            conv.clear()
+            if not input_val:
+                conv.save()
+                print("History cleared.")
+                return
 
         from g4f.cookies import set_cookies_dir, read_cookie_files
 
@@ -415,7 +425,9 @@ async def async_run_client_args(
     else:
         val = input_txt.strip()
 
-    if exit_on_error and not val:
+    if not val and args.clear_history:
+        pass  # Nothing to ask, only to clear.
+    elif exit_on_error and not val:
         print("No input provided. Use -h.", file=sys.stderr)
         sys.exit(1)
     elif not val:

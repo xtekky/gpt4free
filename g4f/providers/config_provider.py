@@ -68,7 +68,7 @@ except ImportError:
 
 from ..typing import Messages, AsyncResult
 from .base_provider import AsyncGeneratorProvider
-from .response import ProviderInfo
+from .response import ProviderInfo, is_content
 from .. import debug
 from ..config import AppConfig
 from ..tools.auth import AuthManager
@@ -189,7 +189,7 @@ _TOKEN_RE = re.compile(
     r"(?P<float>-?\d+\.\d+)"  # float literal
     r"|(?P<int>-?\d+)"  # integer literal
     r"|(?P<op>>=|<=|==|!=|>|<)"  # comparison operator
-    r"|(?P<kw>and|or|not)"  # logical keywords
+    r"|(?P<kw>\b(?:and|or|not)\b)"  # logical keywords
     r"|(?P<id>[a-zA-Z_][a-zA-Z0-9_.-]*)"  # identifier (supports dashed keys)
     r"|(?P<lp>\()"  # left paren
     r"|(?P<rp>\))"  # right paren
@@ -201,9 +201,14 @@ _Tokens = List[Tuple[Optional[str], str]]
 
 def _tokenize(expr: str) -> _Tokens:
     tokens: _Tokens = []
-    for m in _TOKEN_RE.finditer(expr.strip()):
-        kind = m.lastgroup
-        tokens.append((kind, m.group()))
+    end = 0
+    for m in _TOKEN_RE.finditer(expr):
+        if expr[end : m.start()].strip():
+            break
+        tokens.append((m.lastgroup, m.group()))
+        end = m.end()
+    if expr[end:].strip():
+        raise ValueError(f"Unexpected text in condition: {expr[end:].strip()!r}")
     return tokens
 
 
@@ -295,7 +300,10 @@ def _parse_atom(tokens: _Tokens, pos: int, variables: Dict[str, Any]) -> Tuple[A
                     f"while resolving {value!r}"
                 )
 
-        return float(result) if result is not None else 0.0, pos
+        try:
+            return float(result) if result is not None else 0.0, pos
+        except TypeError:
+            raise ValueError(f"{value!r} is not a number in this quota") from None
     else:
         raise ValueError(f"Unexpected token {kind!r}={value!r} in condition expression")
 
@@ -329,13 +337,15 @@ def evaluate_condition(
         # Full quota dict – supports quota.balance, quota.credits.remaining, etc.
         "quota": quota_dict,
         # Convenience shorthand: "balance" → quota["balance"] (PollinationsAI compat)
-        "balance": float(quota_dict.get("balance", 0.0)),
+        "balance": quota_dict.get("balance"),
         "error_count": float(error_count),
     }
     tokens = _tokenize(condition)
     if not tokens:
         return True
-    result, _ = _parse_expr(tokens, 0, variables)
+    result, end = _parse_expr(tokens, 0, variables)
+    if end < len(tokens):
+        raise ValueError(f"Unexpected {tokens[end][1]!r} in condition expression")
     return bool(result)
 
 
@@ -410,12 +420,13 @@ class RouterConfig:
             return
 
         new_routes: Dict[str, ModelRouteConfig] = {}
-        for entry in data.get("models", []):
+        # A key without a value ("models:") is None, not an empty list.
+        for entry in data.get("models") or []:
             if not isinstance(entry, dict) or "name" not in entry:
                 continue
             model_name = entry["name"]
             provider_list: List[ProviderRouteConfig] = []
-            for pentry in entry.get("providers", []):
+            for pentry in entry.get("providers") or []:
                 if not isinstance(pentry, dict) or "provider" not in pentry:
                     continue
                 provider_list.append(
@@ -491,6 +502,11 @@ async def _get_quota_cached(provider: Any) -> Optional[dict[str, Any]]:
         return None
 
 
+def _needs_quota(condition: Optional[str]) -> bool:
+    """Whether the condition uses the quota, which is a request of its own."""
+    return bool(condition) and re.search(r"quota|balance", str(condition)) is not None
+
+
 def _check_condition(
     route_cfg: ProviderRouteConfig,
     provider: Any,
@@ -547,8 +563,9 @@ class ConfigModelProvider(AsyncGeneratorProvider):
 
             provider_name = getattr(provider, "__name__", prc.provider)
 
-            # Fetch quota (cached)
-            quota = await _get_quota_cached(provider)
+            quota = None
+            if _needs_quota(prc.condition):
+                quota = await _get_quota_cached(provider)
 
             # Evaluate condition
             if not _check_condition(prc, provider, quota):
@@ -579,16 +596,21 @@ class ConfigModelProvider(AsyncGeneratorProvider):
             if current_api_key:
                 extra_body["api_key"] = current_api_key
 
+            started = False
+            response: Any = None
             try:
                 if hasattr(provider, "create_async_generator"):
-                    async for chunk in provider.create_async_generator(
+                    response = provider.create_async_generator(
                         target_model, messages, **extra_body
-                    ):
+                    )
+                    async for chunk in response:
+                        started = started or is_content(chunk)
                         yield chunk
                 elif hasattr(provider, "create_completion"):
                     for chunk in provider.create_completion(
                         target_model, messages, **extra_body
                     ):
+                        started = started or is_content(chunk)
                         yield chunk
                 else:
                     raise NotImplementedError(
@@ -610,6 +632,13 @@ class ConfigModelProvider(AsyncGeneratorProvider):
                 ErrorCounter.increment(provider_name)
                 last_exception = e
                 debug.error(f"config.yaml: {provider_name} failed:", e)
+                if started:
+                    # The next answer would be added to the half one.
+                    raise
+            finally:
+                # Also when the reader leaves early.
+                if hasattr(response, "aclose"):
+                    await response.aclose()
 
         if last_exception is not None:
             raise last_exception

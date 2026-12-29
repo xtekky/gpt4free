@@ -27,8 +27,8 @@ xfce4-terminal treat the second word as an option and refuse to start
 
 The **g4f Live Wallpaper** entry runs `bin/g4f-livewall`, a self-contained
 truecolour ANSI animation (drifting nebula, stars, orbits and a shimmering g4f
-emblem). The desktop entrypoint also opens it at startup; set
-`G4F_WALLPAPER=0` to skip it.
+emblem). It does not start by itself; set `G4F_WALLPAPER=1` to have the
+desktop entrypoint open it at startup.
 
 `sandbox-cli` installs tools on **first click** — a vendor install script,
 an npm package, a `pip install --user`, or Google's Chrome `.deb` — then runs
@@ -86,6 +86,7 @@ installs the newest Node.js "Current" release from NodeSource, with npm.
 | Open WebUI Computer | `cptr` | pip `cptr` (user)     | `cptr`         |
 | VS Code Web | `code-server` | code-server.dev install script | `code-server` |
 | Kate      | `kate`      | apt `kate` (Debian)         | `kate`         |
+| RSCode    | `rscode`    | GitHub release `.deb` (SHA-256 checked) | `rscode` |
 | DevToys   | `devtoys`   | pinned GitHub release `.deb` (2.0.9.0) | `devtoys` |
 | OpenClaw  | `openclaw`  | openclaw.ai install script  | `openclaw`     |
 | Crush     | `crush`     | npm `@charmland/crush`      | `crush`        |
@@ -136,6 +137,15 @@ installs the newest Node.js "Current" release from NodeSource, with npm.
 | HyperFrames | `hyperframes` | npm `hyperframes`         | `hyperframes`  |
 | OpenScreen | `openscreen` | GitHub release AppImage     | `openscreen`   |
 | TubeHaus | `tubehaus` | git clone + Docker Compose home stack on port 8604 | `docker` |
+| Opensky | `opensky` | GitHub release AppImage (x64) + apt `xdotool` | `opensky` |
+| Open Interpreter | `interpreter` | openinterpreter.com install script | `interpreter`, `i` |
+| CodeWhale | `codewhale` | codewhale.net install script | `codewhale`, `codew` |
+| Freebuff | `freebuff` | npm `freebuff` | `freebuff` |
+| RTK | `rtk` | rtk-ai install script (Apache-2.0 edition) | `rtk` |
+| Cherry Studio | `cherry-studio` | GitHub release AppImage | `cherry-studio` |
+| AnythingLLM | `anythingllm` | GitHub latest AppImage (stable URL, 650–900 MB) | `anythingllm` |
+| edge-tts | `edge-tts` | pip `edge-tts` | `edge-tts` |
+| MarkItDown | `markitdown` | uv tool `markitdown[all]` (Python 3.13) | `markitdown` |
 | DeepTutor | `deeptutor` | pip `deeptutor[full]`       | `deeptutor`    |
 | nanobot   | `nanobot`   | pip `nanobot-ai`            | `nanobot`      |
 | Agent Reach | `agent-reach` | uv tool install (GitHub release zip) | `agent-reach` |
@@ -200,6 +210,20 @@ installed straight from their git repositories with `pip install --user` on
 first click.
 The image detector pulls the torch stack and is by far the largest download in
 the menu; the text detector is pure Python.
+
+**Opensky** (`opensky`) controls the desktop by voice or text and needs `xdotool`
+on X11, which the entry installs. It is x64 only. To use g4f, choose **Connect
+your own server** in its setup, enter the address the launcher prints and pick a
+model that accepts images: Opensky sends screenshots of the desktop with each
+request. The sandbox has no microphone or Whisper server by default, so type the
+requests.
+
+**Open Interpreter** and **CodeWhale** start on the g4f API with the model from
+**Sandbox Settings** (g4f's automatic choice when none is set), unless their own
+config file already names a provider. For CodeWhale the g4f provider is written
+to `~/.codewhale/config.toml` on the first start. CodeWhale's usage reporting is switched off unless
+`CODEWHALE_TELEMETRY` is set. **Freebuff** uses its own ad-funded service, not
+g4f. **RTK** changes only the agents ticked in its setup menu.
 
 **OpenBot**, **Orca** and **VoiceStudio** are Electron desktop apps published
 as GitHub release AppImages. They share `install_appimage`: the latest tag is
@@ -404,16 +428,16 @@ Each `.desktop` file carries `Categories=X-G4F-Sandbox;X-G4F-<Cat>;` instead of
 |------------------|-------------------|------------------------------------------------|
 | **g4f**          | `X-G4F-Core`      | `remote-desktop`, `g4f-go`, `package`, `glow`, `docs`, `discover`, `settings`, `reset` |
 | **Browsers**     | `X-G4F-Browser`   | `chrome`, `lightpanda`                         |
-| **Files & Editors** | `X-G4F-Files`  | `files`, `nemo`, `code-server`, `kate`, `devtoys` |
-| **Coding Agents**| `X-G4F-Agent`     | `opencode`, `openbot`, `thinkrail`, `deepagents`, `aimux`, `cc-switch`, `openhuman`, `orca`, `omp`, `pi`, `kilocode`, `antigravity`, `gemini-cli`, `qwencode`, `claude`, `codex`, `copilot`, `cline`, `amp`, `goose`, `aider`, `cursor`, `crush`, `continue-cli`, `grok`, `droid`, `openhands`, `plandex`, `hermes`, `omh`, `kiro`, `kimi`, `roomote`, `auggie`, `qoder`, `iflow`, `vibe`, `sweagent`, `dsh`, `harness`, `paseo`, `t3code` |
+| **Files & Editors** | `X-G4F-Files`  | `files`, `nemo`, `code-server`, `kate`, `rscode`, `devtoys`, `markitdown` |
+| **Coding Agents**| `X-G4F-Agent`     | `opencode`, `openbot`, `thinkrail`, `deepagents`, `aimux`, `cc-switch`, `openhuman`, `orca`, `omp`, `pi`, `kilocode`, `antigravity`, `gemini-cli`, `qwencode`, `claude`, `codex`, `copilot`, `cline`, `amp`, `goose`, `aider`, `cursor`, `crush`, `interpreter`, `codewhale`, `freebuff`, `rtk`, `continue-cli`, `grok`, `droid`, `openhands`, `plandex`, `hermes`, `omh`, `kiro`, `kimi`, `roomote`, `auggie`, `qoder`, `iflow`, `vibe`, `sweagent`, `dsh`, `harness`, `paseo`, `t3code` |
 | **Agent Skills** | `X-G4F-Skills`    | `ecc`, `superpowers`, `graphify`, `claude-mem` |
 | **Gateways**     | `X-G4F-Gateway`   | `omniroute`, `litellm`, `langfuse`, `pi-freeflow`, `proxy`, `tunnel`      |
 | **Local AI**     | `X-G4F-LocalAI`   | `ollama`, `llamacpp`, `lmstudio`, `jan` |
-| **Chat UIs**     | `X-G4F-ChatUI`    | `librechat`, `lobechat`, `msty`, `sillytavern`, `open-webui`, `dsh`, `assistant-ui`, `odysseus` |
+| **Chat UIs**     | `X-G4F-ChatUI`    | `librechat`, `lobechat`, `msty`, `cherry-studio`, `anythingllm`, `sillytavern`, `open-webui`, `dsh`, `assistant-ui`, `odysseus` |
 | **Writing**      | `X-G4F-Writing`   | `humanizer`, `ai-detect`, `aidetect` |
-| **Media**        | `X-G4F-Media`     | `polli`, `voicestudio`, `hyperframes`, `openscreen`, `tubehaus` |
+| **Media**        | `X-G4F-Media`     | `polli`, `voicestudio`, `edge-tts`, `hyperframes`, `openscreen`, `tubehaus` |
 | **Sandboxes**    | `X-G4F-Sandboxes` | `polli-sandbox`                                |
-| **Assistants**   | `X-G4F-Assistant` | `cptr`, `dsh`, `openclaw`, `fabric`, `sgpt`, `gptme`, `llm`, `huggingface`, `deeptutor`, `nanobot`, `agent-reach`, `nectarlink` |
+| **Assistants**   | `X-G4F-Assistant` | `cptr`, `opensky`, `dsh`, `openclaw`, `fabric`, `sgpt`, `gptme`, `llm`, `huggingface`, `deeptutor`, `nanobot`, `agent-reach`, `nectarlink` |
 
 The menus are declared by patching the stock
 `/etc/xdg/menus/xfce-applications.menu` at build time

@@ -36,7 +36,7 @@ public final class LocalLlm {
             "https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/resolve/main/" + MODEL_FILE;
     private static final String MODEL_SHA256 =
             "ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a";
-    private static final long MODEL_BYTES = 396_705_472L;
+    public static final long MODEL_BYTES = 396_705_472L;
     private static final int CONTEXT = 4096;
     private static final long START_TIMEOUT_MS = 120_000L;
 
@@ -65,6 +65,38 @@ public final class LocalLlm {
     /** Model download progress, 0-100, or -1 when not downloading. */
     public static int downloadPercent() {
         return downloadPercent;
+    }
+
+    /** Bytes of the model (or partial download) on device. */
+    public static long downloadedBytes() {
+        if (appContext == null) return 0L;
+        File model = modelFile();
+        if (model.exists()) return model.length();
+        File partial = new File(model.getPath() + ".part");
+        return partial.exists() ? partial.length() : 0L;
+    }
+
+    /** Download the model in the background (no server start). */
+    public static String downloadModelAsync() {
+        if (isModelDownloaded()) return "ready";
+        if (!"downloading".equals(status)) {
+            status = "downloading";
+            new Thread(() -> {
+                try { ensureModel(); status = "idle"; }
+                catch (Exception e) { status = "error: " + e.getMessage(); }
+            }, "g4f-local-llm-download").start();
+        }
+        return status;
+    }
+
+    /** Delete the downloaded model; stops the server first. */
+    public static synchronized boolean deleteModel() {
+        stopLocked();
+        status = "idle";
+        File model = modelFile();
+        File partial = new File(model.getPath() + ".part");
+        partial.delete();
+        return !model.exists() || model.delete();
     }
 
     /** True when the model file is already downloaded. */
@@ -135,6 +167,34 @@ public final class LocalLlm {
             Log.w(TAG, "local model unavailable", e);
             throw e;
         }
+    }
+
+    /** App-private llama directory; bind-mounted into the container. */
+    public static File dataDir(Context context) {
+        File dir = new File(context.getFilesDir(), "llama");
+        dir.mkdirs();
+        return dir;
+    }
+
+    /** Start downloading/starting in the background; returns current status. */
+    public static String ensureRunningAsync() {
+        if (!isAvailable()) {
+            status = "error: llama-server is not part of this app build for "
+                    + android.os.Build.SUPPORTED_ABIS[0];
+            return status;
+        }
+        if (!"ready".equals(status) && !"downloading".equals(status)
+                && !"starting".equals(status)) {
+            status = isModelDownloaded() ? "starting" : "downloading";
+            new Thread(() -> {
+                try {
+                    ensureRunning();
+                } catch (Exception e) {
+                    Log.w(TAG, "local model unavailable", e);
+                }
+            }, "g4f-local-llm").start();
+        }
+        return status;
     }
 
     /** Stop the server (frees the model's memory). */
@@ -208,9 +268,7 @@ public final class LocalLlm {
     }
 
     private static File dataDir() {
-        File dir = new File(appContext.getFilesDir(), "llama");
-        dir.mkdirs();
-        return dir;
+        return dataDir(appContext);
     }
 
     private static File modelFile() {

@@ -110,6 +110,9 @@ g4f-go script.py [args...]  run a .py file with the bundled Python
 g4f-go api --port 8080      start the OpenAI-compatible API server
 g4f-go gui                  launch the web GUI
 g4f-go window               open the GUI in its own app window (or: gui --window)
+g4f-go remote-desktop       start the remote desktop server
+g4f-go anondrop [args...]   run the anondrop tool
+g4f-go docs-publish [args...] run the docs-publish tool
 g4f-go status               show runtime download/install status
 g4f-go browser install      install the headless browser (Lightpanda) for this OS
 g4f-go browser serve        run the browser's CDP server in the foreground
@@ -592,12 +595,22 @@ Extra dependencies of a bundled module that are not part of `g4f[slim]`
 first use. If that install fails, the module still starts with reduced
 functionality (no QR code / no input control).
 
+### Entry point (`g4f_native.py`)
+
+`g4f-go` runs g4f commands through `bundle/g4f_native.py`, the same multi-call
+entry point the pyaot-compiled native binary uses (`etc/native/build.py`), so
+both accept the same commands: every `g4f` subcommand plus `remote-desktop`,
+`anondrop` and `docs-publish`. `g4f-go remote-desktop` and
+`g4f-go -m remote_desktop` are equivalent. The interpreter still loads the `g4f`
+package installed in the runtime, not one from the current directory; use
+`g4f-go install -e <checkout>` to run a local checkout.
+
 ### Bundle sources
 
 The bundle lives in `g4f-go/bundle/` and is generated from the repository:
 
 ```
-./sync-bundle.sh            # projects/remote-desktop -> g4f-go/bundle/
+./sync-bundle.sh            # projects/remote-desktop + etc/native/g4f_native.py -> bundle/
 ```
 
 `build-all.sh` and `make all` run it automatically, so releases always ship the
@@ -623,7 +636,7 @@ use the native Termux interpreter.
 python-home/bin/python     interpreter (pbs layout)
 python-home/lib/python3.15 stdlib + site-packages (g4f installed here)
 python (launcher)          shell wrapper that sets PYTHONHOME/PYTHONPATH
-bundle/                    extracted embedded Python bundle (remote_desktop, web)
+bundle/                    extracted embedded Python bundle (g4f_native.py, remote_desktop, web)
 .g4f-runtime/.runtime-ok   stamp: download+extract complete
 .g4f-runtime/.installed    stamp: g4f pip-installed
 .g4f-runtime/.g4f-version  stamp: g4f version pinned via -v (absent: latest)

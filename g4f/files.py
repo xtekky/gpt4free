@@ -22,12 +22,14 @@ def secure_filename(filename: str, max_length: int = 100) -> str:
 
     # Keep letters, numbers, basic punctuation, underscores
     filename = re.sub(r"[^\w.,_+\-]+", "_", unquote(filename).strip(), flags=re.UNICODE)
-    encoding = "utf-8"
-    encoded = filename.encode(encoding)
-    if len(encoded) > max_length:
-        encoded = encoded[:max_length-4] + encoded[-4:]
-    decoded = encoded.decode(encoding, "ignore")
-    decoded = decoded.strip(".,_+-")
+    if len(filename.encode("utf-8")) > max_length:
+        # Shorten the name, not the extension: it says how to read the file.
+        name, extension = os.path.splitext(filename)
+        limit = max_length - len(extension.encode("utf-8"))
+        if not 2 <= len(extension) <= 11 or limit < 1:
+            name, extension, limit = filename, "", max_length
+        filename = name.encode("utf-8")[:limit].decode("utf-8", "ignore") + extension
+    decoded = filename.strip(".,_+-")
     # Prefix reserved device names so they cannot refer to a Windows device.
     if decoded.split(".", 1)[0].upper() in _WINDOWS_RESERVED_NAMES:
         decoded = f"_{decoded}"

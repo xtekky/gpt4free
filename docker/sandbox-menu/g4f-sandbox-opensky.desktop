@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Opensky
+Comment=Opensky desktop agent controlled by voice or text — installs on first click, then opens on the desktop
+Exec=xfce4-terminal --disable-server --maximize --hide-borders --hide-menubar --title=Opensky --icon=g4f-sandbox-opensky --command="/usr/local/bin/sandbox-cli opensky"
+Icon=g4f-sandbox-opensky
+Terminal=false
+Categories=X-G4F-Sandbox;X-G4F-Assistant;
+Keywords=opensky;agent;voice;computer;desktop;
+StartupNotify=false

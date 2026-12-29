@@ -1,0 +1,5 @@
+# Built by etc/web/build.py --extension
+*
+!.gitignore
+!engine.html
+!engine.js

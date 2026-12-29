@@ -1,0 +1,287 @@
+name: Android desktop install
+
+# Installs the app's optional XFCE desktop for real, starts it and takes a
+# picture of it.
+#
+#   proot     the app's scripts in the pinned Debian rootfs under PRoot, on a
+#             normal GitHub runner; on every change to them.
+#   emulator  the real APK in an Android emulator, tapping Desktop + Install;
+#             on every change too.
+#   prebundle the overlays a release ships (prepare_prebuilt.py), built and
+#             started the same way on a native arm64 runner. Off for now: only
+#             when asked for by hand, because the Docker export hung there. Once
+#             it passes, set DESKTOP_PREBUNDLE in build-packages.yml, which
+#             publishes the desktop overlay that the app downloads.
+#   waydroid  the real APK in Waydroid, tapping Desktop + Install. Needs a
+#             self-hosted runner with binder support, so only started by hand.
+#             Do NOT add pull_request to it: anybody could then run code on
+#             that machine, because this repository is public.
+
+on:
+  pull_request:
+    paths: &paths
+      - "projects/android/tests/**"
+      - "projects/android/prepare_*.py"
+      - "projects/android/app/src/main/assets/container/**"
+      - "bin/install-desktop.sh"
+      - "docker/sandbox-menu/**"
+      - ".github/workflows/android-desktop.yml"
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+    inputs:
+      prebundle:
+        description: Also build and test the desktop prebundle (arm64)
+        type: boolean
+        default: false
+      waydroid:
+        description: Also test the APK in Waydroid (self-hosted runner)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NDK_VERSION: "26.3.11579264"
+
+jobs:
+  proot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache-dependency-path: g4f-go/go.sum
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Build g4f-go
+        working-directory: g4f-go
+        run: ./build-all.sh linux
+      - name: Install and start the desktop
+        run: |
+          python3 -m pip install -q certifi
+          projects/android/tests/desktop_proot.sh desktop-test
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: desktop-proot
+          path: desktop-test/
+
+  prebundle:
+    if: github.event_name == 'workflow_dispatch' && inputs.prebundle
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache-dependency-path: g4f-go/go.sum
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Build g4f-go
+        working-directory: g4f-go
+        run: ./build-all.sh linux
+      - name: Build the container and desktop prebundles
+        timeout-minutes: 20  # Takes about 5: fail early when it hangs.
+        working-directory: projects/android
+        run: |
+          python3 -m pip install -q certifi
+          python3 prepare_ca_bundle.py
+          # Only tested here, never published: keep the catalog as it is.
+          python3 prepare_prebuilt.py --abi arm64-v8a --no-update-catalog --no-copy-assets \
+            --desktop-url https://example.invalid/g4f-desktop-overlay-arm64.tgz
+      - name: Start the desktop from the prebundles
+        run: |
+          projects/android/tests/desktop_proot.sh desktop-test \
+            projects/android/build/prebuilt/g4f-trixie-overlay-v4.tgz.arm64-v8a \
+            projects/android/build/prebuilt/g4f-desktop-overlay-arm64.tgz
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: desktop-prebundle-test
+          path: desktop-test/
+
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache-dependency-path: g4f-go/go.sum
+      - uses: actions/setup-java@v4
+        with:
+          java-version: "17"
+          distribution: temurin
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11" # Chaquopy builds with the app's Python
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: android-actions/setup-android@v4.0.4
+        with:
+          packages: platform-tools
+      - name: Build the x86_64 debug APK
+        run: |
+          set -euo pipefail
+          python3 -m pip install -q certifi
+          sdkmanager "cmake;3.22.1" "ndk;${NDK_VERSION}"
+          export ANDROID_NDK_HOME="${ANDROID_HOME}/ndk/${NDK_VERSION}"
+          (cd g4f-go && ./build-all.sh linux)
+          cd projects/android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon -PcontainerPythonAbi=x86_64 -Pg4fLlama=false
+      - uses: actions/upload-artifact@v6
+        with:
+          name: g4f-debug-x86_64
+          path: projects/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 3
+
+  emulator:
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v7
+        with:
+          name: g4f-debug-x86_64
+          path: apk
+      - name: Allow the emulator to use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install the desktop in the app
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34  # The app's targetSdk.
+          arch: x86_64
+          cores: 4
+          ram-size: 4096M
+          disk-size: 10G
+          disable-animations: true
+          script: python3 projects/android/tests/desktop_device.py apk/app-debug.apk --out desktop-test
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: desktop-emulator
+          path: desktop-test/
+
+  waydroid:
+    # Self-hosted: never for a pull request (see above).
+    if: github.event_name == 'workflow_dispatch' && inputs.waydroid
+    needs: apk
+    runs-on: [self-hosted, linux, waydroid]
+    timeout-minutes: 45
+    env:
+      XDG_RUNTIME_DIR: /tmp/xdg-runtime-waydroid
+      WAYLAND_DISPLAY: wayland-1
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      GALLIUM_DRIVER: llvmpipe
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: g4f-debug-x86_64
+          path: apk
+
+      - name: Verify binder support
+        run: |
+          if [ ! -e /dev/binder ] && [ ! -e /dev/binderfs/binder ]; then
+            sudo modprobe binder_linux devices="binder,hwbinder,vndbinder" || {
+              echo "Kernel lacks binder support (kernel: $(uname -r))."
+              exit 1
+            }
+          fi
+
+      - name: Install Waydroid and headless Weston
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl ca-certificates weston adb
+          if ! command -v waydroid >/dev/null 2>&1; then
+            curl -fsSL https://repo.waydro.id | sudo bash
+            sudo apt-get install -y waydroid
+          fi
+          if [ ! -f /var/lib/waydroid/images/system.img ]; then
+            sudo waydroid init -s VANILLA
+          fi
+
+      - name: Start headless Wayland compositor
+        run: |
+          mkdir -p "$XDG_RUNTIME_DIR"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          nohup weston --backend=headless-backend.so --socket="$WAYLAND_DISPLAY" \
+            --width=1280 --height=720 > /tmp/weston.log 2>&1 &
+          echo $! > /tmp/g4f-weston.pid
+          for i in $(seq 1 20); do
+            [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ] && exit 0
+            sleep 0.5
+          done
+          cat /tmp/weston.log
+          exit 1
+
+      - name: Start Waydroid and connect adb
+        run: |
+          set -euo pipefail
+          sudo systemctl start waydroid-container \
+            || { sudo nohup waydroid container start > /tmp/waydroid-container.log 2>&1 & }
+          sleep 3
+          nohup waydroid session start > /tmp/waydroid-session.log 2>&1 &
+          booted=""
+          for i in $(seq 1 90); do
+            booted="$(sudo waydroid shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+            [ "$booted" = 1 ] && break
+            sleep 2
+          done
+          waydroid status
+          [ "$booted" = 1 ] || { echo "Android did not boot"; exit 1; }
+          # Nobody can confirm the "Allow USB debugging" dialog here.
+          [ -f ~/.android/adbkey.pub ] || { mkdir -p ~/.android; adb keygen ~/.android/adbkey; }
+          sudo waydroid shell -- sh -c "echo '$(cat ~/.android/adbkey.pub)' > /data/misc/adb/adb_keys; chmod 640 /data/misc/adb/adb_keys; chown system:shell /data/misc/adb/adb_keys"
+          ip="$(waydroid status | sed -n 's/^IP address:[[:space:]]*//p')"
+          adb connect "$ip:5555"
+          adb -s "$ip:5555" wait-for-device
+          echo "SERIAL=$ip:5555" >> "$GITHUB_ENV"
+
+      - name: Install the desktop in the app
+        run: |
+          projects/android/tests/desktop_device.py apk/app-debug.apk \
+            --serial "$SERIAL" --out desktop-test --replace
+
+      - name: Collect Waydroid logs
+        if: failure()
+        run: |
+          mkdir -p desktop-test
+          cp /tmp/weston.log /tmp/waydroid-*.log desktop-test/ 2>/dev/null || true
+          sudo tail -n 300 /var/lib/waydroid/waydroid.log > desktop-test/waydroid.log 2>&1 || true
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: desktop-waydroid
+          path: desktop-test/
+
+      - name: Stop Waydroid and Weston
+        if: always()
+        run: |
+          waydroid session stop || true
+          sudo waydroid container stop || true
+          kill "$(cat /tmp/g4f-weston.pid)" || true

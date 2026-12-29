@@ -349,7 +349,7 @@ class ChatGPTLightweight(AsyncGeneratorProvider, ProviderModelMixin):
         client-hint headers the browser actually sends, so later requests
         match the fingerprint the cookies were issued for.
         """
-        async with CDPSession(proxy=proxy, headless=False) as session:
+        async with CDPSession(proxy=proxy, headless=False, window="offscreen") as session:
             await session.navigate(f"{cls.url}/#q=Hello")
             debug.log("ChatGPTLightweight: navigated to chat page")
             await session.bypass_turnstile()

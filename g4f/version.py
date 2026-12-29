@@ -73,7 +73,7 @@ def get_git_version() -> str | None:
         return check_output(
             ["git", "describe", "--tags", "--abbrev=0"], text=True, stderr=PIPE
         ).strip()
-    except (CalledProcessError, FileNotFoundError):
+    except (CalledProcessError, FileNotFoundError, ImportError):
         pass
 
     try:

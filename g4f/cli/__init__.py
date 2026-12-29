@@ -14,7 +14,11 @@ runtime function depending on the CLI arguments.
 
 import argparse
 import os
+import socket
 import sys
+import threading
+import time
+import webbrowser
 from typing import Any
 from argparse import ArgumentParser
 
@@ -215,6 +219,53 @@ def get_api_parser(exit_on_error: bool = True) -> ArgumentParser:
 
 
 # --------------------------------------------------------------
+#  WINDOWS DEFAULTS (g4f started without arguments)
+# --------------------------------------------------------------
+# A double-clicked g4f.exe gets no arguments and has no shell to read --help
+# in: show the help, start the API/GUI and open it in the browser.
+WINDOWS_DEFAULT_PORT = 8080
+WINDOWS_DEFAULT_ARGS = ["--port", str(WINDOWS_DEFAULT_PORT), "--debug"]
+
+
+def _is_listening(port: int) -> bool:
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=1):
+            return True
+    except OSError:
+        return False
+
+
+def open_browser_when_ready(port: int, timeout: float = 120) -> threading.Thread | None:
+    """
+    Opens the chat in the default browser as soon as the server on *port*
+    accepts connections. Does nothing if another program already uses the port.
+    """
+    if _is_listening(port):
+        return None
+
+    def wait_and_open() -> None:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if _is_listening(port):
+                webbrowser.open(f"http://127.0.0.1:{port}/chat/")
+                return
+            time.sleep(0.3)
+
+    thread = threading.Thread(target=wait_and_open, name="g4f-open-browser", daemon=True)
+    thread.start()
+    return thread
+
+
+def run_windows_default() -> None:
+    parser = get_api_parser()
+    parser.print_help()
+    print(flush=True)
+    args = parser.parse_args(WINDOWS_DEFAULT_ARGS)
+    open_browser_when_ready(WINDOWS_DEFAULT_PORT)
+    run_api_args(args)
+
+
+# --------------------------------------------------------------
 #  API RUNNER
 # --------------------------------------------------------------
 def run_api_args(args: argparse.Namespace) -> None:
@@ -311,7 +362,7 @@ def run_api_args(args: argparse.Namespace) -> None:
         port=args.port,
         debug=args.debug,
         workers=args.workers,
-        use_colors=not args.disable_colors,
+        use_colors=False if args.disable_colors else None,
         reload=args.reload and not args.no_reload,
         ssl_keyfile=args.ssl_keyfile,
         ssl_certfile=args.ssl_certfile,
@@ -551,6 +602,10 @@ def main() -> None:
     Main entry function exposed via CLI (e.g. g4f).
     Handles selecting: api / gui / client / mcp
     """
+    if sys.platform == "win32" and not sys.argv[1:]:
+        run_windows_default()
+        return
+
     parser = argparse.ArgumentParser(
         prog="g4f", description="Run gpt4free", exit_on_error=False, add_help=False
     )
@@ -583,7 +638,7 @@ def main() -> None:
     mode_parser.add_argument(
         "mode",
         nargs="?",
-        choices=["api", "gui", "client", "mcp", "auth", "dev", "systray", "tray", "pa", "harness", "test", "version", "cmd"],
+        choices=["api", "gui", "client", "mcp", "auth", "dev", "systray", "tray", "pa", "harness", "test", "version", "cmd", "agent", "prompt", "hoerspiel", "export", "stats", "doctor", "tool"],
         default="api",
         help="Mode to run g4f in (default: api).",
     )
@@ -648,6 +703,34 @@ def main() -> None:
             from .cmd import get_cmd_parser, run_cmd_args
 
             sys.exit(run_cmd_args(get_cmd_parser().parse_args(remaining)))
+        elif mode == "agent":
+            from .agent import get_agent_parser, run_agent_args
+
+            sys.exit(run_agent_args(get_agent_parser().parse_args(remaining)))
+        elif mode == "export":
+            from .export import get_export_parser, run_export_args
+
+            sys.exit(run_export_args(get_export_parser().parse_args(remaining)))
+        elif mode == "stats":
+            from .export import get_stats_parser, run_stats_args
+
+            sys.exit(run_stats_args(get_stats_parser().parse_args(remaining)))
+        elif mode == "prompt":
+            from .prompt import get_prompt_parser, run_prompt_args
+
+            sys.exit(run_prompt_args(get_prompt_parser().parse_args(remaining)))
+        elif mode == "doctor":
+            from .doctor import get_doctor_parser, run_doctor_args
+
+            sys.exit(run_doctor_args(get_doctor_parser().parse_args(remaining)))
+        elif mode == "tool":
+            from .tool import run_tool
+
+            sys.exit(run_tool(remaining))
+        elif mode == "hoerspiel":
+            from .hoerspiel import get_hoerspiel_parser, run_hoerspiel_args
+
+            sys.exit(run_hoerspiel_args(get_hoerspiel_parser().parse_args(remaining)))
         elif mode == "harness":
             from ..harness import parse_harness_args, run_harness_args
 
@@ -687,7 +770,7 @@ def main() -> None:
 
 def generate_autocomplete() -> None:
     # Top-level commands and their subcommands/options
-    commands = ["api", "gui", "client", "mcp", "auth", "pa", "harness", "version", "cmd"]
+    commands = ["api", "gui", "client", "mcp", "auth", "pa", "harness", "version", "cmd", "agent", "prompt", "hoerspiel", "export", "stats", "doctor", "tool"]
     auth_providers = ["gemini-cli", "antigravity", "qwencode", "github-copilot"]
     auth_subcommands = ["status", "login"]
     # Options for each command

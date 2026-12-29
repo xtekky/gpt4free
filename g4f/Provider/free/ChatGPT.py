@@ -106,7 +106,7 @@ class ChatGPT(AsyncGeneratorProvider, ProviderModelMixin):
             # yet. On continuation it is already in the chat history.
             prompt = with_system_prompt(messages, prompt)
 
-        async with CDPSession(proxy=proxy, headless=False) as session:
+        async with CDPSession(proxy=proxy, headless=False, window="offscreen") as session:
             if getattr(conversation, "conversation_id", None):
                 # Reopen the existing chat so the reply keeps its context.
                 await session.navigate(f"{cls.url}/c/{conversation.conversation_id}")

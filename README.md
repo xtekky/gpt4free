@@ -2,37 +2,23 @@
 
 [![PyPI](https://img.shields.io/pypi/v/g4f)](https://pypi.org/project/g4f) [![Docker Hub](https://img.shields.io/badge/docker-hlohaus789%2Fg4f-blue)](https://hub.docker.com/r/hlohaus789/g4f) [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-red.svg)](https://www.gnu.org/licenses/gpl-3.0.txt) [![PyPI Downloads](https://static.pepy.tech/personalized-badge/g4f?period=total&units=INTERNATIONAL_SYSTEM&left_color=GREY&right_color=GREEN&left_text=downloads)](https://pepy.tech/projects/g4f) ![GitHub Repo stars](https://img.shields.io/github/stars/xtekky/gpt4free)
 
-<p align="center">
-  <!--img src="https://g4f.dev/docs/images/477107515-7f60c240-00fa-4c37-bf7f-ae5cc20906a1.png" alt="GPT4Free logo" height="200" /-->
+[<img height="400" alt="GPT4Free - In Time" src="https://github.com/user-attachments/assets/059e52fc-2a43-422b-b6fc-c2115335f1ce" />](https://github.com/user-attachments/assets/059e52fc-2a43-422b-b6fc-c2115335f1ce)
 
-
-  [<img alt="Community Day 2026" src="https://g4f.dev/community-day-2026/awards/Start.jpeg" />](https://g4f.dev/community-day-2026/awards/)
-
-</p>
-
-<p align="center">
+<p>
   <span style="background: linear-gradient(45deg, #12c2e9, #c471ed, #f64f59); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">
-    <strong>Created by <a href="https://github.com/xtekky">@xtekky</a>,<br> maintained by <a href="https://github.com/hlohaus">@hlohaus</a></strong>
+    <strong>Created by <a href="https://github.com/xtekky">@xtekky</a> maintained by <a href="https://github.com/hlohaus">@hlohaus</a></strong>
   </span>
 </p>
-<p align="center">
+<p>
 <span>Support the project on</span>
       <a href="https://github.com/sponsors/hlohaus" target="_blank" rel="noopener noreferrer">
         GitHub Sponsors
       </a>
       ❤️
 </p>
-<p align="center">
+<p>
 Live demo & docs: https://g4f.dev | Documentation: https://g4f.dev/docs
 </p>
-
----
-
-> **🦀 Rust edition:** the server, CLI, web-GUI backend and a new Android/desktop app (Tauri) are rewritten in Rust in [`rust/`](rust/README.md). The providers stay in Python and are unchanged.
->
-> ```bash
-> pip install -r requirements-min.txt && cd rust && cargo run --release -p g4f-cli -- api
-> ```
 
 ---
 
@@ -295,6 +281,7 @@ python -m g4f.cli gui --port 8080 --debug
 ```bash
 python -m g4f --port 8080 --debug
 ```
+- On Windows, `g4f` without any arguments shows the help, starts the server with `--port 8080 --debug` and opens the chat in your browser.
 - If using slim docker mapping, Inference API may be available at `http://localhost:1337/v1`
 - Swagger UI: `http://localhost:1337/docs`
 
@@ -308,6 +295,9 @@ python -m g4f.cli gui --port 8080 --debug
 g4f cmd "show directory"          # proposes `ls`, asks, then runs it
 g4f cmd --yes "free disk space"   # execute without confirmation
 g4f cmd --provider Ollama "list the 5 largest files here"
+g4f agent "fix the failing test and rerun it"   # multi-step plan, confirm each command
+g4f agent --dry-run "show what would change"    # plan only, execute nothing
+g4f agent --status                              # container / GPU / VNC status, no model
 ```
   The default is gpt4free's own local model stack (the `Local`
   provider, GPT4All GGUF models; needs `pip install -U "g4f[local]"`),
@@ -316,6 +306,14 @@ g4f cmd --provider Ollama "list the 5 largest files here"
   `G4F_CMD_PROVIDER`/`G4F_CMD_MODEL`) select another local provider such
   as `Ollama` or `LlamaCpp`. The proposed command is shown and confirmed
   before it runs; on failure the model gets one corrected attempt.
+  `g4f agent` (also `g4f cmd --agent`) asks for a multi-step plan
+  instead and confirms every command separately -- Enter skips a step,
+  `q` stops, and there is deliberately no `--yes`. It first probes the
+  environment (container markers such as `G4F_CONTAINER=1`, `DISPLAY`,
+  `G4F_VNC_PORT`/`G4F_NOVNC_DIR`, Xvnc/XFCE tools, GPU device nodes)
+  and puts that status in the prompt, so inside the Android desktop
+  container it knows whether a display/VNC/GPU is actually present;
+  detection is not proof a GPU is usable from inside the container.
 
 ### MCP Server
 GPT4Free now includes a Model Context Protocol (MCP) server that allows AI assistants like Claude to access web search, scraping, and image generation capabilities.

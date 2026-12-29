@@ -30,7 +30,7 @@ import time
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 from urllib.parse import quote, urlparse
 
-from fastapi import Body, Depends, Form, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import Body, Depends, FastAPI, Form, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from ..config import AppConfig
@@ -678,9 +678,15 @@ class CdpRelay:
         return agent
 
     async def unregister(self, agent: AgentConnection) -> None:
+        # Nobody answers these any more; do not wait for their timeouts.
+        for future in agent.pending.values():
+            if not future.done():
+                future.set_exception(RuntimeError("The browser extension disconnected"))
         async with self._lock:
-            if self.agents.get(agent.client_id) is agent:
-                del self.agents[agent.client_id]
+            if self.agents.get(agent.client_id) is not agent:
+                # Replaced by a newer connection, which owns the tabs now.
+                return
+            del self.agents[agent.client_id]
             dead = [
                 tid for tid, (cid, _) in self.targets.items()
                 if cid == agent.client_id
@@ -711,9 +717,11 @@ class CdpRelay:
             debug.warning(f"CDP relay: failed to set browser_mode: {e}")
 
     def get_agent(self, client_id: Optional[str] = None) -> AgentConnection:
-        if client_id and client_id in self.agents:
-            return self.agents[client_id]
-        if self.agents:
+        if client_id:
+            # Never another browser: the tab ids belong to this one.
+            if client_id in self.agents:
+                return self.agents[client_id]
+        elif self.agents:
             return next(iter(self.agents.values()))
         raise RuntimeError(
             "No browser extension agent connected. "
@@ -939,19 +947,8 @@ async def cdp_ws_endpoint(ws: WebSocket, target_id: str) -> None:
         except Exception:
             pass
 
-    async def writer() -> None:
-        """extension events -> g4f (event fan-out is not needed by CDPSession,
-        which polls; keep the loop alive and ignore)."""
-        try:
-            while True:
-                await asyncio.sleep(1)
-        except Exception:
-            pass
-
-    try:
-        await asyncio.gather(reader(), writer())
-    except Exception:
-        pass
+    # Events of the extension are not passed on: CDPSession polls.
+    await reader()
 
 
 async def _frame_ids(call: CDPCall, frame_path: List[int]) -> List[str]:
@@ -1018,7 +1015,7 @@ async def _try_native_click(
     return result if result.get("ok") else None
 
 
-def register_cdp_relay(app: Any) -> None:
+def register_cdp_relay(app: FastAPI) -> None:
     """Attach relay routes to the FastAPI app."""
 
     def _require_debug() -> None:
@@ -1156,7 +1153,7 @@ def register_cdp_relay(app: Any) -> None:
 
         js = debug_js(_debug_js_source())
         try:
-            if target_id in relay.targets:
+            if target_id in relay.targets or target_id in relay.known:
                 await relay.evaluate(target_id, js)
             else:
                 from ..requests.cdp import _open_sessions

@@ -49,10 +49,12 @@ default-on feature. The tables note which is which.
 | `G4F_CORS_ORIGINS` | Comma-separated CORS origins, replacing the built-in list (`https://g4f.dev`, `https://g4f.space`, sandbox `*.g4f.local`) | built-in list | `g4f/api/__init__.py` |
 | `G4F_BACKEND_URL` | Fallback backend that missing media files are fetched from (`<url>/media/<file>`) | — | `g4f/api/__init__.py` |
 | `G4F_PROXY_ALLOWED_HOSTS` | Extra hosts (comma-separated) the API's media proxy may fetch from, on top of the built-in allowlist | — | `g4f/api/__init__.py` |
-| `G4F_ENABLE_AUDIT_LOG` | `1`/`true`/`yes`: log request/response bodies in `/api/logs` (secret fields redacted, `/v1/secret/*` bodies never logged). Explicit opt-in only; GUI+debug/Docker do not enable it | off | `g4f/api/__init__.py` |
+| `G4F_ENABLE_AUDIT_LOG` | `1`/`true`/`yes`: log incoming request/response bodies in `/api/logs` (secret fields redacted, `/v1/secret/*` bodies never logged). Outgoing textual request bodies are logged by default, up to 1 MB; JSON and form secret fields are redacted, but unstructured text may contain sensitive data. Limit access to `/logs`. | off | `g4f/api/__init__.py` |
 | `G4F_HAR_LOG_DIR` | Directory for HAR request logs (debug mode) | `<cache>/request_logs` | `g4f/api/__init__.py` |
 | `G4F_HAR_LOG_MIN_STATUS` | Minimum response status saved as HAR; overrides the debug default | `400`, or `0` (all) in debug mode | `g4f/api/__init__.py` |
 | `G4F_STORE_REQUESTS` | `1`/`true`/`yes`/`on`: store every finished request+response as JSONL under `<cookies>/.requests/` (credentials are never written) | off | `g4f/tools/request_store.py` |
+| `G4F_LITELLM` | Mount the LiteLLM proxy (`g4f[litellm]`) on the API port, at `/litellm` and `/v1`; `0`/`false`/`no`/`off` keeps it off even when a config file exists | on if a config file is set or found, else off | `g4f/api/litellm_proxy.py` |
+| `G4F_LITELLM_CONFIG` | Path of the LiteLLM proxy YAML config; checked before `LITELLM_CONFIG` | `<config dir>/litellm.yaml` if it exists | `g4f/api/litellm_proxy.py` |
 | `G4F_MODEL_ALIASES` | JSON object mapping incoming model names to `model`, `Provider:model` or `{"provider": …, "model": …}` | — | `g4f/api/model_routing.py` |
 | `G4F_CLAUDE_FABLE_MODEL`, `G4F_CLAUDE_OPUS_MODEL`, `G4F_CLAUDE_SONNET_MODEL`, `G4F_CLAUDE_HAIKU_MODEL` | Model a Claude-Code tier name (fable/opus/sonnet/haiku) is routed to | — (config.yaml `claude_code:`) | `g4f/api/model_routing.py` |
 | `G4F_CLAUDE_FABLE_PROVIDER`, `G4F_CLAUDE_OPUS_PROVIDER`, `G4F_CLAUDE_SONNET_PROVIDER`, `G4F_CLAUDE_HAIKU_PROVIDER` | Provider for the matching tier model above | — | `g4f/api/model_routing.py` |
@@ -62,6 +64,11 @@ default-on feature. The tables note which is which.
 | `G4F_MODELS_CACHE_TTL` | Seconds an OpenAI-template provider's model catalogue stays cached (read at import; invalid values fall back to the default, empty catalogues expire after 300s) | `3600` | `g4f/Provider/template/OpenaiTemplate.py` |
 | `G4F_MODELS_CACHE_FILE` | File that catalogue cache is persisted to; empty string keeps it in memory only | `<cache dir>/models_cache.json` | `g4f/Provider/template/OpenaiTemplate.py` |
 | `G4F_DISABLE_CIRCUIT_BREAKER` | `1`/`true`: never skip a provider for repeated failures | off | `g4f/providers/retry_provider.py` |
+| `G4F_DISABLE_TRACING` | `1`/`true`: disable the in-process trace buffer (provider and sandbox spans are not recorded; `/health/traces` stays empty) | off | `g4f/observability.py` |
+| `G4F_TRACE_BUFFER` | Maximum number of trace spans kept in the in-process ring buffer exposed via `/health/traces`, clamped to `10`-`10000`; invalid values fall back to the default | `500` | `g4f/observability.py` |
+| `G4F_DISABLE_HEALTH_SCORING` | `1`/`true`: disable provider health scoring (providers keep the neutral score and are not reordered by health) | off | `g4f/providers/provider_health.py` |
+| `G4F_HEALTH_ALPHA` | EWMA smoothing factor for provider health scores, clamped to `0.01`-`1.0`; invalid values fall back to the default | `0.3` | `g4f/providers/provider_health.py` |
+| `G4F_HEALTH_HALF_LIFE` | Seconds after which a bad provider health score is halfway back to neutral, so the provider is tried again; `0` turns this off | `1800` | `g4f/providers/provider_health.py` |
 | `G4F_RETRY_FAILED_REQUESTS` | `1`/`true`/`yes`: turn **off** the fail-fast memory of recently failed identical requests (Retry-After handling) | memory on | `g4f/providers/retry_after.py` |
 | `G4F_TOOL_EMULATION` | `1`/`true`/`yes`: emulate tool calls in text for providers without native tools | off | `g4f/tools/run_tools.py` |
 | `G4F_HEADROOM` | `0`/`false`/`no`/`off` disables the optional Headroom prompt compression (when the package is installed) | on if installed | `g4f/tools/headroom.py` |
@@ -94,7 +101,7 @@ default-on feature. The tables note which is which.
 | `G4F_LOGIN_TIMEOUT` | Seconds to wait for a browser login (OpenAI account; `0` gives up immediately, invalid/negative/`nan`/`inf` fall back to the default) | `300` | `g4f/Provider/needs_auth/OpenaiChat.py` |
 | `G4F_GEMINI_LOGIN` | `1`/`true`/`yes`: ask for a Google login even on a first Gemini turn | off | `g4f/Provider/needs_auth/Gemini.py` |
 | `G4F_GEMINI_CDP_LOGIN` | `1`/`true`/`yes`: force "a visible CDP browser is available for Gemini login" | auto-detected | `g4f/Provider/needs_auth/Gemini.py` |
-| `G4F_CONTAINER` | `1`: running inside the Android app's container (set by the app) | — | `g4f/requests/cdp.py` |
+| `G4F_CONTAINER` | `1`: running inside the Android app's container (set by the app) | — | `g4f/requests/cdp.py`, `g4f/cli/agent.py` |
 | `G4F_WEBVIEW_DEVTOOLS_SOCKET` | Android WebView DevTools socket name handed over by the app (set by the app) | auto-detected | `g4f/requests/cdp.py` |
 | `G4F_WEBVIEW_PID` | Android app pid, used to derive the WebView socket name (older launchers) | own pid | `g4f/requests/cdp.py` |
 | `DBUS_SESSION_BUS_ADDRESS` | Presence check only: `/dev/null` (or unset) disables the Linux password-manager cookie backend | `/dev/null` | `g4f/cookies.py` |
@@ -107,6 +114,9 @@ default-on feature. The tables note which is which.
 | `G4F_SANDBOX` | `1`/`0` (also `true`/`yes`/`on`, `false`/`no`/`off`): force the sandbox/container detection result | auto-detected | `g4f/mcp/sandbox.py` |
 | `G4F_MCP_SAFE_MODE` | Force MCP safe mode on/off with the same boolean values; `1` also disables `shell_execute` | on (everywhere; container detection never disables it) | `g4f/mcp/sandbox.py` |
 | `G4F_MCP_SHELL` | Explicit opt-in to the MCP `shell_execute` tool (`1` registers it; container detection alone never does). Over HTTP, privileged exec/write tools also require a valid `G4F_API_KEY` or a loopback connection — set `G4F_API_KEY` before exposing the server on a network | off | `g4f/mcp/sandbox.py`, `g4f/mcp/server.py` |
+| `G4F_SANDBOX_BACKEND` | Shell sandbox backend: `boxlite` runs `shell_execute` in a BoxLite micro-VM (optional `g4f[boxlite]` extra, KVM/Hypervisor.framework, workspace mounted at `/workspace`); any other value — including the Rust launcher's container-engine names — or any BoxLite failure falls back to the local hardened subprocess executor (`backend_fallback` in the result) | local executor | `g4f/mcp/sandbox.py`, Rust launcher |
+| `G4F_BOXLITE_IMAGE` | OCI image for the BoxLite sandbox box | `python:slim` | `g4f/mcp/sandbox.py` |
+| `BOXLITE_TELEMETRY` | BoxLite usage reporting; g4f defaults it to `off` before importing `boxlite` unless already set | `off` (set by g4f) | `g4f/mcp/sandbox.py` |
 | `G4F_MCP_BROWSER_IDLE_TIMEOUT` | Seconds the MCP browser tools keep their shared CDP tab open (`0` disables auto-close; invalid/negative/`nan`/`inf` fall back to the default) | `300` | `g4f/mcp/tools.py` |
 | `G4F_MOBILE_MCP` | `1`/`true`/`yes`/`on`: bridge the Android app's native MobileActions MCP server (set by the app) | off | `g4f/mcp/mobile.py`, `g4f/gui/server/mobile_bootstrap.py` |
 | `G4F_MOBILE_MCP_URL` | Endpoint of that native MCP server | `http://127.0.0.1:1338/mcp` | `g4f/mcp/mobile.py`, `g4f/gui/server/mobile_bootstrap.py` |
@@ -126,7 +136,6 @@ default-on feature. The tables note which is which.
 | `G4F_AGENT_ACTIVITY_WINDOW` | Seconds a background session may stay quiet before consumers stop waiting | `300` | `g4f/Provider/free/AgentTools.py` |
 | `G4F_AGENT_ORIGIN` | Origin string recorded on background agent sessions | — | `g4f/Provider/free/AgentTools.py` |
 | `G4F_SERVER` | g4f server URL for `g4f harness` | `http://localhost:1337` | `g4f/harness.py` |
-| `G4F_HARNESS_TOOLS` | Default `--tools` mode for `g4f harness` (`g4f`, `sandbox` or `native`) | `g4f` | `g4f/harness.py` |
 
 Sandbox detection also treats the *presence* of `container`,
 `KUBERNETES_SERVICE_HOST`, `SNAP`, `SNAP_NAME` or `FLATPAK_ID` as a sandbox
@@ -143,7 +152,7 @@ has auth-gated models, or has a `login_url`. `<PARENT>` is the provider's
 `parent` attribute (or class name) upper-cased, so e.g. `GROQ_API_KEY`,
 `OPENROUTER_API_KEY`, `NVIDIA_API_KEY`, `HUGGINGFACE_API_KEY`,
 `POLLINATIONS_API_KEY`, `DEEPINFRA_API_KEY`, `TOGETHER_API_KEY`,
-`CHEAPERINFERENCE_API_KEY`, `APIROUTE_API_KEY`, `ORCAROUTER_API_KEY`,
+`CHEAPERINFERENCE_API_KEY`, `APIROUTE_API_KEY`, `AINESTRACLOUD_API_KEY`, `ORCAROUTER_API_KEY`,
 `REQUESTY_API_KEY`, `BLAZEAPI_API_KEY`, `AIHUBMIX_API_KEY`,
 `ZENMUX_API_KEY`, `VOIDAI_API_KEY`, `MUSE_API_KEY`
 (the Muse provider also falls back to Meta's documented `MODEL_API_KEY`),
@@ -232,8 +241,8 @@ time by the domain router (see sandbox section).
 | `OPENCODE_CLI_PATH` | Path to the `opencode` CLI (OpenCodeFree provider) | `opencode` on `PATH`, else `~/.opencode/bin/opencode` | `g4f/Provider/local/OpenCodeFree.py` |
 | `OPENCODE_CONFIG_CONTENT` | JSON merged into the opencode CLI config passed to the subprocess | built-in config | `g4f/Provider/local/OpenCodeFree.py` |
 | `G4F_LLAMA` | `0` skips building llama-server in the Android prepare script | build | `projects/android/prepare_llama.py` |
-| `G4F_CMD_PROVIDER` | Provider `g4f cmd` asks for the command (`--provider` wins) | `Local` | `g4f/cli/cmd.py` |
-| `G4F_CMD_MODEL` | Model `g4f cmd` asks (`--model` wins) | Llama 3.2 3B for `Local`, else the provider default | `g4f/cli/cmd.py` |
+| `G4F_CMD_PROVIDER` | Provider `g4f cmd` / `g4f agent` asks (`--provider` wins) | `Local` | `g4f/cli/cmd.py`, `g4f/cli/agent.py` |
+| `G4F_CMD_MODEL` | Model `g4f cmd` / `g4f agent` asks (`--model` wins) | Llama 3.2 3B for `Local`, else the provider default | `g4f/cli/cmd.py`, `g4f/cli/agent.py` |
 
 ## Sandbox / domain routing / desktop
 
@@ -242,9 +251,9 @@ time by the domain router (see sandbox section).
 | `G4F_DOMAIN_ROUTER` | `0`/`false`/`no`/`off` disables `<app>.g4f.local` host routing | on | `g4f/api/domain_router.py` |
 | `G4F_DOMAIN_SUFFIX` | Host-routing suffix | `g4f.local` | `g4f/api/domain_router.py` |
 | `G4F_DOMAIN_AUTOSTART` | `0`/`false`/`no`/`off` disables installing/starting a routed app on demand via `sandbox-cli` | on | `g4f/api/sandbox_apps.py` |
-| `G4F_VNC_PORT` | VNC server TCP port; setting it enables the `/desktop` noVNC relay | — (relay off) | `g4f/api/vnc_relay.py` |
-| `G4F_VNC_HOST` | VNC server host | `127.0.0.1` | `g4f/api/vnc_relay.py` |
-| `G4F_NOVNC_DIR` | Directory with the noVNC web client | `/usr/share/novnc` | `g4f/api/vnc_relay.py` |
+| `G4F_VNC_PORT` | VNC server TCP port; setting it enables the `/desktop` noVNC relay | — (relay off) | `g4f/api/vnc_relay.py`, `g4f/cli/agent.py` |
+| `G4F_VNC_HOST` | VNC server host | `127.0.0.1` | `g4f/api/vnc_relay.py`, `g4f/cli/agent.py` |
+| `G4F_NOVNC_DIR` | Directory with the noVNC web client | `/usr/share/novnc` | `g4f/api/vnc_relay.py`, `g4f/cli/agent.py` |
 | `DISPLAY` | Presence check: auto-started GUI apps open in a desktop terminal only when an X display exists | — | `g4f/api/sandbox_apps.py` |
 | `SANDBOX_BIND_ADDR` | Interface the sandbox desktop/API ports are published on | `127.0.0.1` | `bin/start-sandbox-desktop.sh`, Rust launcher |
 | `SANDBOX_BLOCK_LOCAL_NETWORK` | `0` disables the sandbox egress filter for local networks | `1` (filter on) | `bin/sandbox-entrypoint.sh`, `bin/sandbox-firewall.sh`, Rust launcher |
@@ -256,13 +265,19 @@ time by the domain router (see sandbox section).
 | `G4F_APP_DIR` | App directory mounted into the sandbox | repo root | `bin/start-sandbox-desktop.sh`, Rust launcher |
 | `G4F_INSTALL_LOCAL` | `1` installs the local checkout into the sandbox instead of the published build | `0` | `bin/start-sandbox-desktop.sh` |
 | `G4F_DESKTOP_APP` | App the sandbox entrypoint opens on the desktop at startup | — | `bin/sandbox-entrypoint.sh` |
-| `G4F_WALLPAPER` | `0` skips setting the desktop wallpaper | `1` | `bin/sandbox-entrypoint.sh` |
+| `G4F_WALLPAPER` | `1` opens the animated g4f wallpaper when the desktop starts | `0` | `bin/sandbox-entrypoint.sh` |
 | `G4F_DESKTOP_PACKAGES` | Packages `bin/install-desktop.sh` installs | built-in list | `bin/install-desktop.sh` |
+| `G4F_DESKTOP_BINARIES` | Executables that must exist after the desktop install (space-separated) | built-in desktop list | `bin/install-desktop.sh`, `projects/android/app/src/main/assets/container/scripts/provision-desktop.sh` |
 | `G4F_DESKTOP_REPAIR` | `1` repairs an existing desktop install | `0` | `bin/install-desktop.sh` |
 | `G4F_DESKTOP_NOVNC_ASSETS` | Directory with noVNC assets for the desktop install | — | `bin/install-desktop.sh` |
 | `G4F_DESKTOP_UPDATE_ATTEMPTS` | apt update attempts during desktop install | `3` | `bin/install-desktop.sh` |
 | `G4F_DESKTOP_INSTALL_ATTEMPTS` | apt install attempts during desktop install | `2` | `bin/install-desktop.sh` |
 | `G4F_DESKTOP_LOG_PREFIX` | Log line prefix of the desktop installer | `[g4f-desktop]` | `bin/install-desktop.sh` |
+| `G4F_DESKTOP_LOCK_FILE` | Provisioning flock serializing desktop/base installs | `/var/lock/g4f-provision.lock` | `bin/install-desktop.sh` |
+| `G4F_DESKTOP_ETC_DIR` | Account database directory (tests) | `/etc` | `bin/install-desktop.sh` |
+| `G4F_DESKTOP_VAR_DIR` | dpkg/apt state root (tests) | `/var` | `bin/install-desktop.sh` |
+| `G4F_DESKTOP_RETRY_SLEEP` | Seconds between desktop install retries | `5` | `bin/install-desktop.sh` |
+| `G4F_DESKTOP_ACCOUNT_LOCK_WAIT` | Seconds to wait for a live account-lock holder before clearing it as stale | `5` | `bin/install-desktop.sh` |
 | `G4F_SANDBOX_DISPLAY` | X display of the Polli sandbox bootstrap | `:1` | `bin/polli-sandbox-bootstrap.sh` |
 | `G4F_SANDBOX_VNC_PORT` | VNC port of the Polli sandbox bootstrap | `5900` | `bin/polli-sandbox-bootstrap.sh` |
 | `G4F_SANDBOX_API_PORT` | API port of the Polli sandbox bootstrap | `8080` | `bin/polli-sandbox-bootstrap.sh` |
@@ -308,7 +323,6 @@ Settings file, which wins over the shared `G4F_MODEL`/`G4F_PROVIDER`/
 | `G4F_SANDBOX_MITM_DIR` | mitmproxy CA/state directory for the sandbox proxy | `~/.config/g4f-sandbox/mitmproxy` | `bin/sandbox-cli` |
 | `G4F_SANDBOX_SETTINGS_BIN` | Path of the `sandbox-settings` editor script | next to `sandbox-cli`, else `PATH` | `bin/sandbox-cli` |
 | `G4F_API_BASE_URL` | g4f API base URL (with `/v1`) the launchers point tools at | detected `http://127.0.0.1:{8080,9090}/v1`, else `http://127.0.0.1:8080/v1` | `bin/sandbox-cli`, `bin/sandbox-settings` |
-| `G4F_OPENCODE_TOOLS` | OpenCode tool mode: `g4f` (server MCP), `sandbox` (server `/mcp`) or `native` (OpenCode's own tools) | `g4f` | `bin/sandbox-cli` |
 | `G4F_BIN_DIR` | Directory whose commands make up the container command inventory | `/g4f-bin` | `bin/sandbox-cli` |
 | `G4F_DOCS_DIR` | Cache directory of the `sandbox-docs` page renderer | `~/.cache/g4f-docs` | `bin/sandbox-docs` |
 | `G4F_DOCS_TTL` | Seconds before a cached docs page is fetched again (`0` always refreshes) | `86400` | `bin/sandbox-docs` |
@@ -358,16 +372,19 @@ and `G4F_MEDIA_PROVIDER` are documented above.
 
 | Variable | Purpose | Default | Read in |
 | --- | --- | --- | --- |
+| `G4F_SPEECH_ENGINE` | Speech recognition for audio files and videos: `whisper` (local, needs `faster-whisper`), `google` (sends the audio to Google) or `none` | `whisper` if installed, else `google` | `g4f/tools/markitdown/speech.py` |
+| `G4F_WHISPER_MODEL` | Model for `faster-whisper` | `base` | `g4f/tools/markitdown/speech.py` |
+| `GOOGLE_SPEECH_API_KEY` | Own key for the Google speech service | public Chromium key | `g4f/tools/markitdown/speech.py` |
 | `ANONDROP_URL` | AnonDrop base URL | `https://anondrop.io` | `tools/anondrop.py` |
 | `ANONDROP_KEY` | AnonDrop account key (explicit argument wins, then this, then the key file) | key file | `tools/anondrop.py` |
 | `ANONDROP_KEY_FILE` | Path of the stored AnonDrop account key | `$XDG_CONFIG_HOME/anondrop/key` or `~/.config/anondrop/key` | `tools/anondrop.py` |
 | `XDG_CONFIG_HOME` | Config home for the AnonDrop key file | `~/.config` | `tools/anondrop.py` |
 | `APPDATA` | Windows config-dir base when `~/.g4f` does not exist | `~/AppData/Roaming` | `g4f/config.py` |
-| `G4F_DEBUG` | Any value: debug output in the Rust bridge's Python worker | off | `rust/crates/g4f-bridge/python/g4f_bridge_worker.py` |
+| `G4F_DEBUG` | `1`/`true`/`yes`/`on`: debug logging for the API/GUI server (same as `--debug`, incl. uvicorn log level); any value: debug output in the Rust bridge's Python worker. Colored logs: `FORCE_COLOR=1` forces, `NO_COLOR` disables, otherwise TTY detection | off | `g4f/api/__init__.py`, `rust/crates/g4f-bridge/python/g4f_bridge_worker.py` |
 | `G4F_BRIDGE_BENCH` | Any value: enables the bridge worker's `bench_stream` op | off | `rust/crates/g4f-bridge/python/g4f_bridge_worker.py` |
 | `G4F_TEST_WORKERS` | pytest-xdist worker count for the unit-test runner | `auto` | `etc/unittest/run.py` |
 | `G4F_LIVE` | Any value: enables the live update script (git fetch/reset/pull) | off (exits) | `etc/tool/update.py` |
-| `EDITOR` | Editor for the commit helper | `vim` | `etc/tool/commit.py` |
+| `EDITOR` | Editor for the commit helper | `vim` | `tools/commit.py` |
 | `GITHUB_REPOSITORY` | Repository for the copilot helper | — | `etc/tool/copilot.py` |
 | `FOFA_TOKEN` | FOFA API token for the Ollama-parser tool | — | `etc/tool/fofa_ollama_parser.py` |
 | `DEEPSEEK_API_KEY` | Key for the manual DeepSeek tools test script (also matches the dynamic `<PROVIDER>_API_KEY` pattern) | — | `etc/testing/test_deepseek_tools_simple.py` |
@@ -458,3 +475,14 @@ environment variables; it *sets* `G4F_CONTAINER`, `G4F_WEBVIEW_*`,
   `--help` text but never read (only the `--max-allocations` flag works).
   Every variable in `example.env` is live: the provider keys resolve
   through the dynamic `<PROVIDER>_API_KEY` lookup described above.
+
+
+## Sandbox executor and provider health
+
+| Variable | Meaning | Default | Read in |
+|---|---|---|---|
+| `G4F_SANDBOX_ALLOW_NETWORK` | `0` forbids network access in the sandbox executor (proxy blackhole, plus `unshare -rn` network namespace where available) | allowed | `g4f/mcp/sandbox.py` |
+| `G4F_SANDBOX_CPU_SECONDS` | CPU-time limit (`RLIMIT_CPU`) per sandbox command, clamped to 1–300 | `35` | `g4f/mcp/sandbox.py` |
+| `G4F_SANDBOX_MAX_OUTPUT_BYTES` | Cap on captured stdout/stderr per sandbox command, clamped to 256–1000000 | `40000` | `g4f/mcp/sandbox.py` |
+| `G4F_SANDBOX_MEMORY_MB` | Address-space limit (`RLIMIT_AS`) per sandbox command in MiB, clamped to 32–8192 | `512` | `g4f/mcp/sandbox.py` |
+| `G4F_SANDBOX_UNSHARE` | `0` disables the `unshare -rn` network-namespace isolation probe/use | enabled | `g4f/mcp/sandbox.py` |

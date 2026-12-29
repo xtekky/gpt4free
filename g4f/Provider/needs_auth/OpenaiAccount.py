@@ -14,6 +14,7 @@ from typing import Any, Optional, AsyncIterator, Iterator, cast
 
 from ...typing import AsyncResult, Messages
 from ...requests import StreamSession, has_cdp
+from ...requests.login_lock import browser_login
 from ...requests.raise_for_status import raise_for_status
 from ...errors import MissingAuthError, NoValidHarFileError
 from ...cookies import get_cookies_dir
@@ -218,9 +219,8 @@ class OpenaiAccount(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixi
         cls, **kwargs: Any
     ) -> dict[str, Any]:
         """List the models the account can use (backend-api/models)."""
-        auth = cls._explicit_auth(kwargs) or cls.get_auth_result()
         async with StreamSession(
-            cookies=auth.cookies, headers=cls._create_headers(auth), impersonate="chrome"
+            impersonate="chrome"
         ) as session:
             async with session.get(f"{cls.url}/backend-api/models") as response:
                 await raise_for_status(response)
@@ -652,6 +652,7 @@ class OpenaiAccount(AccessTokenAuthMixin, AsyncAuthedProvider, ProviderModelMixi
         return cls._create_auth_result(headers, cookies)
 
     @classmethod
+    @browser_login
     async def _read_cdp(cls, proxy: Optional[str] = None) -> AuthResult:
         """Capture the session credentials from a live browser via CDP.
 

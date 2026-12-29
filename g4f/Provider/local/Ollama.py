@@ -10,6 +10,7 @@ from pathlib import Path
 
 from ..template import OpenaiTemplate
 from ...requests import StreamSession, raise_for_status
+from ...requests.login_lock import browser_login
 from ...cookies import get_cookies, get_cookies_dir, set_cookies
 from ...typing import AsyncResult, Messages
 from ...config import AppConfig
@@ -79,6 +80,7 @@ class Ollama(OpenaiTemplate):
     default_reasoning_effort = False
 
     @classmethod
+    @browser_login
     async def login(cls, proxy: Optional[str] = None, timeout: int = 300) -> dict[str, Any]:
         """Log in to the ollama.com account in the CDP browser.
 

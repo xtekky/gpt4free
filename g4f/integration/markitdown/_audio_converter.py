@@ -3,7 +3,7 @@ from typing import Optional, Any, BinaryIO
 from markitdown.converters._exiftool import exiftool_metadata
 from markitdown._base_converter import DocumentConverter, DocumentConverterResult
 from markitdown._stream_info import StreamInfo
-from markitdown._exceptions import MissingDependencyException
+from ...tools.markitdown.base import MissingDependencyException
 
 from ._transcribe_audio import transcribe_audio
 
@@ -26,7 +26,7 @@ ACCEPTED_FILE_EXTENSIONS = [
 
 class AudioConverter(DocumentConverter):
     """
-    Converts audio files to markdown via extraction of metadata (if `exiftool` is installed), and speech transcription (if `speech_recognition` is installed).
+    Converts audio files to markdown via extraction of metadata (if `exiftool` is installed), and speech transcription (see `g4f.tools.markitdown.speech`).
     """
 
     def accepts(

@@ -34,6 +34,7 @@ from ...providers.response import (
 from ...requests.raise_for_status import raise_for_status
 from ...requests.aiohttp import get_connector
 from ...requests import get_nodriver
+from ...requests.login_lock import browser_login
 from ...image.copy_images import get_filename, get_media_dir, ensure_media_dir
 from ...errors import (
     MissingAuthError,
@@ -52,6 +53,7 @@ from ..helper import (
     get_cookies_async,
     get_last_user_message,
 )
+from .gemini_speech import stream_speech
 from .gemini_utils import (
     ACCOUNT_STATUS_AVAILABLE,
     ACCOUNT_STATUS_UNAUTHENTICATED,
@@ -367,7 +369,7 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
     models = [*models, *MODEL_ALIASES]
     model_aliases: Optional[dict[str, Union[str, list[str]]]] = {**MODEL_ALIASES}
 
-    synthesize_content_type = "audio/vnd.wav"
+    synthesize_content_type = "audio/mpeg"
 
     _cookies: Optional[Cookies] = None
     _snlm0e: Optional[str] = None
@@ -513,6 +515,7 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
             debug.error(f"Gemini: failed to persist cookies: {e}")
 
     @classmethod
+    @browser_login
     async def _login_via_cdp(cls, proxy: Optional[str] = None, timeout: int = 300) -> Cookies:
         """Ask the user to log in with Google in the CDP browser.
 
@@ -820,12 +823,23 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
         model = model or cls.default_model
         if audio is not None or model == "gemini-audio":
             prompt = format_media_prompt(messages, prompt)
-            filename = get_filename(["gemini"], prompt, ".ogx", prompt)
+            filename = get_filename(["gemini"], prompt, ".mp3", prompt)
             ensure_media_dir()
             path = os.path.join(get_media_dir(), filename)
-            with open(path, "wb") as f:
-                async for chunk in cls.synthesize({"text": prompt}, proxy):
-                    f.write(chunk)
+            options = audio or {}
+            params = {
+                "text": prompt,
+                "voice": options.get("voice"),
+                "language": options.get("language") or language,
+            }
+            try:
+                with open(path, "wb") as f:
+                    async for chunk in cls.synthesize(params, proxy):
+                        f.write(chunk)
+            except BaseException:
+                # Leave no empty or cut off file behind.
+                Path(path).unlink(missing_ok=True)
+                raise
             yield AudioResponse(f"/media/{filename}", text=prompt)
             return
         if expanded_thinking is not None:
@@ -1342,45 +1356,14 @@ class Gemini(AsyncGeneratorProvider, ProviderModelMixin):
 
     @classmethod
     async def synthesize(cls, params: dict[str, Any], proxy: Optional[str] = None) -> AsyncIterator[bytes]:
-        if "text" not in params:
-            raise ValueError("Missing parameter text")
-        async with ClientSession(
-            cookies=cls._cookies,
-            headers=REQUEST_HEADERS,
-            connector=get_connector(proxy=proxy),
-            **RESPONSE_HEADER_LIMITS,
-        ) as session:
-            if not cls._snlm0e:
-                await cls.fetch_snlm0e(session, cls._cookies) if cls._cookies else None
-            inner_data = json.dumps([None, params["text"], "en-US", None, 2])
-            async with session.post(
-                "https://gemini.google.com/_/BardChatUi/data/batchexecute",
-                data={
-                    "f.req": json.dumps([[["XqA3Ic", inner_data, None, "generic"]]]),
-                    "at": cls._snlm0e,
-                },
-                params={
-                    "rpcids": "XqA3Ic",
-                    "source-path": "/app/2704fb4aafcca926",
-                    "bl": "boq_assistant-bard-web-server_20241119.00_p1",
-                    "f.sid": "" if cls._sid is None else cls._sid,
-                    "hl": "de",
-                    "_reqid": random.randint(1111, 9999),
-                    "rt": "c",
-                },
-                allow_redirects=False,
-            ) as response:
-                if cls._cookies:
-                    cls._remember_response_cookies(cls._cookies, response)
-                redirect_error = cls._auth_redirect_error(response)
-                if redirect_error is not None:
-                    raise redirect_error
-                await raise_for_status(response)
-                iter_base64_response = iter_filter_base64(
-                    response.content.iter_chunked(1024)
-                )
-                async for chunk in iter_base64_decode(iter_base64_response):
-                    yield chunk
+        """Stream MP3 audio. *params*: text and optionally voice and language."""
+        async for chunk in stream_speech(
+            params.get("text") or "",
+            language=params.get("language"),
+            voice=params.get("voice"),
+            proxy=proxy,
+        ):
+            yield chunk
 
     @classmethod
     def build_request(
@@ -1844,48 +1827,6 @@ class Conversation(JsonConversation):
         self.model = model
         self.turn_index = turn_index
         self.temporary = temporary
-
-
-async def iter_filter_base64(chunks: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
-    search_for = b'[["wrb.fr","XqA3Ic","[\\"'
-    end_with = b"\\"
-    buffer = b""
-    is_started = False
-    async for chunk in chunks:
-        buffer += chunk
-        if not is_started:
-            marker_index = buffer.find(search_for)
-            if marker_index < 0:
-                buffer = buffer[-(len(search_for) - 1) :]
-                continue
-            is_started = True
-            buffer = buffer[marker_index + len(search_for) :]
-        end_index = buffer.find(end_with)
-        if end_index >= 0:
-            if end_index:
-                yield buffer[:end_index]
-            return
-        if buffer:
-            yield buffer
-            buffer = b""
-    if not is_started:
-        raise ResponseError("Gemini audio response did not contain audio data")
-
-
-async def iter_base64_decode(chunks: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
-    buffer = b""
-    async for chunk in chunks:
-        chunk = buffer + chunk
-        rest = len(chunk) % 4
-        if rest:
-            buffer = chunk[-rest:]
-            chunk = chunk[:-rest]
-        else:
-            buffer = b""
-        if chunk:
-            yield base64.b64decode(chunk)
-    if buffer:
-        yield base64.b64decode(buffer + (-len(buffer) % 4) * b"=")
 
 
 async def rotate_1psidts(

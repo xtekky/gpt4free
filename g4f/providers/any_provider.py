@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import inspect
 import os
 import re
@@ -10,8 +9,9 @@ from ..image import is_data_an_audio
 from ..providers.retry_provider import IterListProvider, RotatedProvider
 from ..providers.config_provider import RouterConfig, ConfigModelProvider
 from ..providers.provider_router import ProviderRouter
+from ..providers.helper import _has_image_in_messages
 from ..errors import ModelNotFoundError, RetryProviderError
-from ..Provider import ProviderLoader, ProviderUtils, G4FSpace
+from ..Provider import ProviderLoader, ProviderUtils
 from .base_provider import (
     AsyncGeneratorProvider,
     ProviderModelMixin,
@@ -115,19 +115,24 @@ class AnyModelProviderMixin(ProviderModelMixin):
     video_models = video_models
     models_count = models_count
     models = list(model_map.keys())
-    model_map: dict[str, dict[str, str]] = model_map
+    # Values are a model name or, for alias-list providers
+    # (CohereForAI_C4AI_Command), a list of names to choose from.
+    # Annotating dict[str, str] made pyaot's Any-conversion check
+    # raise "expected str, got 'list'" on the native binary.
+    model_map: dict[str, dict[str, Any]] = model_map
     model_aliases = model_aliases
     parents: dict[str, list[str]] = parents
 
     @classmethod
     def extend_ignored(cls, ignored: list[str]) -> list[str]:
         """Extend the ignored list with parent providers."""
-        for ignored_provider in ignored:
-            if ignored_provider in parents:
-                ignored.extend(
-                    child for child in parents[ignored_provider] if child not in ignored
-                )
-        return ignored
+        extended = list(ignored)
+        # Iterates the growing list: a child can be a parent itself.
+        for ignored_provider in extended:
+            for child in parents.get(ignored_provider, ()):
+                if child not in extended:
+                    extended.append(child)
+        return extended
 
     @classmethod
     async def get_models(  # type: ignore[override]  # async: callers await it
@@ -321,9 +326,7 @@ class AnyModelProviderMixin(ProviderModelMixin):
                             if alias in cls.model_map:
                                 cls.model_map[alias].update({provider.__name__: model_name})
             except Exception as e:
-                debug.error(
-                    f"Error getting models for provider {provider.__name__}:", e
-                )
+                debug.error(f"Error getting models for provider {provider_name}:", e)
                 continue
 
         # Process audio providers
@@ -500,7 +503,7 @@ class DefaultProvider(AsyncGeneratorProvider, AnyModelProviderMixin):
         is_auto = not model or model == cls.default_model or model == "default"
         if is_auto:
             model = ""
-            has_image = False
+            has_image = _has_image_in_messages(messages)
             has_audio = False
             if not has_audio and media is not None:
                 for media_data, filename in media:
@@ -509,8 +512,9 @@ class DefaultProvider(AsyncGeneratorProvider, AnyModelProviderMixin):
                         has_audio = True
                         break
                     has_image = True
-            if "audio" in kwargs or "audio" in kwargs.get("modalities", []):
-                if kwargs.get("audio", {}).get("language") is None:
+            audio = kwargs.get("audio")
+            if audio is not None or "audio" in (kwargs.get("modalities") or ()):
+                if (audio or {}).get("language") is None:
                     providers = [
                         ProviderLoader.from_name("PollinationsAudio"),
                         ProviderLoader.from_name("OpenAIFM"),
@@ -600,8 +604,9 @@ class DefaultProvider(AsyncGeneratorProvider, AnyModelProviderMixin):
                         if model not in aliases:
                             provider_cls.model_aliases = {**aliases, model: alias}
                         providers.append(provider_cls)
-                    except KeyError:
-                        pass
+                    except (KeyError, ImportError) as e:
+                        # E.g. an optional package of that provider is missing.
+                        debug.log(f"{cls.__name__}: skipping {provider_name}: {e}")
             # The map is generated at import time and cannot know the model
             # catalogue of keyed gateways (Anthropic, APIRoute, xAI, ...).
             # Probe configured/static providers for an additional match.
@@ -632,7 +637,7 @@ class DefaultProvider(AsyncGeneratorProvider, AnyModelProviderMixin):
             api_key=api_key,
             ignored=ignored,
         )
-        g4f_space: Any = G4FSpace
+        g4f_space: Any = ProviderLoader.from_name("G4FSpace")
 
         if len(providers) == 0 and cls.add_g4f_space:
             async for chunk in g4f_space.create_async_generator(
@@ -648,6 +653,25 @@ class DefaultProvider(AsyncGeneratorProvider, AnyModelProviderMixin):
         debug.log(
             f"{cls.__name__}: Using providers: {[provider.__name__ for provider in providers]} for model '{run_model}'"
         )
+        if debug.logging:
+            # Why this order: health score per provider in try order
+            # (full explanation: GET /v1/models/{model}/fallback).
+            from .provider_health import ProviderHealth
+            from .retry_provider import ProviderCircuitBreaker
+
+            debug.log(
+                f"{cls.__name__}: Fallback order by health: "
+                + ", ".join(
+                    f"{provider.__name__}="
+                    f"{ProviderHealth.score(provider.__name__):.0f}"
+                    + (
+                        ""
+                        if ProviderCircuitBreaker.is_available(provider.__name__)
+                        else " (cooldown)"
+                    )
+                    for provider in providers
+                )
+            )
 
         try:
             async for chunk in RotatedProvider(providers, False).create_async_generator(
@@ -675,6 +699,8 @@ class AnyProvider(DefaultProvider):
 
 # Clean model names function
 def clean_name(name: str) -> str:
+    if not isinstance(name, str):
+        return ""
     name = name.split("/")[-1].split(":")[0].lower()
     # Date patterns
     name = re.sub(r"-\d{4}-\d{2}-\d{2}", "", name)

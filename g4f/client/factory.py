@@ -209,7 +209,13 @@ class AbstractClientFactory:
                 api_key = AppConfig.g4f_api_key
             provider = create_custom_provider(base_url, api_key, name=name, **kwargs)
             provider.backup_url = base_url
-        elif provider in ProviderUtils.convert:
+        elif provider in ProviderUtils.convert and not (
+            name == "G4FSpace" and provider == "default"
+        ):
+            # "default" is the AnyProvider alias in convert, but for
+            # G4FSpace it is the live-registry key of the g4f.space
+            # endpoint (see the fallback registry above); resolving it
+            # through convert would return AnyProvider itself.
             provider = ProviderUtils.convert[provider]
         else:
             if not cls._live_providers:

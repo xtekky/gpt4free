@@ -12,7 +12,7 @@ import asyncio
 # Optional dependencies using the new 'ddgs' package name
 try:
     from ddgs import DDGS as DDGSClient
-    from bs4 import BeautifulSoup
+    from bs4 import BeautifulSoup, Tag
 
     has_requirements = True
 except ImportError:
@@ -35,7 +35,7 @@ def scrape_text(
     """
     Parses the provided HTML and yields text fragments.
     """
-    soup = BeautifulSoup(html, "html.parser")
+    soup: Tag = BeautifulSoup(html, "html.parser")
     for selector in [
         "main",
         ".main-content-wrapper",
@@ -67,7 +67,7 @@ def scrape_text(
             if image:
                 title = str(element.get("title", element.text))
                 if title:
-                    yield f"!{format_link(image['src'], title)}\n"
+                    yield f"!{format_link(str(image['src']), title)}\n"
                     if max_words is not None:
                         max_words -= 10
                     count_images -= 1
@@ -90,7 +90,7 @@ def scrape_text(
     if add_source:
         canonical_link = soup.find("link", rel="canonical")
         if canonical_link and "href" in canonical_link.attrs:
-            link = canonical_link["href"]
+            link = str(canonical_link["href"])
             domain = urlparse(link).netloc
             yield f"\nSource: [{domain}]({link})"
 
