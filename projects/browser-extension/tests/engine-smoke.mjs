@@ -189,9 +189,9 @@ try {
     const chat = (content, overrides = {}) => options.evaluate((content, overrides) => new Promise((resolve) => {
       const streamId = String(Math.random());
       const port = chrome.runtime.connect({ name: `g4f:${streamId}` });
-      let pieces = 0, text = "";
+      let pieces = 0, text = "", first = 0;
       port.onMessage.addListener((msg) => {
-        if (msg.type === "g4f:stream:chunk") { pieces++; text = msg.full; } else resolve({ pieces, text, error: msg.error });
+        if (msg.type === "g4f:stream:chunk") { pieces++; text = msg.full; first ||= Date.now(); } else resolve({ pieces, text, error: msg.error, streamed: Date.now() - first });
       });
       chrome.runtime.sendMessage({ type: "g4f:chat", streamId, messages: [{ role: "user", content }], overrides });
     }), content, overrides);
@@ -200,6 +200,7 @@ try {
       assert.equal(answer.error, undefined);
       assert.equal(answer.text.trim(), "echo one two wörld");
       assert.ok(answer.pieces >= 3);
+      assert.ok(answer.streamed >= 200, `all pieces came within ${answer.streamed} ms`); // sent over 400 ms
     });
     await check("the log terminal shows server and requests in color", async () => {
       const logs = await browser.newPage();
