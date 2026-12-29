@@ -2,7 +2,7 @@
 
 The Android app has two modes:
 
-1. **Container mode** (default launcher): a rootless Debian 12 environment runs
+1. **Container mode** (default launcher): a rootless Debian 13 environment runs
    gpt4free under PRoot. An in-app terminal controls shell, API and desktop
    sessions. XFCE is installed only if the user opts in.
 2. **Classic mode**: the original Chaquopy-powered chat WebView from
@@ -26,9 +26,9 @@ filesDir/
     │   ├── pyproject.toml
     │   └── README.md
     ├── bin/                # repo bin commands + Linux g4f-go, bound at /g4f-bin
-    ├── downloads/          # verified .deb, rootfs and v3 overlay archives
+    ├── downloads/          # verified .deb, rootfs and v4 overlay archives
     ├── resolv.conf         # bind-mounted at /etc/resolv.conf in every session
-    ├── rootfs/             # Debian 12 bookworm filesystem
+    ├── rootfs/             # Debian 13 trixie filesystem
     ├── runtime/            # libtalloc.so.2 and libandroid-shmem.so for PRoot
     │   └── lib/
     ├── tmp/                # PRoot scratch directory (PROOT_TMP_DIR)
@@ -41,7 +41,7 @@ filesDir/
 
 `assets/container/catalog.json` pins every remote artifact by SHA-256. A
 checksum mismatch aborts installation; no unsigned or floating binary is used.
-`g4f.prebuilt_build` describes a v3 overlay that is generated at build time by
+`g4f.prebuilt_build` describes a v4 overlay that is generated at build time by
 `projects/android/prepare_prebuilt.py`: it contains the CA store, the small apt
 packages (`ca-certificates`, `sudo`, `git`, `procps`, `nano`) and a ready
 g4f-go CPython runtime with the API extras. It deliberately has no
@@ -51,9 +51,19 @@ and Gradle copies it into the APK, so installation reads it through an
 `asset:` URL instead of downloading it; the pin records its ABI and a
 mismatched device falls back to setup provisioning. A fresh checkout therefore needs
 Docker/BuildKit (with QEMU for arm64) when building the APK, but the phone does
-not need a second multi-hundred-megabyte transfer. `g4f.desktop_prebuilt` can
-still pin an optional XFCE overlay, downloaded only when **Desktop** is
-checked. A single APK asset tree can hold only one architecture; the build
+not need a second multi-hundred-megabyte transfer. `g4f.desktop_prebuilt` is currently null: the old bookworm desktop overlay
+must not extract over trixie, so **Desktop** uses apt provisioning until a
+trixie desktop overlay is published and pinned here.
+`projects/android/prepare_desktop_prebuilt.py` builds that overlay (the
+desktop-package diff over rootfs + base packages, verified in-container:
+Debian 13, `Xvnc`/`startxfce4`, dpkg state, the `nova` user/group); the
+manual `desktop-overlay` job in `android.yml` builds it on a native arm64
+runner and uploads it as a workflow artifact. Publishing stays manual:
+upload `g4f-trixie-desktop-v1.tar.gz` to a GitHub release, then run the
+script with `--pin-release-tag <tag>` to pin URL/SHA-256/size and
+`desktop_prebuilt_abi` in `catalog.json`. It is deliberately not bundled
+in the APK — Desktop is opt-in, so only users who check it download it,
+and a mismatched-ABI device falls back to apt provisioning. A single APK asset tree can hold only one architecture; the build
 defaults to `arm64-v8a` and accepts `-PcontainerPythonAbi=x86_64` for x86
 builds. The same build task copies all repository `bin/` commands plus the
 Linux arm64 `g4f-go` binary into `container/bin`, which is bound at `/g4f-bin`
@@ -124,7 +134,7 @@ create its `/var/lib/dpkg/status-old` backup.
    extracted immediately; otherwise a setup session runs
    `provision-desktop.sh`. It delegates the apt work to the shared
    `install-desktop.sh`, which is also used by the Polli sandbox bootstrap.
-   At build time `prepare_novnc.py` unpacks pinned noVNC 1.6.0, layers the
+   At build time `prepare_novnc.py` unpacks pinned noVNC 1.7.0, layers the
    sandbox-desktop landing page/touch controls on top and runs
    `novnc-brand.sh`, so the APK carries a **complete g4f-branded client** —
    not just an overlay. The full tree replaces `/usr/share/novnc`, including
