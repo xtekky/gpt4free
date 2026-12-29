@@ -200,8 +200,6 @@ jobs:
                 path: projects/android/app/build/outputs/apk/release/*.apk
                 if-no-files-found: error
                 retention-days: 7
-
-
         # Manual only: builds the optional trixie desktop overlay
         # (prepare_desktop_prebuilt.py) on a native arm64 runner and uploads it
         # as a workflow artifact for the separate, human-approved release upload.
