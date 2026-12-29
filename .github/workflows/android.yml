@@ -217,6 +217,7 @@ jobs:
                 - name: Build desktop overlay
                   working-directory: projects/android
                   run: |
+                    pip install --user certifi
                     set -euo pipefail
                     python3 prepare_ca_bundle.py
                     python3 prepare_desktop_prebuilt.py --abi arm64-v8a
