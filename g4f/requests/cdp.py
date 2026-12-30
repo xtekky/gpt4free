@@ -2561,136 +2561,356 @@ return clickedTexts.join(', ');
     async def insert_text_and_submit(self, text: str = "") -> bool:
         """Insert text into the appropriate input field and submit it."""
 
-        js_code = """
-// Get the current URL's search parameters
-const params = new URLSearchParams(window.location.search || document.location.hash.substring(1));
-"""
-        if text:
-            js_code += f"""
-const searchQuery = {json.dumps(text)};"""
+        # Pull focus out of the browser address bar without stealing OS focus
+        # from offscreen desktop or Android WebView background windows.
+        if offscreen_window(getattr(self, "window", None), getattr(self, "headless", None)) or getattr(self, "_via_webview", False):
+            try:
+                await self.call("Emulation.setFocusEmulationEnabled", enabled=True)
+            except Exception:
+                pass
         else:
-            js_code += """
-const searchQuery = params.get('q');"""
+            try:
+                await self.call("Page.bringToFront")
+            except Exception:
+                pass
 
-        js_code += """
-// Enable Google AI Mode if the URL has the ai-mode parameter
-let googleAiModeButton = null;
-function enableGoogleAiMode() {
-    // Enable Google AI Mode if the URL has the ai-mode parameter
-    const aiMode = params.has('ai-mode');
-    if (aiMode) {
-        googleAiModeButton = Array.from(document.querySelectorAll("a, button")).filter(a => {
-            return a.textContent.endsWith("KI‑Modus") || a.textContent.endsWith("AI Mode");
-        }).pop();
-        googleAiModeButton ? googleAiModeButton.click() : null;
-        setTimeout(() => {
-            googleAiModeButton ? googleAiModeButton.click() : null;
-        }, 1000);
-        return !!googleAiModeButton;
-    }
-    return false;
-}
-enableGoogleAiMode();
+        query_init = (
+            f"const searchQuery = {json.dumps(text)};"
+            if text
+            else "const searchQuery = params.get('q') || '';"
+        )
 
-// Find the textarea
+        locate_js = f"""
+const params = new URLSearchParams(window.location.search || document.location.hash.substring(1));
+{query_init}
+
+let aiModeClicked = false;
+if (params.has('ai-mode')) {{
+    const googleAiModeButton = Array.from(document.querySelectorAll('a, button')).filter(a => {{
+        const label = a.textContent || '';
+        return label.endsWith('KI\\u2011Modus') || label.endsWith('AI Mode');
+    }}).pop();
+    if (googleAiModeButton) {{
+        googleAiModeButton.click();
+        aiModeClicked = true;
+        setTimeout(() => {{
+            googleAiModeButton.click();
+        }}, 1000);
+    }}
+}}
+
 const fieldSelectors = [
     'textarea[name="prompt"]',
     '[class^="MessageInput__TextArea--"]',
     '[placeholder="Type a message..."]',
-    '#chat-input', // # z.ai
-    '[contenteditable="true"]',
+    '#chat-input',
     '[placeholder="Message DeepSeek"]',
     '.message-input-textarea',
-    '[placeholder="Ask anything…"]', // arena.ai
-    '[placeholder="Ask Meta AI..."]', // meta.ai
-    '[placeholder="Ask anything..."]', // cloudflare
-    '[data-testid="textbox"]', // Flux HF
-    '[contenteditable="true"]', // copilot.microsoft.com
+    '[placeholder="Ask anything\\u2026"]',
+    '[placeholder="Ask Meta AI..."]',
+    '[placeholder="Ask anything..."]',
+    '[data-testid="textbox"]',
+    '[contenteditable="true"]',
+    'textarea',
 ];
-// Handle special cases for specific sites (like DeepSeek, Gemini, etc.)
-(function() {
-    if (!searchQuery) return;
 
-    const editor = document.querySelector(fieldSelectors.join(', '));
-    if (!editor) return;
+let editor = null;
+for (const selector of fieldSelectors) {{
+    for (const candidate of document.querySelectorAll(selector)) {{
+        if (candidate.disabled || candidate.readOnly || candidate.getAttribute('aria-disabled') === 'true') {{
+            continue;
+        }}
+        const style = window.getComputedStyle(candidate);
+        if (style.display === 'none' || style.visibility === 'hidden' || parseFloat(style.opacity) === 0) {{
+            continue;
+        }}
+        const rect = candidate.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {{
+            editor = candidate;
+            break;
+        }}
+    }}
+    if (editor) break;
+}}
 
-    // Focus the element first (some frameworks require this)
+if (!editor) {{
+    window.__g4fActiveComposer = null;
+    return {{ query: searchQuery, found: false, aiModeClicked }};
+}}
+
+window.__g4fActiveComposer = editor;
+const rect = editor.getBoundingClientRect();
+const x = Math.round(rect.left + rect.width / 2);
+const y = Math.round(rect.top + rect.height / 2);
+const topEl = document.elementFromPoint(x, y);
+const obscured = !(topEl && (topEl === editor || editor.contains(topEl) || topEl.contains(editor)));
+const tag = (editor.tagName || '').toUpperCase();
+const isContentEditable = Boolean(
+    editor.isContentEditable || editor.getAttribute('contenteditable') === 'true'
+);
+
+return {{
+    query: searchQuery,
+    found: true,
+    tag,
+    isContentEditable,
+    x,
+    y,
+    obscured,
+    aiModeClicked,
+}};
+"""
+
+        try:
+            info = await self.wrapped_js(locate_js)
+        except Exception as e:
+            debug.error("Failed to locate prompt input:", e)
+            return False
+
+        if not isinstance(info, dict):
+            return False
+
+        query = info.get("query") or ""
+        if not query:
+            return bool(info.get("aiModeClicked"))
+
+        if not info.get("found") or info.get("obscured"):
+            debug.log("Prompt input unavailable or obscured; skipping submit")
+            return False
+
+        # Click the composer center via real CDP mouse events so focus moves
+        # out of Chrome's omnibox into the page editor.
+        try:
+            await self.click(int(info["x"]), int(info["y"]))
+        except Exception as e:
+            debug.error("Failed to click prompt input:", e)
+            return False
+
+        tag = (info.get("tag") or "").upper()
+        is_form_input = tag in ("TEXTAREA", "INPUT")
+        expected_trimmed = query.strip()
+
+        if is_form_input:
+            set_value_js = f"""
+const editor = window.__g4fActiveComposer;
+if (!editor) return {{ ok: false }};
+if (document.activeElement !== editor) {{
     editor.focus();
-
-    // Use the document.execCommand approach
-    // This simulates real user typing and is the most likely way to trigger framework state
+}}
+const query = {json.dumps(query)};
+const proto = editor.tagName === 'INPUT'
+    ? window.HTMLInputElement.prototype
+    : window.HTMLTextAreaElement.prototype;
+const valueSetter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+if (valueSetter) {{
+    valueSetter.call(editor, query);
+}} else {{
+    editor.value = query;
+}}
+try {{
+    editor.dispatchEvent(new InputEvent('input', {{ bubbles: true, data: query, inputType: 'insertText' }}));
+}} catch (e) {{
+    editor.dispatchEvent(new Event('input', {{ bubbles: true }}));
+}}
+editor.dispatchEvent(new Event('change', {{ bubbles: true }}));
+const current = typeof editor.value === 'string' ? editor.value : '';
+return {{
+    ok: current.includes({json.dumps(expected_trimmed)}),
+    value: current,
+}};
+"""
+            try:
+                res = await self.wrapped_js(set_value_js)
+            except Exception as e:
+                debug.error("Failed to set prompt value:", e)
+                return False
+            if not (isinstance(res, dict) and res.get("ok")):
+                return False
+        else:
+            focus_and_select_js = """
+const editor = window.__g4fActiveComposer;
+if (!editor) return { focused: false };
+const active = document.activeElement;
+if (!active || (active !== editor && !editor.contains(active))) {
+    editor.focus();
+}
+const nowActive = document.activeElement;
+const focused = Boolean(
+    nowActive && (nowActive === editor || editor.contains(nowActive))
+);
+if (focused) {
     document.execCommand('selectAll', false, null);
-    document.execCommand('insertText', false, searchQuery);
+}
+return { focused };
+"""
+            try:
+                focus_res = await self.wrapped_js(focus_and_select_js)
+            except Exception as e:
+                debug.error("Failed to focus contenteditable composer:", e)
+                return False
+            if not (isinstance(focus_res, dict) and focus_res.get("focused")):
+                return False
 
-    // If that fails, force React/Vue state update
-    // This triggers the underlying setter that frameworks use
-    const nativeInputValueSetter = Object.getOwnPropertyDescriptor(
-        window.HTMLElement.prototype, 
-        'innerText'
-    ).set;
+            try:
+                await self.call("Input.insertText", text=query)
+            except Exception as e:
+                debug.log("CDP Input.insertText failed, will try execCommand fallback:", e)
 
-    nativeInputValueSetter.call(editor, searchQuery);
-    
-    // Dispatch events to notify the framework
-    editor.dispatchEvent(new Event('keyup', { bubbles: true }));
-    editor.dispatchEvent(new Event('input', { bubbles: true }));
-    editor.dispatchEvent(new Event('change', { bubbles: true }));
-})();
+            verify_js = f"""
+// verifyComposer
+const editor = window.__g4fActiveComposer;
+if (!editor) return {{ hasText: false }};
+const current = (editor.textContent || '').trim();
+return {{ hasText: Boolean(current && current.includes({json.dumps(expected_trimmed)})) }};
+"""
+            try:
+                verify_res = await self.wrapped_js(verify_js)
+            except Exception as e:
+                debug.error("Failed to verify composer text:", e)
+                return False
 
+            has_text = isinstance(verify_res, dict) and bool(verify_res.get("hasText"))
+            if not has_text:
+                fallback_insert_js = f"""
+const editor = window.__g4fActiveComposer;
+if (!editor) return {{ hasText: false }};
+editor.focus();
+document.execCommand('selectAll', false, null);
+document.execCommand('insertText', false, {json.dumps(query)});
+const current = (editor.textContent || '').trim();
+return {{ hasText: Boolean(current && current.includes({json.dumps(expected_trimmed)})) }};
+"""
+                try:
+                    fallback_res = await self.wrapped_js(fallback_insert_js)
+                except Exception as e:
+                    debug.error("Fallback execCommand insertText failed:", e)
+                    return False
+                has_text = isinstance(fallback_res, dict) and bool(fallback_res.get("hasText"))
 
-// Click the send / submit button if it exists
+            if not has_text:
+                return False
+
+        find_send_button_js = """
 const sendButtonSelectors = [
     '[data-send-label="Send message"]',
     '[class^="MessageInput__Submit--"]',
     '.send-button-container',
     '.send-button',
-    '#send-message-button', // z.ai
-    '[data-testid="chat-submit"]', // grok.com
-    '[aria-label="Send"]', // meta.ai
-    '#send-message-button', // z.ai
-    '[aria-label="Send message"]', // arena.ai / gemini.google.com
-    '[aria-label="Nachricht senden"]', // gemini.google.com
-    '[aria-label="Senden"]', // copilot.microsoft.com
+    '#send-message-button',
+    '[data-testid="chat-submit"]',
+    '[data-testid*="submit" i]',
+    '[data-testid*="send" i]',
+    'button[type="submit"]',
+    '[aria-label*="Send" i]',
+    '[aria-label*="Senden" i]',
+    '[aria-label*="Nachricht senden" i]',
+    '[aria-label*="Отправить" i]',
+    '[aria-label*="Enviar" i]',
+    '[aria-label*="Envoyer" i]',
+    '[aria-label*="Invia" i]',
+    '[aria-label*="发送" i]',
+    '[aria-label*="傳送" i]',
+    '[aria-label*="送信" i]',
+    '[aria-label*="보내기" i]',
+    '[aria-label*="전송" i]',
+    '[aria-label*="Wyślij" i]',
+    '[aria-label*="Gönder" i]',
+    '[style="width: fit-content;"] [role="button"]',
 ];
-const sendButton = document.querySelector(sendButtonSelectors.join(', '));
-setTimeout(() => {
-    // Search for new send button (copilot.microsoft.com)
-    const sendButton = document.querySelector(sendButtonSelectors.join(', '));
-    if (sendButton) {
-        sendButton.click();
-        setTimeout(() => {
-            sendButton.click();
-        }, 1000);
+
+const excludedRe = /\\b(feedback|attach|upload|voice|microphone|mic|dictat|stop|cancel|abort|share|copy|like|dislike|regenerate|edit|delete|close|dismiss|menu|settings|new\\s+chat)\\b|отзыв|прикреп|голос|микрофон|останов|отмен|подел/i;
+
+const seen = new Set();
+for (const selector of sendButtonSelectors) {
+    let matches;
+    try {
+        matches = document.querySelectorAll(selector);
+    } catch (e) {
+        continue;
     }
-}, 2000);
-
-// Click the send button on gemini.google.com
-const geminiSendButton = document.querySelector(`.send-button`);
-if (geminiSendButton) {   
-    setTimeout(() => {
-        geminiSendButton.dispatchEvent(new Event('click', {bubbles: true}));
-    }, 1000);
+    for (const btn of matches) {
+        if (seen.has(btn)) continue;
+        seen.add(btn);
+        if (btn.disabled || btn.getAttribute('aria-disabled') === 'true') {
+            continue;
+        }
+        const style = window.getComputedStyle(btn);
+        if (style.display === 'none' || style.visibility === 'hidden' || parseFloat(style.opacity) === 0) {
+            continue;
+        }
+        const meta = [
+            btn.getAttribute('aria-label') || '',
+            btn.getAttribute('title') || '',
+            btn.getAttribute('data-testid') || '',
+            btn.textContent || '',
+        ].join(' ').trim();
+        if (meta && excludedRe.test(meta)) {
+            continue;
+        }
+        const rect = btn.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) {
+            continue;
+        }
+        const x = Math.round(rect.left + rect.width / 2);
+        const y = Math.round(rect.top + rect.height / 2);
+        const topEl = document.elementFromPoint(x, y);
+        if (!topEl || (topEl !== btn && !btn.contains(topEl) && !topEl.contains(btn))) {
+            continue;
+        }
+        return {
+            found: true,
+            x,
+            y,
+            label: (btn.getAttribute('aria-label') || btn.textContent || '').trim(),
+        };
+    }
 }
-
-// Click the send button on chat.deepseek.com
-const deepseekSendButton = document.querySelector('[style="width: fit-content;"] [role="button"]');
-if (deepseekSendButton) {
-    deepseekSendButton.click();
-}
-
-// Return the text content of the first found send button for logging/debugging
-return (
-    sendButton || geminiSendButton || deepseekSendButton || googleAiModeButton
-)?.textContent.trim();
+return { found: false };
 """
+
+        # Poll briefly for an enabled, unobscured send button, then click via CDP
+        for attempt in range(8):
+            try:
+                btn = await self.wrapped_js(find_send_button_js)
+            except Exception as e:
+                debug.error("Failed to locate send button:", e)
+                btn = None
+            if isinstance(btn, dict) and btn.get("found"):
+                try:
+                    await self.click(int(btn["x"]), int(btn["y"]))
+                    label = btn.get("label") or ""
+                    debug.log(f"Clicked send button: {label}")
+                    return True
+                except Exception as e:
+                    debug.error("Failed to click send button:", e)
+                    return False
+            if attempt < 7:
+                await asyncio.sleep(0.25)
+
+        # Fallback: press Enter via CDP key events when no send button matched
         try:
-            text = await self.wrapped_js(js_code)
-            if text and isinstance(text, str):
-                debug.log(f"Clicked button with text: {text}")
-                return True
+            await self.call(
+                "Input.dispatchKeyEvent",
+                type="rawKeyDown",
+                key="Enter",
+                code="Enter",
+                windowsVirtualKeyCode=13,
+                nativeVirtualKeyCode=13,
+                text="\r",
+            )
+            await self.call(
+                "Input.dispatchKeyEvent",
+                type="keyUp",
+                key="Enter",
+                code="Enter",
+                windowsVirtualKeyCode=13,
+                nativeVirtualKeyCode=13,
+            )
+            debug.log("Submitted prompt via CDP Enter key fallback")
+            return True
         except Exception as e:
-            debug.error("Failed to click accept button:", e)
-        return False
+            debug.error("Failed to submit prompt via Enter key:", e)
+            return False
 
     async def bypass_turnstile(self) -> None:
         """Execute a sequence of anti-detect actions to bypass Cloudflare Turnstile."""

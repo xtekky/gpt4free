@@ -137,6 +137,7 @@ from .test_anondrop import *
 from .test_antigravity_accounts import *
 from .test_antigravity_tools import *
 from .test_cdp_parallel import *
+from .test_cdp_insert_submit import *
 from .test_cdp_webview_container import *
 from .test_client_factory import *
 from .test_lazy_imports import *
