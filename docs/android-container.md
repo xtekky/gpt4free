@@ -52,8 +52,18 @@ and Gradle copies it into the APK, so installation reads it through an
 mismatched device falls back to setup provisioning. A fresh checkout therefore needs
 Docker/BuildKit (with QEMU for arm64) when building the APK, but the phone does
 not need a second multi-hundred-megabyte transfer. `g4f.desktop_prebuilt` is currently null: the old bookworm desktop overlay
-must not extract over trixie, so **Desktop** uses apt provisioning until CI
-publishes a trixie desktop overlay to pin here. A single APK asset tree can hold only one architecture; the build
+must not extract over trixie, so **Desktop** uses apt provisioning until a
+trixie desktop overlay is published and pinned here.
+`projects/android/prepare_desktop_prebuilt.py` builds that overlay (the
+desktop-package diff over rootfs + base packages, verified in-container:
+Debian 13, `Xvnc`/`startxfce4`, dpkg state, the `nova` user/group); the
+manual `desktop-overlay` job in `android.yml` builds it on a native arm64
+runner and uploads it as a workflow artifact. Publishing stays manual:
+upload `g4f-trixie-desktop-v1.tar.gz` to a GitHub release, then run the
+script with `--pin-release-tag <tag>` to pin URL/SHA-256/size and
+`desktop_prebuilt_abi` in `catalog.json`. It is deliberately not bundled
+in the APK — Desktop is opt-in, so only users who check it download it,
+and a mismatched-ABI device falls back to apt provisioning. A single APK asset tree can hold only one architecture; the build
 defaults to `arm64-v8a` and accepts `-PcontainerPythonAbi=x86_64` for x86
 builds. The same build task copies all repository `bin/` commands plus the
 Linux arm64 `g4f-go` binary into `container/bin`, which is bound at `/g4f-bin`

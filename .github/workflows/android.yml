@@ -194,9 +194,33 @@ jobs:
               print(f"verified bundled overlay {path}")
           PY
 
-      - uses: actions/upload-artifact@v6
-        with:
-          name: g4f-android-apk
-          path: projects/android/app/build/outputs/apk/release/*.apk
-          if-no-files-found: error
-          retention-days: 7
+            - uses: actions/upload-artifact@v6
+              with:
+                name: g4f-android-apk
+                path: projects/android/app/build/outputs/apk/release/*.apk
+                if-no-files-found: error
+                retention-days: 7
+        # Manual only: builds the optional trixie desktop overlay
+        # (prepare_desktop_prebuilt.py) on a native arm64 runner and uploads it
+        # as a workflow artifact for the separate, human-approved release upload.
+          desktop-overlay:
+            name: trixie desktop overlay (manual)
+            if: github.event_name == 'workflow_dispatch'
+            runs-on: ubuntu-24.04-arm
+            permissions:
+              contents: read
+            timeout-minutes: 60
+            steps:
+              - uses: actions/checkout@v6
+              - name: Build desktop overlay
+                working-directory: projects/android
+                run: |
+                  pip install --user certifi
+                  set -euo pipefail
+                  python3 prepare_ca_bundle.py
+                  python3 prepare_desktop_prebuilt.py --abi arm64-v8a
+              - uses: actions/upload-artifact@v6
+                with:
+                  name: g4f-trixie-desktop-v1
+                  path: projects/android/build/prebuilt/g4f-trixie-desktop-v1.tar.gz
+                  if-no-files-found: error

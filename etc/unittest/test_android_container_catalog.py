@@ -250,6 +250,28 @@ class AndroidContainerCatalogTests(unittest.TestCase):
         self.assert_asset(desktop, "desktop_prebuilt")
         self.assertIn("/releases/download/", desktop["url"])
         self.assertNotIn("/latest/download/", desktop["url"])
+        self.assertIn("trixie", desktop["url"])
+        self.assertNotIn("bookworm", desktop["url"])
+        # Single-ABI asset: the pin must record its ABI so a mismatched
+        # device falls back to apt instead of extracting wrong-arch XFCE.
+        self.assertIn(self.catalog["g4f"].get("desktop_prebuilt_abi"),
+                      ("arm64-v8a", "x86_64"))
+
+    def test_desktop_overlay_builder_and_abi_guard(self):
+        script = (ANDROID_PROJECT / "prepare_desktop_prebuilt.py").read_text(
+            encoding="utf-8")
+        for needle in ('"desktop_packages"', '"base_packages"',
+                       "g4f-trixie-desktop", "stage_overlay",
+                       '"desktop_prebuilt_abi"', "getent passwd nova",
+                       "/usr/bin/Xvnc", "VERSION_ID"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, script)
+        self.assertIn('DESKTOP_FILENAME = "g4f-trixie-desktop-v1.tar.gz"',
+                      script)
+        catalog_java = (JAVA / "ContainerCatalog.java").read_text(
+            encoding="utf-8")
+        self.assertIn("desktop_prebuilt_abi", catalog_java)
+        self.assertIn("abiSupported(desktopPrebuiltAbi)", catalog_java)
 
     def test_release_builds_and_publishes_the_desktop_overlay(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")

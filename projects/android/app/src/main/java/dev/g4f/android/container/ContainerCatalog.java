@@ -77,7 +77,8 @@ public final class ContainerCatalog {
         prebuilt = (g4f.isNull("prebuilt") || !abiSupported(prebuiltAbi))
                 ? null : parseAsset(g4f.getJSONObject("prebuilt"));
         // Built on top of that overlay, so it is useless without it.
-        desktopPrebuilt = (prebuilt == null || g4f.isNull("desktop_prebuilt"))
+        String desktopPrebuiltAbi = g4f.optString("desktop_prebuilt_abi", "");    
+        desktopPrebuilt = (prebuilt == null || g4f.isNull("desktop_prebuilt"))                || !abiSupported(desktopPrebuiltAbi)
                 ? null : parseAsset(g4f.getJSONObject("desktop_prebuilt"));
         basePackages = parseList(g4f.getJSONArray("base_packages"));
         desktopPackages = parseList(g4f.getJSONArray("desktop_packages"));
