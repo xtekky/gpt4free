@@ -44,28 +44,63 @@ def extract_bucket_items(messages: Messages) -> list[dict[str, Any]]:
     return bucket_items
 
 
+SIGNALR_RECORD_SEPARATOR = "\x1e"
+
+
+def _iter_json_objects(text: str) -> Iterator[Any]:
+    """Decode one or more JSON values from *text*."""
+    try:
+        yield json.loads(text)
+        return
+    except (json.JSONDecodeError, TypeError):
+        pass
+    decoder = json.JSONDecoder()
+    idx = 0
+    length = len(text)
+    while idx < length:
+        while idx < length and text[idx].isspace():
+            idx += 1
+        if idx >= length:
+            break
+        try:
+            obj, end = decoder.raw_decode(text, idx)
+        except json.JSONDecodeError:
+            break
+        yield obj
+        idx = end
+
+
 def iter_stream_events(payload: str, allow_plain_text: bool = False) -> Iterator[Any]:
     """Normalize websocket frames into legacy stream events.
 
     The classic copilot.microsoft.com socket emits ``{"event": ...}`` dicts.
     The newer substrate.office.com/m365Copilot/Chathub socket used by the
     office web client speaks SignalR: ``{"type": 1, "target": "update",
-    "arguments": [...]}`` invocation frames carry cumulative message
-    snapshots and ``writeAtCursor`` deltas, a ``{"type": 2}`` frame ends
-    the turn.
+    "arguments": [...]}`` invocation frames delimited by ``\\x1e`` carry
+    cumulative message snapshots and ``writeAtCursor`` deltas, a ``{"type": 2}``
+    frame ends the turn.
     """
-    try:
-        msg = json.loads(payload)
-    except (json.JSONDecodeError, TypeError):
-        if allow_plain_text and isinstance(payload, str) and payload:
-            yield {"event": "appendText", "text": payload}
+    if not isinstance(payload, str) or not payload:
         return
-    yield from _normalize_stream_message(msg)
+    parsed_any = False
+    looks_like_json = SIGNALR_RECORD_SEPARATOR in payload
+    for segment in payload.split(SIGNALR_RECORD_SEPARATOR):
+        text = segment.strip()
+        if not text:
+            continue
+        if text[0] in ("{", "["):
+            looks_like_json = True
+        for msg in _iter_json_objects(text):
+            parsed_any = True
+            yield from _normalize_stream_message(msg)
+    if not parsed_any and not looks_like_json and allow_plain_text:
+        yield {"event": "appendText", "text": payload}
 
 # Message types that carry no response content
 _SKIPPED_MESSAGE_TYPES = {
     "Progress", "HintInvocation", "ReferencesListComplete", "Suggestion",
     "SearchQuery", "GeneratedCode", "TaskComplete", "Disengaged",
+    "NetworkInfo", "TypingIndicator",
 }
 
 def _adaptive_card_text(message: dict[str, Any]) -> str:
@@ -84,6 +119,8 @@ def _normalize_stream_message(msg: Any) -> Iterator[Any]:
         for item in msg:
             yield from _normalize_stream_message(item)
     elif isinstance(msg, dict):
+        if not msg:
+            return
         if "event" in msg:
             yield msg
         elif msg.get("type") == 1 and isinstance(msg.get("arguments"), list):
@@ -109,11 +146,17 @@ def _normalize_stream_message(msg: Any) -> Iterator[Any]:
                 yield {"event": "error", **result}
             else:
                 yield {"event": "done"}
-        elif msg.get("type") in (3, 6):
-            pass  # SignalR close/ping — handled by the browser itself
+        elif msg.get("type") == 5:
+            # SignalR error close frame
+            if msg.get("error"):
+                yield {"event": "error", "error": msg["error"]}
+        elif msg.get("type") in (3, 6, 7):
+            pass  # SignalR close/ping/ack — handled by the browser itself
         elif msg.get("author") == "user":
             pass  # Never echo the user's own message
         elif msg.get("messageType") in _SKIPPED_MESSAGE_TYPES:
+            pass
+        elif set(msg.keys()) == {"throttling"}:
             pass
         elif isinstance(msg.get("adaptiveCards"), list) and msg.get("adaptiveCards"):
             # Bot message: a cumulative text snapshot
