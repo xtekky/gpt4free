@@ -250,5 +250,79 @@ class TestCopilotChatSocket(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(hasattr(CopilotSession, "login"))
 
 
+class TestCopilotSignalRStream(unittest.TestCase):
+    def test_signalr_record_separator_frames_do_not_leak_raw_json(self):
+        samples = [
+            ("{}\x1e", []),
+            (
+                '{"type":1,"target":"update","arguments":[{"writeAtCursor":"Hello"}]}\x1e',
+                [{"event": "appendText", "text": "Hello"}],
+            ),
+            (
+                '{"type":2,"invocationId":"0","item":{"result":{"value":"Success"}}}\x1e',
+                [{"event": "done"}],
+            ),
+            ('{"type":3,"invocationId":"0"}\x1e', []),
+            ('{"type":6}\x1e', []),
+            ('{"type":7,"sequenceId":1}\x1e', []),
+        ]
+        for payload, expected in samples:
+            with self.subTest(payload=payload):
+                self.assertEqual(
+                    list(copilot_module.iter_stream_events(payload, allow_plain_text=True)),
+                    expected,
+                )
+
+    def test_multiple_signalr_frames_in_single_payload(self):
+        payload = (
+            "{}\x1e"
+            '{"type":1,"target":"update","arguments":[{"conversationId":"cid-1","writeAtCursor":"Hi "}]}\x1e'
+            '{"type":1,"target":"update","arguments":[{"writeAtCursor":"there"}]}\x1e'
+            '{"type":2,"invocationId":"0","item":{"result":{"value":"Success"}}}\x1e'
+        )
+        self.assertEqual(
+            list(copilot_module.iter_stream_events(payload, allow_plain_text=True)),
+            [
+                {"event": "startMessage", "conversationId": "cid-1"},
+                {"event": "appendText", "text": "Hi "},
+                {"event": "appendText", "text": "there"},
+                {"event": "done"},
+            ],
+        )
+
+    def test_skips_noise_message_types_throttling_and_malformed_json(self):
+        noise_frames = [
+            '{"type":1,"target":"update","arguments":[{"messages":[{"messageType":"NetworkInfo","text":"net"},{"messageType":"TypingIndicator","text":"..."}]}]}\x1e',
+            '{"type":1,"target":"update","arguments":[{"throttling":{"maxNumUserMessagesInConversation":30}}]}\x1e',
+            '{"throttling":{"maxNumUserMessagesInConversation":30}}\x1e',
+            '{"type":5}\x1e',
+            '{"truncated": true\x1e',
+            '{"truncated": true',
+        ]
+        for payload in noise_frames:
+            with self.subTest(payload=payload):
+                self.assertEqual(
+                    list(copilot_module.iter_stream_events(payload, allow_plain_text=True)),
+                    [],
+                )
+
+    def test_type_5_with_error_yields_error_event(self):
+        payload = '{"type":5,"error":"Connection closed with an error."}\x1e'
+        self.assertEqual(
+            list(copilot_module.iter_stream_events(payload, allow_plain_text=True)),
+            [{"event": "error", "error": "Connection closed with an error."}],
+        )
+
+    def test_plain_text_still_emitted_when_allowed(self):
+        self.assertEqual(
+            list(copilot_module.iter_stream_events("plain chunk", allow_plain_text=True)),
+            [{"event": "appendText", "text": "plain chunk"}],
+        )
+        self.assertEqual(
+            list(copilot_module.iter_stream_events("plain chunk", allow_plain_text=False)),
+            [],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
