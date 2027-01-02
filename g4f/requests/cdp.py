@@ -2315,17 +2315,17 @@ class CDPSession:
         return count
 
     async def inject_har_cookies(self, dir_path: Optional[str] = None) -> int:
-        """Load the cookies from the .har files in the cookies directory.
+        """Load the cookies from .har, .json, and Netscape .txt files in the cookies directory.
 
         Returns the number of cookies that were set. Lightpanda keeps its
         cookie store per connection, so this runs for every session.
         """
         cookies = read_har_cookies(dir_path)
-        debug.log(f"CDP: found {len(cookies)} cookies in .har files")
+        debug.log(f"CDP: found {len(cookies)} cookies in cookie files")
         if not cookies:
             return 0
         count = await self.set_cookies_bulk(cookies)
-        debug.log(f"CDP: injected {count}/{len(cookies)} cookies from .har files")
+        debug.log(f"CDP: injected {count}/{len(cookies)} cookies from cookie files")
         return count
 
     async def get_user_agent(self) -> str:
