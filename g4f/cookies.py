@@ -495,9 +495,91 @@ def _parse_har_cookies(path: str) -> List[dict[str, Any]]:
                     cookies[(cookie["name"], cookie.get("domain"), cookie["path"])] = cookie
     return list(cookies.values())
 
+_SAME_SITE_MAP = {
+    "strict": "Strict",
+    "lax": "Lax",
+    "none": "None",
+    "no_restriction": "None",
+}
+
+def _parse_netscape_cookies(path: str) -> List[dict[str, Any]]:
+    """Parse a Netscape cookies.txt file into CDP ready cookie objects."""
+    cookies: dict[tuple[Any, ...], dict[str, Any]] = {}
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as file:
+            for raw_line in file:
+                line = raw_line.rstrip("\r\n")
+                if not line:
+                    continue
+                http_only = False
+                if line.startswith("#HttpOnly_"):
+                    http_only = True
+                    line = line[len("#HttpOnly_"):]
+                elif line.startswith("#"):
+                    continue
+                parts = line.split("\t")
+                if len(parts) < 7:
+                    continue
+                domain, _, cookie_path, secure, expires, name, value = parts[:7]
+                expires_val: Optional[float] = None
+                try:
+                    parsed_exp = float(expires)
+                    if parsed_exp > 0:
+                        expires_val = parsed_exp
+                except ValueError:
+                    pass
+                cookie = _har_cookie(
+                    name,
+                    value,
+                    domain=domain or None,
+                    path=cookie_path or "/",
+                    secure=secure.strip().upper() == "TRUE",
+                    http_only=http_only,
+                    expires=expires_val,
+                )
+                if cookie:
+                    cookies[(cookie["name"], cookie.get("domain"), cookie["path"])] = cookie
+    except OSError as e:
+        debug.error(f"Cannot read Netscape cookie file {path}:", e)
+    return list(cookies.values())
+
+def _parse_json_cdp_cookies(path: str) -> List[dict[str, Any]]:
+    """Parse a Cookie-Editor style JSON array into CDP ready cookie objects."""
+    cookies: dict[tuple[Any, ...], dict[str, Any]] = {}
+    try:
+        with open(path, "rb") as file:
+            data = json.load(file)
+        if not isinstance(data, list):
+            return []
+        for c in data:
+            if not isinstance(c, dict):
+                continue
+            same_site_raw = c.get("sameSite")
+            same_site = (
+                _SAME_SITE_MAP.get(same_site_raw.lower())
+                if isinstance(same_site_raw, str)
+                else None
+            )
+            cookie = _har_cookie(
+                c.get("name"),
+                c.get("value"),
+                domain=c.get("domain"),
+                path=c.get("path"),
+                secure=c.get("secure"),
+                http_only=c.get("httpOnly"),
+                same_site=same_site,
+                expires=c.get("expirationDate", c.get("expires")),
+            )
+            if cookie:
+                cookies[(cookie["name"], cookie.get("domain"), cookie["path"])] = cookie
+    except (ValueError, OSError) as e:
+        debug.error(f"Cannot read cookie file {path}:", e)
+    return list(cookies.values())
+
 def read_har_cookies(dir_path: Optional[str] = None) -> List[dict[str, Any]]:
     """
-    Read all cookies from .har files in a directory as CDP ready cookie objects.
+    Read all cookies from .har, .json, and Netscape .txt files in a directory
+    as CDP ready cookie objects.
     """
     dir_path = dir_path or CookiesConfig.cookies_dir
     if not os.access(dir_path, os.R_OK):
@@ -506,12 +588,17 @@ def read_har_cookies(dir_path: Optional[str] = None) -> List[dict[str, Any]]:
     cookies = {}
     for root, _, files in os.walk(dir_path):
         for file in sorted(files):
-            if not file.endswith(".har"):
-                continue
             path = os.path.join(root, file)
-            har_cookies = _parse_har_cookies(path)
-            debug.info(f"Read {len(har_cookies)} cookies from {path}")   
-            for cookie in har_cookies:
+            if file.endswith(".har"):
+                parsed = _parse_har_cookies(path)
+            elif file.endswith(".json"):
+                parsed = _parse_json_cdp_cookies(path)
+            elif file.endswith(".txt"):
+                parsed = _parse_netscape_cookies(path)
+            else:
+                continue
+            debug.info(f"Read {len(parsed)} cookies from {path}")
+            for cookie in parsed:
                 cookies[(cookie["name"], cookie.get("domain"), cookie["path"])] = cookie
         break  # Do not recurse into subdirectories
     return list(cookies.values())
